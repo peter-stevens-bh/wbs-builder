@@ -1,6 +1,6 @@
 spec/
 target/
-.specify/
+.specify
 .github/
 specs
 
