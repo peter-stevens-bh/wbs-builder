@@ -7,12 +7,14 @@
     <link data-trunk rel="rust" data-bin="wbs-builder" data-wasm-opt="0">
     <link data-trunk rel="copy-file" href="web/bootstrap.js">
     <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #f5f7fb; }
+      html, body { margin: 0; width: 100%; min-width: 320px; height: 100%; overflow: hidden; background: #1e1e1e; }
       canvas { display: block; width: 100%; height: 100%; outline: none; }
-      #boot-status { position: fixed; inset: 0; z-index: 1; background: #f5f7fb; color: #17243b;
-        font: 16px/1.6 system-ui, sans-serif; padding: 48px; box-sizing: border-box; }
+      #boot-status { position: fixed; inset: 0; z-index: 1; background: #1e1e1e; color: #e5e5e5;
+        border-top: 1px solid #454545; font: 14px/1.6 "Segoe UI", system-ui, sans-serif;
+        padding: 48px; box-sizing: border-box; }
       #boot-status[hidden] { display: none; }
-      #boot-status p { max-width: 560px; }
+      #boot-status h1 { color: #e5e5e5; font-size: 20px; font-weight: 600; }
+      #boot-status p { max-width: 560px; color: #9da7b3; }
     </style>
   </head>
   <body>

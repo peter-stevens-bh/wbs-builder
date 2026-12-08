@@ -5,11 +5,17 @@ use iced::widget::{
 };
 use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
 
-const INK: Color = color!(0x17243b);
-const MUTED: Color = color!(0x52627a);
-const ACCENT: Color = color!(0x3458c5);
-const PAGE: Color = color!(0xf5f7fb);
-const LINE: Color = color!(0xe0e6f0);
+const INK: Color = color!(0xe5e5e5);
+const MUTED: Color = color!(0x9da7b3);
+const ACCENT: Color = color!(0x0078d4);
+const ACCENT_HOVER: Color = color!(0x094771);
+const ACCENT_FOCUS: Color = color!(0x3794ff);
+const PAGE: Color = color!(0x1e1e1e);
+const BAR: Color = color!(0x181818);
+const PANEL: Color = color!(0x252526);
+const LINE: Color = color!(0x454545);
+const DISABLED: Color = color!(0x858585);
+const OVERLAY: Color = color!(0x000000);
 const BAR_HEIGHT: f32 = 64.0;
 const BRAND_WIDTH: f32 = 196.0;
 const MENU_WIDTH: f32 = 72.0;
@@ -43,7 +49,7 @@ fn shell(state: ShellState, width: f32) -> Element<'static, Message> {
         .width(Fill)
         .height(BAR_HEIGHT)
         .style(|_| container::Style {
-            background: Some(Color::WHITE.into()),
+            background: Some(BAR.into()),
             text_color: Some(INK),
             border: Border {
                 color: LINE,
@@ -74,8 +80,18 @@ fn shell(state: ShellState, width: f32) -> Element<'static, Message> {
             .size(12)
             .color(MUTED),
     ])
-    .padding([16, 24])
-    .width(Fill);
+    .padding([12, 24])
+    .width(Fill)
+    .style(|_| container::Style {
+        background: Some(BAR.into()),
+        text_color: Some(MUTED),
+        border: Border {
+            color: LINE,
+            width: 1.0,
+            ..Border::default()
+        },
+        ..container::Style::default()
+    });
     let base = container(column![bar, welcome, footer])
         .width(Fill)
         .height(Fill)
@@ -135,7 +151,8 @@ fn shell(state: ShellState, width: f32) -> Element<'static, Message> {
                 .center_y(Fill)
                 .padding(24)
                 .style(|_| {
-                    container::Style::default().background(Color::from_rgba(0.06, 0.1, 0.18, 0.35))
+                    container::Style::default()
+                        .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
                 }),
         ));
     }
@@ -172,7 +189,7 @@ fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
 
 fn panel_style(_: &Theme) -> container::Style {
     container::Style {
-        background: Some(Color::WHITE.into()),
+        background: Some(PANEL.into()),
         text_color: Some(INK),
         border: Border {
             color: LINE,
@@ -180,7 +197,7 @@ fn panel_style(_: &Theme) -> container::Style {
             radius: 12.0.into(),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.08, 0.12, 0.22, 0.12),
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
             offset: Vector::new(0.0, 8.0),
             blur_radius: 24.0,
         },
@@ -191,14 +208,55 @@ fn panel_style(_: &Theme) -> container::Style {
 fn control_style(status: button::Status, focused: bool, open: bool) -> button::Style {
     let disabled = status == button::Status::Disabled;
     let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let background = if disabled {
+        None
+    } else if focused || open || hovered {
+        Some(ACCENT_HOVER.into())
+    } else {
+        None
+    };
     button::Style {
-        background: (focused || open || hovered).then_some(color!(0xeaf0ff).into()),
-        text_color: if disabled { color!(0x8c97a8) } else { INK },
+        background,
+        text_color: if disabled { DISABLED } else { INK },
         border: Border {
-            color: if focused { ACCENT } else { Color::TRANSPARENT },
-            width: 2.0,
-            radius: 7.0.into(),
+            color: if focused {
+                ACCENT_FOCUS
+            } else if open {
+                ACCENT
+            } else {
+                Color::TRANSPARENT
+            },
+            width: if focused { 1.0 } else { 0.0 },
+            radius: 2.0.into(),
         },
         ..button::Style::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disabled_controls_use_the_disabled_palette() {
+        let style = control_style(button::Status::Disabled, false, false);
+        assert_eq!(style.text_color, DISABLED);
+        assert_eq!(style.background, None);
+    }
+
+    #[test]
+    fn focused_controls_use_the_visible_accent() {
+        let style = control_style(button::Status::Active, true, false);
+        assert_eq!(style.border.color, ACCENT_FOCUS);
+        assert_eq!(style.border.width, 1.0);
+    }
+
+    #[test]
+    fn hover_and_open_controls_use_distinct_backgrounds() {
+        let hover = control_style(button::Status::Hovered, false, false);
+        let open = control_style(button::Status::Active, false, true);
+        assert!(hover.background.is_some());
+        assert_eq!(hover.background, open.background);
+        assert_eq!(open.border.color, ACCENT);
     }
 }

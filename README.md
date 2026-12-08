@@ -32,6 +32,9 @@ trunk serve --locked --address 127.0.0.1 --port 8080
 Open `http://127.0.0.1:8080`. Use Ctrl+C to stop the server. If this port is already in
 use, choose another port; do not terminate unrelated processes.
 
+The application uses a compact dark workspace theme inspired by VS Code. Menu and dialog
+behavior remains unchanged, and the loading and recovery screens use the same visual palette.
+
 ## Build and Serve Static Files
 
 ```powershell

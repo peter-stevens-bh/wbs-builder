@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         view::view,
     )
     .title("WBS Builder")
-    .theme(iced::Theme::Light)
+    .theme(iced::Theme::Dark)
     .default_font(iced::Font::with_name("Fira Sans"))
     .subscription(app::App::subscription)
     .run();
