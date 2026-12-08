@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WBS Builder</title>
+    <link data-trunk rel="rust" data-bin="wbs-builder" data-wasm-opt="0">
+    <link data-trunk rel="copy-file" href="web/bootstrap.js">
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #f5f7fb; }
+      canvas { display: block; width: 100%; height: 100%; outline: none; }
+      #boot-status { position: fixed; inset: 0; z-index: 1; background: #f5f7fb; color: #17243b;
+        font: 16px/1.6 system-ui, sans-serif; padding: 48px; box-sizing: border-box; }
+      #boot-status[hidden] { display: none; }
+      #boot-status p { max-width: 560px; }
+    </style>
+  </head>
+  <body>
+    <div id="iced"></div>
+    <section id="boot-status" role="status" aria-live="polite">
+      <h1 id="boot-title">WBS Builder</h1>
+      <p id="boot-detail">Loading your workspace...</p>
+      <noscript>JavaScript must be enabled to load this WebAssembly application.</noscript>
+    </section>
+    <script src="bootstrap.js" onerror="document.getElementById('boot-detail').textContent = 'Startup resources could not load. Reload to try again.'; console.error('WBS Builder: bootstrap.js failed to load');"></script>
+  </body>
+</html>

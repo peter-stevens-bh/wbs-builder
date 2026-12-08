@@ -1,0 +1,110 @@
+# WBS Builder
+
+A Rust 2024 / Iced WebAssembly application foundation with a light workspace and a
+File, Edit, View, Help menu bar. Help > About is available; project, editing, and
+view commands are intentionally disabled. No sign-in, project file, or backend is needed.
+
+## Prerequisites
+
+- Rust and Cargo via rustup. Build verification used Rust/Cargo 1.99.1.
+- The `wasm32-unknown-unknown` target.
+- Trunk 0.22.2.
+- Node.js 24 LTS for dependency-free startup-controller tests only.
+- An up-to-date desktop Edge, Chrome, or Firefox with WebAssembly and graphics acceleration.
+  Browser behavior has **not been validated**; browser checks were skipped at the owner's request.
+- Optional: Python 3 for independent static-file serving.
+
+Install missing Rust prerequisites:
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo install trunk --version 0.22.2 --locked
+```
+
+Run all following commands from the repository root.
+
+## Run Locally
+
+```powershell
+trunk serve --locked --address 127.0.0.1 --port 8080
+```
+
+Open `http://127.0.0.1:8080`. Use Ctrl+C to stop the server. If this port is already in
+use, choose another port; do not terminate unrelated processes.
+
+## Build and Serve Static Files
+
+```powershell
+trunk build --release --locked
+python -m http.server 8080 --bind 127.0.0.1 --directory dist
+```
+
+The generated `dist` contains the HTML, wasm, loader, and startup script. Serve that
+directory over HTTP(S); opening the HTML through a file URL is unsupported.
+The Python command uses only the standard library and does not rebuild the application.
+Any static HTTP host serving `.wasm` as `application/wasm` can replace it.
+
+No application server, remote font service, secret, or external data service is required.
+`target` and `dist` are ignored build output.
+
+## Validate
+
+```powershell
+cargo fmt --all -- --check
+cargo test --locked
+cargo check --locked --target wasm32-unknown-unknown
+cargo clippy --locked --all-targets
+node --test web\bootstrap.test.js
+trunk build --release --locked
+```
+
+The existing domain model has pre-existing unused-import/dead-code warnings; they are
+not suppressed by the foundation. Menu state and startup-controller logic have focused tests.
+The model's WorkPackage parent/child references use UUID-backed `WorkPackageId` values,
+not integers, in accordance with the constitution.
+
+## Menu Controls
+
+These are the implemented controls; actual browser focus behavior remains unverified:
+
+| Input | Action |
+|-------|--------|
+| Pointer click | Toggle a menu; switching labels closes the previous one |
+| Click outside / Escape | Dismiss a menu and restore its label's focus |
+| Tab / Shift+Tab | Traverse menu labels; leave the application at the ends |
+| Left / Right | Move between labels with wraparound; switch an open menu |
+| Enter / Space | Open a focused label or activate an enabled command |
+| Down on closed label | Open its menu |
+| Up / Down in menu | Highlight commands with wraparound |
+| Escape / Close in About | Dismiss About and return to Help |
+
+Disabled commands may be highlighted for discoverability but never execute.
+About blocks background interaction and keeps internal Tab focus on its close control.
+Browser-reserved shortcuts are left to the browser.
+
+## Startup and Recovery
+
+A static loading screen remains until the Iced frame notification has been processed and
+the next browser animation frame occurs. An error, rejected startup, Rust panic, or a
+15-second startup deadline shows recovery guidance rather than leaving permanent loading.
+A failed startup cannot be hidden by a late readiness notification.
+
+Reload to retry. If startup continues to fail, check the browser console, use an up-to-date
+supported browser, and enable graphics acceleration. Required startup assets must be served
+with the application. Browser frame presentation and failure paths have not been verified.
+
+## Browser Smoke Check (Not Run)
+
+1. Open the local URL and confirm WBS Builder, the four top labels, and an empty workspace.
+2. Toggle/switch menus, click outside, and try every disabled command.
+3. Use only the keyboard to visit every menu, open About, dismiss it, and Tab back to
+   the surrounding browser. Confirm a visible focus indication throughout.
+4. Inspect all menus and About at 640x480, 1280x720, 1920x1080, and actual 200% zoom
+   with effective viewport at least 640x480; check for clipping or horizontal page scroll.
+5. Block the wasm resource and reload; confirm recovery text. Repeat with unavailable graphics
+   support and with startup delayed beyond 15 seconds, then restore normal settings.
+6. Record exact browser versions and ten usable-shell timings per browser after assets
+   are locally available. The acceptance target is at most 3 seconds on every launch.
+
+Automated tests and a successful wasm build do not establish browser usability, rendering,
+zoom, keyboard timing, contrast measurement, or performance acceptance.

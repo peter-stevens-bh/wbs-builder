@@ -1,5 +1,6 @@
 spec/
 target/
+dist/
 .specify
 .github/
 specs

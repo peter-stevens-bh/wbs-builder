@@ -1,0 +1,68 @@
+(function () {
+  "use strict";
+
+  function createController({ showReady, showFailure, log, setTimer, clearTimer }) {
+    let status = "loading";
+    let timer = setTimer(() => {
+      if (status === "loading") fail("Startup did not complete within 15 seconds.");
+    }, 15000);
+
+    function cancel() {
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
+    }
+
+    function fail(detail) {
+      if (status === "failed") return;
+      status = "failed";
+      cancel();
+      log(detail);
+      showFailure("WBS Builder could not start or continue. Reload to try again. " +
+        "Use an up-to-date supported browser with graphics acceleration enabled.");
+    }
+
+    return {
+      ready() {
+        if (status !== "loading") return;
+        status = "ready";
+        cancel();
+        showReady();
+      },
+      fail,
+    };
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { createController };
+  }
+
+  if (typeof window === "undefined") return;
+
+  const status = document.getElementById("boot-status");
+  const detail = document.getElementById("boot-detail");
+  const controller = createController({
+    showReady: () => { status.hidden = true; },
+    showFailure: (message) => {
+      document.getElementById("boot-title").textContent = "Unable to open WBS Builder";
+      detail.textContent = message;
+      status.hidden = false;
+      status.setAttribute("role", "alert");
+    },
+    log: (reason) => console.error("WBS Builder:", reason),
+    setTimer: (callback, delay) => window.setTimeout(callback, delay),
+    clearTimer: (timer) => window.clearTimeout(timer),
+  });
+
+  // Iced delivers the frame message after its synchronous presentation turn.
+  window.wbsReady = () => window.requestAnimationFrame(() => controller.ready());
+  window.wbsFailed = (reason) => controller.fail(reason);
+  window.addEventListener("error", (event) => {
+    controller.fail(event.error || event.message || "An application resource failed to load.");
+  }, true);
+  window.addEventListener("unhandledrejection", (event) => controller.fail(event.reason));
+  if (typeof WebAssembly === "undefined") {
+    controller.fail("This browser does not support WebAssembly.");
+  }
+})();

@@ -4,6 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+iced = { version = "0.14", default-features = false, features = ["wgpu", "webgl", "fira-sans", "tokio"] }
 serde = "1.0.229"
 strong_id = {version="0.4.0", features=["uuid"]}
-uuid = "1.29.3"
+tokio = "1.54.1"
+uuid = { version = "1.29.3", features = ["js"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+
+[target.wasm32-unknown-unknown.dependencies]
+web-sys = { version = "0.3.107", features = ["Window", "EventTarget", "KeyboardEvent", "Event", "Element"] }
