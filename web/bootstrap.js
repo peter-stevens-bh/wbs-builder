@@ -40,6 +40,27 @@
 
   if (typeof window === "undefined") return;
 
+  window.wbsSelectFile = (onBytes, onError) => {
+    const input = document.getElementById("wbs-file-input");
+    input.value = "";
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (!file) {
+        onError("No workbook was selected.");
+        return;
+      }
+      if (!file.name.toLowerCase().endsWith(".xls")) {
+        onError("Unsupported file. Select a legacy .xls workbook.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => onBytes(new Uint8Array(reader.result));
+      reader.onerror = () => onError("The selected file could not be read.");
+      reader.readAsArrayBuffer(file);
+    };
+    input.click();
+  };
+
   const status = document.getElementById("boot-status");
   const detail = document.getElementById("boot-detail");
   const controller = createController({

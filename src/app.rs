@@ -1,11 +1,16 @@
-use crate::model::{Action, CommandId, FocusTarget, MenuId, ShellState};
+use crate::model::{
+    Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, WorkPackageData, parse_xls,
+};
 use iced::{Event, Subscription, Task, keyboard, window};
+use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     Event(Event),
     Action(Action),
     FirstFrame,
+    OpenImport,
+    PollImport,
 }
 
 pub(crate) struct App {
@@ -13,6 +18,9 @@ pub(crate) struct App {
     frame_seen: bool,
     on_ready: fn(),
     sync_focus: fn(ShellState),
+    pub(crate) work_packages: Vec<WorkPackageData>,
+    pub(crate) import_status: ImportStatus,
+    pub(crate) import_error: Option<String>,
 }
 
 impl App {
@@ -22,12 +30,28 @@ impl App {
             frame_seen: false,
             on_ready,
             sync_focus,
+            work_packages: Vec::new(),
+            import_status: ImportStatus::Idle,
+            import_error: None,
         }
     }
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         let action = match message {
             Message::Action(action) => Some(action),
+            Message::OpenImport => {
+                #[cfg(target_arch = "wasm32")]
+                crate::startup::open_file_picker();
+                self.shell.open_menu = None;
+                self.import_status = ImportStatus::Reading;
+                None
+            }
+            Message::PollImport => {
+                if let Some(result) = crate::startup::take_import_result() {
+                    self.apply_import_result(result);
+                }
+                None
+            }
             Message::FirstFrame => {
                 if !self.frame_seen {
                     self.frame_seen = true;
@@ -59,6 +83,9 @@ impl App {
             _ => None,
         };
         if let Some(action) = action {
+            if action == Action::Execute(CommandId::Import) {
+                return Task::done(Message::OpenImport);
+            }
             reduce(&mut self.shell, action);
             (self.sync_focus)(self.shell);
         }
@@ -67,10 +94,36 @@ impl App {
 
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let events = iced::event::listen().map(Message::Event);
+        let import_poll =
+            iced::time::every(Duration::from_millis(100)).map(|_| Message::PollImport);
         if self.frame_seen {
-            events
+            Subscription::batch([events, import_poll])
         } else {
-            Subscription::batch([events, window::frames().map(|_| Message::FirstFrame)])
+            Subscription::batch([
+                events,
+                import_poll,
+                window::frames().map(|_| Message::FirstFrame),
+            ])
+        }
+    }
+
+    pub(crate) fn apply_import_result(&mut self, result: Result<Vec<u8>, String>) {
+        match result {
+            Ok(bytes) => match parse_xls(&bytes) {
+                Ok(imported) => {
+                    self.work_packages = imported.rows;
+                    self.import_status = ImportStatus::Imported;
+                    self.import_error = None;
+                }
+                Err(error) => {
+                    self.import_status = ImportStatus::Error;
+                    self.import_error = Some(error.to_string());
+                }
+            },
+            Err(error) => {
+                self.import_status = ImportStatus::Error;
+                self.import_error = Some(error);
+            }
         }
     }
 }
@@ -140,6 +193,9 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
                 state.open_menu = None;
                 state.about_open = true;
                 state.focused_target = Some(FocusTarget::AboutClose);
+            } else if command == CommandId::Import {
+                state.open_menu = None;
+                state.focused_target = Some(FocusTarget::Menu(MenuId::File));
             }
         }
         Action::Escape | Action::Outside => close_menu(state),
@@ -200,6 +256,24 @@ fn step(index: usize, length: usize, reverse: bool) -> usize {
 mod tests {
     use super::*;
     use crate::model::{CommandId, FocusTarget, MenuId};
+
+    #[test]
+    fn failed_import_preserves_existing_work_packages() {
+        let mut app = App::new(|| {}, |_| {});
+        app.work_packages.push(crate::model::WorkPackageData {
+            id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
+            hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
+            abstract_text: "Existing".to_owned(),
+            description: String::new(),
+            parent_id: None,
+            children: Vec::new(),
+        });
+        let before = app.work_packages.clone();
+        app.apply_import_result(Err("Selected file could not be read.".to_owned()));
+        assert_eq!(app.work_packages, before);
+        assert_eq!(app.import_status, ImportStatus::Error);
+        assert!(app.import_error.is_some());
+    }
 
     #[test]
     fn menus_toggle_switch_and_restore_focus() {

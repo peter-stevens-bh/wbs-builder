@@ -9,6 +9,8 @@ mod browser {
     thread_local! {
         static TAB_EXITS: Cell<(bool, bool)> = const { Cell::new((false, false)) };
         static ENTRY_REVERSE: Cell<bool> = const { Cell::new(false) };
+        static IMPORT_RESULT: std::cell::RefCell<Option<Result<Vec<u8>, String>>> =
+            const { std::cell::RefCell::new(None) };
     }
 
     #[wasm_bindgen]
@@ -17,6 +19,8 @@ mod browser {
         fn host_ready();
         #[wasm_bindgen(js_name = wbsFailed)]
         fn host_failed(reason: &str);
+        #[wasm_bindgen(js_name = wbsSelectFile)]
+        fn select_file(on_bytes: &wasm_bindgen::JsValue, on_error: &wasm_bindgen::JsValue);
     }
 
     pub(super) fn install() -> Result<(), String> {
@@ -83,6 +87,30 @@ mod browser {
             crate::app::tab_exits(state, false),
         ));
     }
+
+    pub(super) fn open_file_picker() {
+        let on_bytes =
+            Closure::<dyn FnMut(js_sys::Uint8Array)>::new(|bytes: js_sys::Uint8Array| {
+                IMPORT_RESULT.with(|result| {
+                    *result.borrow_mut() = Some(Ok(bytes.to_vec()));
+                });
+            });
+        let on_error =
+            Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new(|error: wasm_bindgen::JsValue| {
+                IMPORT_RESULT.with(|result| {
+                    *result.borrow_mut() = Some(Err(error
+                        .as_string()
+                        .unwrap_or_else(|| "The selected file could not be read.".to_owned())));
+                });
+            });
+        select_file(on_bytes.as_ref(), on_error.as_ref());
+        on_bytes.forget();
+        on_error.forget();
+    }
+
+    pub(super) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
+        IMPORT_RESULT.with(|result| result.borrow_mut().take())
+    }
 }
 
 pub(crate) fn install() -> Result<(), String> {
@@ -124,4 +152,20 @@ pub(crate) fn sync_focus(state: ShellState) {
     browser::sync_focus(state);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = state;
+}
+
+pub(crate) fn open_file_picker() {
+    #[cfg(target_arch = "wasm32")]
+    browser::open_file_picker();
+}
+
+pub(crate) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        browser::take_import_result()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
 }

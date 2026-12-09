@@ -35,6 +35,13 @@ use, choose another port; do not terminate unrelated processes.
 The application uses a compact dark workspace theme inspired by VS Code. Menu and dialog
 behavior remains unchanged, and the loading and recovery screens use the same visual palette.
 
+## Import a Work Breakdown
+
+Choose **File > Import** and select a legacy Excel `.xls` workbook containing one worksheet.
+The worksheet must provide hierarchy code, abstract, and description columns in that order.
+Imported work packages are kept in memory; editing, saving, exporting, and persistence are not
+yet available.
+
 ## Build and Serve Static Files
 
 ```powershell

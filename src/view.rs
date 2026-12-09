@@ -1,7 +1,7 @@
 use crate::app::{App, Message};
-use crate::model::{Action, FocusTarget, MenuId, ShellState};
+use crate::model::{Action, FocusTarget, MenuId, ShellState, WorkPackageData};
 use iced::widget::{
-    Space, button, column, container, mouse_area, opaque, responsive, row, stack, text,
+    Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
 };
 use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
 
@@ -22,10 +22,25 @@ const MENU_WIDTH: f32 = 72.0;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = app.shell;
-    responsive(move |size| shell(state, size.width)).into()
+    let work_packages = app.work_packages.clone();
+    let import_error = app.import_error.clone();
+    responsive(move |size| {
+        shell(
+            state,
+            work_packages.clone(),
+            import_error.clone(),
+            size.width,
+        )
+    })
+    .into()
 }
 
-fn shell(state: ShellState, width: f32) -> Element<'static, Message> {
+fn shell(
+    state: ShellState,
+    work_packages: Vec<WorkPackageData>,
+    import_error: Option<String>,
+    width: f32,
+) -> Element<'static, Message> {
     let menus = MenuId::ALL
         .into_iter()
         .fold(row![].spacing(4), |bar, menu| {
@@ -58,21 +73,11 @@ fn shell(state: ShellState, width: f32) -> Element<'static, Message> {
             },
             ..container::Style::default()
         });
-    let welcome = container(
-        column![
-            container(text("YOUR PLANNING WORKSPACE").size(12).color(ACCENT)).padding([0, 0]),
-            text("A clear start for complex work.").size(30).color(INK),
-            text("Your workspace is ready.").size(17).color(MUTED),
-            text("Project planning tools are coming next.")
-                .size(15)
-                .color(MUTED),
-        ]
-        .spacing(16)
-        .align_x(iced::Center),
-    )
-    .padding(32)
-    .center_x(Fill)
-    .center_y(Fill);
+    let workspace = if work_packages.is_empty() {
+        welcome_content(import_error)
+    } else {
+        hierarchy_content(work_packages, import_error)
+    };
     let footer = container(row![
         text("Foundation").size(12).color(MUTED),
         Space::new().width(Fill),
@@ -92,7 +97,7 @@ fn shell(state: ShellState, width: f32) -> Element<'static, Message> {
         },
         ..container::Style::default()
     });
-    let base = container(column![bar, welcome, footer])
+    let base = container(column![bar, workspace, footer])
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style::default().background(PAGE));
@@ -157,6 +162,88 @@ fn shell(state: ShellState, width: f32) -> Element<'static, Message> {
         ));
     }
     layers.into()
+}
+
+fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
+    let mut content = column![
+        container(text("YOUR PLANNING WORKSPACE").size(12).color(ACCENT)).padding([0, 0]),
+        text("A clear start for complex work.").size(30).color(INK),
+        text("Your workspace is ready.").size(17).color(MUTED),
+        text("Import an .xls work breakdown to begin.")
+            .size(15)
+            .color(MUTED),
+    ]
+    .spacing(16)
+    .align_x(iced::Center);
+    if let Some(error) = import_error {
+        content = content.push(
+            container(text(error).size(14).color(color!(0xf14c4c)))
+                .padding(12)
+                .style(panel_style),
+        );
+    }
+    container(content)
+        .padding(32)
+        .center_x(Fill)
+        .center_y(Fill)
+        .into()
+}
+
+fn hierarchy_content(
+    work_packages: Vec<WorkPackageData>,
+    import_error: Option<String>,
+) -> Element<'static, Message> {
+    let mut tree = column![].spacing(8);
+    for package in work_packages {
+        let depth = package.hierarchy_code.segments().len().saturating_sub(1);
+        let connector = hierarchy_connector(depth);
+        let box_element = container(
+            row![
+                text(connector).size(15).color(ACCENT),
+                column![
+                    text(package.hierarchy_code.to_string())
+                        .size(12)
+                        .color(ACCENT),
+                    text(package.abstract_text).size(16).color(INK),
+                ]
+                .spacing(4),
+            ]
+            .align_y(iced::Center)
+            .spacing(8),
+        )
+        .width(320)
+        .padding([12, 16])
+        .style(panel_style);
+        tree = tree.push(
+            row![
+                Space::new().width((depth as f32 * 24.0).min(480.0)),
+                box_element,
+            ]
+            .align_y(iced::Center),
+        );
+    }
+
+    let mut content = column![
+        text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),
+        scrollable(tree).height(Fill).width(Fill),
+    ]
+    .spacing(16);
+    if let Some(error) = import_error {
+        content = content.push(text(error).size(14).color(color!(0xf14c4c)));
+    }
+    container(content)
+        .padding(24)
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+fn hierarchy_connector(depth: usize) -> String {
+    if depth == 0 {
+        String::new()
+    } else {
+        format!("{}└─", "│  ".repeat(depth.saturating_sub(1)))
+    }
 }
 
 fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
@@ -258,5 +345,12 @@ mod tests {
         assert!(hover.background.is_some());
         assert_eq!(hover.background, open.background);
         assert_eq!(open.border.color, ACCENT);
+    }
+
+    #[test]
+    fn hierarchy_connectors_reflect_depth() {
+        assert_eq!(hierarchy_connector(0), "");
+        assert_eq!(hierarchy_connector(1), "└─");
+        assert_eq!(hierarchy_connector(3), "│  │  └─");
     }
 }
