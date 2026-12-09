@@ -49,8 +49,8 @@
         onError("No workbook was selected.");
         return;
       }
-      if (!file.name.toLowerCase().endsWith(".xls")) {
-        onError("Unsupported file. Select a legacy .xls workbook.");
+      if (!/\.(xls|xlsx)$/i.test(file.name)) {
+        onError("Unsupported file. Select an .xls or .xlsx workbook.");
         return;
       }
       const reader = new FileReader();

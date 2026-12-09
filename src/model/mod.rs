@@ -1,8 +1,14 @@
-use calamine::{Data, Reader, Xls};
+use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
 use std::collections::HashMap;
-use std::fmt;
 use std::io::Cursor;
 use uuid::Uuid;
+
+mod hierarchy_code;
+mod import_error;
+
+pub use hierarchy_code::HierarchyCode;
+pub use import_error::ImportError;
+
 pub trait WorkPackage {
     fn id(&self) -> WorkPackageId;
     fn hierarchy_code(&self) -> &HierarchyCode;
@@ -14,59 +20,6 @@ pub trait WorkPackage {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WorkPackageId(pub Uuid);
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct HierarchyCode(Vec<u32>);
-
-impl HierarchyCode {
-    pub fn parse(value: &str) -> Result<Self, ImportError> {
-        if value.is_empty() || value != value.trim() {
-            return Err(ImportError::MalformedHierarchyCode(value.to_owned()));
-        }
-        let mut segments = Vec::new();
-        for segment in value.split('.') {
-            if segment.is_empty() {
-                return Err(ImportError::MalformedHierarchyCode(value.to_owned()));
-            }
-            let number = segment
-                .parse::<u32>()
-                .map_err(|_| ImportError::MalformedHierarchyCode(value.to_owned()))?;
-            if number == 0 {
-                return Err(ImportError::MalformedHierarchyCode(value.to_owned()));
-            }
-            segments.push(number);
-        }
-        if segments.is_empty() {
-            return Err(ImportError::MalformedHierarchyCode(value.to_owned()));
-        }
-        Ok(Self(segments))
-    }
-
-    pub fn segments(&self) -> &[u32] {
-        &self.0
-    }
-
-    pub fn parent(&self) -> Option<Self> {
-        if self.0.len() == 1 {
-            None
-        } else {
-            Some(Self(self.0[..self.0.len() - 1].to_vec()))
-        }
-    }
-}
-
-impl fmt::Display for HierarchyCode {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(
-            &self
-                .0
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join("."),
-        )
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkPackageData {
@@ -118,57 +71,12 @@ pub struct ImportedWorkbook {
     pub hierarchy_codes: Vec<HierarchyCode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ImportError {
-    UnsupportedFile,
-    UnreadableWorkbook(String),
-    WorksheetCount(usize),
-    MissingRequiredColumn,
-    EmptyRequiredCell(String),
-    MalformedHierarchyCode(String),
-    MissingRoot,
-    MissingParent(String),
-    DuplicateHierarchyCode(String),
-}
-
-impl fmt::Display for ImportError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnsupportedFile => {
-                formatter.write_str("Unsupported file. Select a legacy .xls workbook.")
-            }
-            Self::UnreadableWorkbook(reason) => {
-                write!(formatter, "The workbook could not be read: {reason}.")
-            }
-            Self::WorksheetCount(count) => write!(
-                formatter,
-                "The workbook has {count} worksheets. Select a workbook with exactly one worksheet."
-            ),
-            Self::MissingRequiredColumn => formatter.write_str(
-                "The worksheet must contain Hierarchy Code, Abstract, and Description columns.",
-            ),
-            Self::EmptyRequiredCell(column) => {
-                write!(formatter, "{column} contains an empty required value.")
-            }
-            Self::MalformedHierarchyCode(code) => write!(
-                formatter,
-                "Hierarchy code '{code}' is malformed. Use positive dot-separated numbers such as 1.2."
-            ),
-            Self::MissingRoot => formatter.write_str("The hierarchy is missing root code 1."),
-            Self::MissingParent(code) => write!(
-                formatter,
-                "Hierarchy code '{code}' has a missing parent code."
-            ),
-            Self::DuplicateHierarchyCode(code) => {
-                write!(formatter, "Hierarchy code '{code}' appears more than once.")
-            }
-        }
-    }
-}
-
 pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
-    let mut workbook = Xls::new(Cursor::new(bytes.to_vec()))
+    let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes))
         .map_err(|error| ImportError::UnreadableWorkbook(error.to_string()))?;
+    if !matches!(workbook, Sheets::Xls(_) | Sheets::Xlsx(_)) {
+        return Err(ImportError::UnsupportedFile);
+    }
     let names = workbook.sheet_names();
     if names.len() != 1 {
         return Err(ImportError::WorksheetCount(names.len()));
@@ -186,22 +94,34 @@ pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
         if row.len() < 3 {
             return Err(ImportError::MissingRequiredColumn);
         }
-        let code_text = cell_text(&row[0]).trim().to_owned();
-        let abstract_text = cell_text(&row[1]).trim().to_owned();
-        let description = cell_text(&row[2]);
+
+
+
+
+        let code_text = match &row[0] {
+            Data::Float(value) if value.is_finite() => {
+                let rounded = format!("{value:.14}");
+                rounded.trim_end_matches('0').trim_end_matches('.').to_owned()
+            }
+            cell => cell_text(cell).trim().to_owned(),
+        };
         if code_text.is_empty() {
             return Err(ImportError::EmptyRequiredCell(format!(
                 "Hierarchy Code at row {}",
                 row_index + 1
             )));
         }
+        let hierarchy_code = HierarchyCode::parse(&code_text)?;
+        
+        let abstract_text = cell_text(&row[1]).trim().to_owned();
         if abstract_text.is_empty() {
             return Err(ImportError::EmptyRequiredCell(format!(
                 "Abstract at row {}",
                 row_index + 1
             )));
         }
-        let hierarchy_code = HierarchyCode::parse(&code_text)?;
+
+        let description = cell_text(&row[2]).trim().to_owned();
         candidates.push(WorkPackageCandidate {
             hierarchy_code,
             abstract_text,
@@ -452,41 +372,8 @@ mod tests {
     }
 
     #[test]
-    fn hierarchy_code_parses_and_derives_parent() {
-        let code = HierarchyCode::parse("1.2.3").unwrap();
-        assert_eq!(code.segments(), &[1, 2, 3]);
-        assert_eq!(
-            code.parent().map(|parent| parent.to_string()),
-            Some("1.2".to_owned())
-        );
-        assert_eq!(HierarchyCode::parse("1").unwrap().parent(), None);
-    }
-
-    #[test]
-    fn hierarchy_code_rejects_malformed_values() {
-        for value in ["", "0", "1.", "1..2", "1.-2", "a.1", " 1.2 "] {
-            assert!(HierarchyCode::parse(value).is_err());
-        }
-    }
-
-    #[test]
-    fn hierarchy_code_orders_numerically_by_segments() {
-        let mut codes = [
-            HierarchyCode::parse("1.10").unwrap(),
-            HierarchyCode::parse("1.2").unwrap(),
-            HierarchyCode::parse("1").unwrap(),
-            HierarchyCode::parse("2").unwrap(),
-        ];
-        codes.sort();
-        assert_eq!(
-            codes.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            ["1", "1.2", "1.10", "2"]
-        );
-    }
-
-    #[test]
     fn hierarchy_validation_accepts_complete_rooted_tree() {
-        let candidates = ["1", "1.1", "1.1.1", "1.2"]
+        let candidates = ["1", "2.1", "2.1.1", "2.2"]
             .into_iter()
             .map(|code| WorkPackageCandidate {
                 hierarchy_code: HierarchyCode::parse(code).unwrap(),
@@ -548,5 +435,32 @@ mod tests {
             parse_xls(b"not an Excel workbook"),
             Err(ImportError::UnreadableWorkbook(_))
         ));
+    }
+
+    #[test]
+    fn parser_imports_good_workbook() {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/WBS_input_good.xlsx"
+        ));
+        let workbook = parse_xls(bytes).expect("the sample workbook should import");
+        let rows = &workbook.rows;
+        assert_eq!(workbook.worksheet_count, 1);
+        assert_eq!(rows.len(), 6);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.hierarchy_code.to_string())
+                .collect::<Vec<_>>(),
+            ["1", "2.1", "2.1.1", "2.1.2", "2.1.3", "2.2"]
+        );
+        assert_eq!(rows[0].abstract_text, "My project");
+        assert_eq!(rows[0].description, "A great project");
+        assert_eq!(rows[1].parent_id, Some(rows[0].id));
+        assert_eq!(rows[5].parent_id, Some(rows[0].id));
+        for child in &rows[2..5] {
+            assert_eq!(child.parent_id, Some(rows[1].id));
+        }
+        assert_eq!(rows[0].children, [rows[1].id, rows[5].id]);
+        assert_eq!(rows[1].children, [rows[2].id, rows[3].id, rows[4].id]);
     }
 }

@@ -37,8 +37,10 @@ behavior remains unchanged, and the loading and recovery screens use the same vi
 
 ## Import a Work Breakdown
 
-Choose **File > Import** and select a legacy Excel `.xls` workbook containing one worksheet.
+Choose **File > Import** and select an Excel `.xls` or `.xlsx` workbook containing one worksheet.
 The worksheet must provide hierarchy code, abstract, and description columns in that order.
+The root is `1`; `2.1` is a direct child code, while two-segment `1.x` codes have no parent.
+Enter hierarchy codes as text in Excel to preserve segments such as `1.10`.
 Imported work packages are kept in memory; editing, saving, exporting, and persistence are not
 yet available.
 
