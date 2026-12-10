@@ -1,6 +1,6 @@
-use crate::model::{
-    Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, WorkPackageData, parse_xls,
-};
+use crate::import::parse_xls;
+use crate::model::WorkPackageData;
+use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState};
 use iced::{Event, Subscription, Task, keyboard, window};
 use std::time::Duration;
 
@@ -255,7 +255,7 @@ fn step(index: usize, length: usize, reverse: bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{CommandId, FocusTarget, MenuId};
+    use crate::ui::{CommandId, FocusTarget, MenuId};
 
     #[test]
     fn failed_import_preserves_existing_work_packages() {

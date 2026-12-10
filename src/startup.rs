@@ -1,8 +1,8 @@
-use crate::model::ShellState;
+use crate::ui::ShellState;
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
-    use crate::model::ShellState;
+    use crate::ui::ShellState;
     use std::cell::Cell;
     use wasm_bindgen::{JsCast, prelude::*};
 

@@ -1,5 +1,6 @@
 use crate::app::{App, Message};
-use crate::model::{Action, FocusTarget, MenuId, ShellState, WorkPackageData};
+use crate::model::WorkPackageData;
+use crate::ui::{Action, FocusTarget, MenuId, ShellState};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
 };
