@@ -1,6 +1,8 @@
 use crate::app::{App, Message};
 use crate::model::WorkPackageData;
-use crate::ui::{Action, FocusTarget, MenuId, ShellState};
+#[cfg(target_os = "windows")]
+use crate::ui::WindowControl;
+use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
 };
@@ -17,20 +19,29 @@ const PANEL: Color = color!(0x252526);
 const LINE: Color = color!(0x454545);
 const DISABLED: Color = color!(0x858585);
 const OVERLAY: Color = color!(0x000000);
-const BAR_HEIGHT: f32 = 64.0;
+const ORIGINAL_BAR_HEIGHT: f32 = 64.0;
+#[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+const CUSTOM_BAR_HEIGHT: f32 = 40.0;
 const BRAND_WIDTH: f32 = 196.0;
 const MENU_WIDTH: f32 = 72.0;
+const CHECKMARK: &str = "\u{f00c}";
+#[cfg(target_os = "windows")]
+const RESIZE_BORDER: f32 = 5.0;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = app.shell;
     let work_packages = app.work_packages.clone();
     let import_error = app.import_error.clone();
+    #[cfg(target_os = "windows")]
+    let maximized = app.maximized;
     responsive(move |size| {
         shell(
             state,
             work_packages.clone(),
             import_error.clone(),
             size.width,
+            #[cfg(target_os = "windows")]
+            maximized,
         )
     })
     .into()
@@ -41,6 +52,7 @@ fn shell(
     work_packages: Vec<WorkPackageData>,
     import_error: Option<String>,
     width: f32,
+    #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Message> {
     let menus = MenuId::ALL
         .into_iter()
@@ -55,15 +67,62 @@ fn shell(
                     .on_press(Message::Action(Action::Toggle(menu))),
             )
         });
-    let brand = container(text("WBS Builder").size(20).font(Font {
-        weight: iced::font::Weight::Semibold,
-        ..Font::with_name("Fira Sans")
-    }))
-    .width(BRAND_WIDTH);
-    let bar = container(row![brand, menus].align_y(iced::Center))
-        .padding([0, 24])
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    let expanded = state.expanded;
+    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
+    let expanded = false;
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    let bar_height = if expanded {
+        CUSTOM_BAR_HEIGHT
+    } else {
+        ORIGINAL_BAR_HEIGHT
+    };
+    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
+    let bar_height = ORIGINAL_BAR_HEIGHT;
+    #[cfg(target_os = "windows")]
+    let bar_content = if expanded {
+        let drag_area = mouse_area(
+            container(text("WBS Builder").size(13).color(MUTED))
+                .center_x(Fill)
+                .center_y(Fill),
+        )
+        .on_press(Message::DragWindow)
+        .on_double_click(Message::WindowControl(WindowControl::Maximize));
+        row![
+            Space::new().width(8),
+            menus,
+            drag_area,
+            window_control(WindowControl::Minimize, state, maximized),
+            window_control(WindowControl::Maximize, state, maximized),
+            window_control(WindowControl::Close, state, maximized),
+        ]
+        .height(Fill)
+        .align_y(iced::Center)
+    } else {
+        original_bar(menus)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let bar_content = if expanded {
+        let bar = row![Space::new().width(8), menus]
+            .height(Fill)
+            .align_y(iced::Center);
+        if width >= 440.0 {
+            bar.push(
+                container(text("WBS Builder").size(13).color(MUTED))
+                    .center_x(Fill)
+                    .center_y(Fill),
+            )
+        } else {
+            bar
+        }
+    } else {
+        original_bar(menus)
+    };
+    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
+    let bar_content = original_bar(menus);
+    let bar = container(bar_content)
         .width(Fill)
-        .height(BAR_HEIGHT)
+        .height(bar_height)
         .style(|_| container::Style {
             background: Some(BAR.into()),
             text_color: Some(INK),
@@ -114,16 +173,17 @@ fn shell(
             .on_press(Message::Action(Action::Outside)),
         );
         let panel = menu_panel(state, menu);
+        let menu_start = if expanded { 8.0 } else { 24.0 + BRAND_WIDTH };
         let positioned = row![
             Space::new().width(
-                (24.0 + BRAND_WIDTH + menu.index() as f32 * (MENU_WIDTH + 4.0))
+                (menu_start + menu.index() as f32 * (MENU_WIDTH + 4.0))
                     .min((width - 216.0).max(0.0))
             ),
             panel
         ];
         layers = layers.push(
             column![
-                Space::new().height(BAR_HEIGHT),
+                Space::new().height(bar_height),
                 stack![dismiss, positioned].width(Fill).height(Fill),
             ]
             .height(Fill),
@@ -162,7 +222,101 @@ fn shell(
                 }),
         ));
     }
+    #[cfg(target_os = "windows")]
+    if expanded && !maximized && !state.about_open {
+        layers = layers.push(resize_edges());
+    }
     layers.into()
+}
+
+fn original_bar(menus: iced::widget::Row<'static, Message>) -> iced::widget::Row<'static, Message> {
+    let brand = container(text("WBS Builder").size(20).font(Font {
+        weight: iced::font::Weight::Semibold,
+        ..Font::with_name("Fira Sans")
+    }))
+    .width(BRAND_WIDTH);
+    row![brand, menus].align_y(iced::Center).padding([0, 24])
+}
+
+#[cfg(target_os = "windows")]
+fn window_control(
+    control: WindowControl,
+    state: ShellState,
+    maximized: bool,
+) -> Element<'static, Message> {
+    let symbol = match control {
+        WindowControl::Minimize => "−",
+        WindowControl::Maximize if maximized => "❐",
+        WindowControl::Maximize => "□",
+        WindowControl::Close => "×",
+    };
+    let focused = state.focused_target == Some(FocusTarget::Window(control));
+    button(
+        container(text(symbol).size(18))
+            .center_x(Fill)
+            .center_y(Fill),
+    )
+    .width(46)
+    .height(Fill)
+    .padding(0)
+    .style(move |_, status| {
+        let mut style = control_style(status, focused, false);
+        if control == WindowControl::Close
+            && matches!(status, button::Status::Hovered | button::Status::Pressed)
+        {
+            style.background = Some(color!(0xc42b1c).into());
+            style.text_color = Color::WHITE;
+        }
+        style
+    })
+    .on_press(Message::WindowControl(control))
+    .into()
+}
+
+#[cfg(target_os = "windows")]
+fn resize_edges() -> Element<'static, Message> {
+    use iced::{mouse, window::Direction};
+
+    fn edge(
+        direction: Direction,
+        width: impl Into<iced::Length>,
+        height: impl Into<iced::Length>,
+        interaction: mouse::Interaction,
+    ) -> Element<'static, Message> {
+        mouse_area(
+            container(Space::new().width(Fill).height(Fill))
+                .width(width)
+                .height(height),
+        )
+        .interaction(interaction)
+        .on_press(Message::ResizeWindow(direction))
+        .into()
+    }
+    let horizontal = mouse::Interaction::ResizingHorizontally;
+    let vertical = mouse::Interaction::ResizingVertically;
+    let down = mouse::Interaction::ResizingDiagonallyDown;
+    let up = mouse::Interaction::ResizingDiagonallyUp;
+    column![
+        row![
+            edge(Direction::NorthWest, RESIZE_BORDER, RESIZE_BORDER, down),
+            edge(Direction::North, Fill, RESIZE_BORDER, vertical),
+            edge(Direction::NorthEast, RESIZE_BORDER, RESIZE_BORDER, up),
+        ],
+        row![
+            edge(Direction::West, RESIZE_BORDER, Fill, horizontal),
+            Space::new().width(Fill).height(Fill),
+            edge(Direction::East, RESIZE_BORDER, Fill, horizontal),
+        ]
+        .height(Fill),
+        row![
+            edge(Direction::SouthWest, RESIZE_BORDER, RESIZE_BORDER, up),
+            edge(Direction::South, Fill, RESIZE_BORDER, vertical),
+            edge(Direction::SouthEast, RESIZE_BORDER, RESIZE_BORDER, down),
+        ],
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
 
 fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
@@ -253,10 +407,17 @@ fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
         .iter()
         .fold(column![].spacing(4), |items, &command| {
             let focused = state.focused_target == Some(FocusTarget::Command(command));
+            let status = command_status(command, state);
+            let status_text = text(status).size(12);
+            let status_text = if status == CHECKMARK {
+                status_text.font(Font::with_name("Iced-Icons"))
+            } else {
+                status_text
+            };
             let label = row![
                 text(command.label()).size(15),
                 Space::new().width(Fill),
-                text(if command.enabled() { "" } else { "Soon" }).size(12),
+                status_text,
             ]
             .align_y(iced::Center)
             .spacing(16);
@@ -273,6 +434,17 @@ fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
             )
         });
     opaque(container(commands).padding(8).width(208).style(panel_style))
+}
+
+fn command_status(command: CommandId, _state: ShellState) -> &'static str {
+    if !command.enabled() {
+        return "Soon";
+    }
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    if command == CommandId::ToggleExpanded && _state.expanded {
+        return CHECKMARK;
+    }
+    ""
 }
 
 fn panel_style(_: &Theme) -> container::Style {
@@ -324,6 +496,18 @@ fn control_style(status: button::Status, focused: bool, open: bool) -> button::S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    #[test]
+    fn expanded_menu_checkmark_reflects_title_bar_state() {
+        let mut state = ShellState::default();
+        assert!(MenuId::View.commands().contains(&CommandId::ToggleExpanded));
+        assert!(CommandId::ToggleExpanded.enabled());
+        assert_eq!(command_status(CommandId::ToggleExpanded, state), "");
+        assert_eq!(command_status(CommandId::ResetView, state), "Soon");
+        state.expanded = true;
+        assert_eq!(command_status(CommandId::ToggleExpanded, state), CHECKMARK);
+    }
 
     #[test]
     fn disabled_controls_use_the_disabled_palette() {

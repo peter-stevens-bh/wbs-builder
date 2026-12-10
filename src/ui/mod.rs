@@ -32,6 +32,9 @@ impl MenuId {
         match self {
             Self::File => &[New, Open, Import, Save],
             Self::Edit => &[Undo, Redo],
+            #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+            Self::View => &[ResetView, ToggleExpanded],
+            #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
             Self::View => &[ResetView],
             Self::Help => &[About],
         }
@@ -47,6 +50,8 @@ pub(crate) enum CommandId {
     Undo,
     Redo,
     ResetView,
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    ToggleExpanded,
     About,
 }
 
@@ -60,12 +65,19 @@ impl CommandId {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::ResetView => "Reset View",
+            #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+            Self::ToggleExpanded => "Expanded",
             Self::About => "About",
         }
     }
 
     pub(crate) fn enabled(self) -> bool {
-        matches!(self, Self::Import | Self::About)
+        match self {
+            Self::Import | Self::About => true,
+            #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+            Self::ToggleExpanded => true,
+            _ => false,
+        }
     }
 }
 
@@ -74,13 +86,37 @@ pub(crate) enum FocusTarget {
     Menu(MenuId),
     Command(CommandId),
     AboutClose,
+    #[cfg(target_os = "windows")]
+    Window(WindowControl),
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg(target_os = "windows")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowControl {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShellState {
     pub(crate) open_menu: Option<MenuId>,
     pub(crate) focused_target: Option<FocusTarget>,
     pub(crate) about_open: bool,
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    pub(crate) expanded: bool,
+}
+
+impl Default for ShellState {
+    fn default() -> Self {
+        Self {
+            open_menu: None,
+            focused_target: None,
+            about_open: false,
+            #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+            expanded: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

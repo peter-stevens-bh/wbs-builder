@@ -35,6 +35,14 @@ use, choose another port; do not terminate unrelated processes.
 The application uses a compact dark workspace theme inspired by VS Code. Menu and dialog
 behavior remains unchanged, and the loading and recovery screens use the same visual palette.
 
+On Windows, `cargo run --locked` opens a native window. **View > Expanded** moves the menu
+into the title bar; a check mark shows when this mode is active. Select it again to restore
+the original layout. It starts unchecked on each run. In expanded mode, drag the title to
+move the window, or drag an edge or corner to resize it. Tab moves through the menus and
+window controls; Enter or Space activates the focused control. The browser version retains
+its in-page menu bar. In the browser, **View > Expanded** switches to a compact menu at the
+top of the page; the browser's own title bar and window controls remain unchanged.
+
 ## Import a Work Breakdown
 
 Choose **File > Import** and select an Excel `.xls` or `.xlsx` workbook containing one worksheet.
