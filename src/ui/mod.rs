@@ -33,9 +33,9 @@ impl MenuId {
             Self::File => &[New, Open, Import, Save],
             Self::Edit => &[Undo, Redo],
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
-            Self::View => &[ResetView, ToggleExpanded],
+            Self::View => &[ToggleExpanded],
             #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
-            Self::View => &[ResetView],
+            Self::View => &[],
             Self::Help => &[About],
         }
     }
@@ -49,7 +49,6 @@ pub(crate) enum CommandId {
     Save,
     Undo,
     Redo,
-    ResetView,
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     ToggleExpanded,
     About,
@@ -64,7 +63,6 @@ impl CommandId {
             Self::Save => "Save",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
-            Self::ResetView => "Reset View",
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => "Expanded",
             Self::About => "About",

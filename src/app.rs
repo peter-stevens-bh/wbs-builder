@@ -276,7 +276,13 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
                 close_menu(state);
             } else {
                 state.open_menu = Some(menu);
-                state.focused_target = Some(FocusTarget::Command(menu.commands()[0]));
+                state.focused_target = Some(
+                    menu.commands()
+                        .first()
+                        .copied()
+                        .map(FocusTarget::Command)
+                        .unwrap_or(FocusTarget::Menu(menu)),
+                );
             }
         }
         Action::MoveMenu(reverse) => {
@@ -284,7 +290,13 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
             let next = MenuId::ALL[step(current.index(), 4, reverse)];
             if state.open_menu.is_some() {
                 state.open_menu = Some(next);
-                state.focused_target = Some(FocusTarget::Command(next.commands()[0]));
+                state.focused_target = Some(
+                    next.commands()
+                        .first()
+                        .copied()
+                        .map(FocusTarget::Command)
+                        .unwrap_or(FocusTarget::Menu(next)),
+                );
             } else {
                 state.focused_target = Some(FocusTarget::Menu(next));
             }
@@ -292,6 +304,9 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
         Action::MoveCommand(reverse) => {
             if let Some(menu) = state.open_menu {
                 let commands = menu.commands();
+                if commands.is_empty() {
+                    return;
+                }
                 let current = commands
                     .iter()
                     .position(|&command| {
@@ -513,6 +528,22 @@ mod tests {
             state.focused_target,
             Some(FocusTarget::Command(CommandId::New))
         );
+    }
+
+    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
+    #[test]
+    fn empty_view_menu_supports_keyboard_navigation() {
+        let mut state = ShellState::default();
+        reduce(&mut state, Action::Toggle(MenuId::Edit));
+        reduce(&mut state, Action::MoveMenu(false));
+        assert_eq!(state.open_menu, Some(MenuId::View));
+        assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::View)));
+        reduce(&mut state, Action::MoveCommand(false));
+        reduce(&mut state, Action::MoveMenu(false));
+        assert_eq!(state.open_menu, Some(MenuId::Help));
+        reduce(&mut state, Action::Toggle(MenuId::View));
+        reduce(&mut state, Action::MoveCommand(true));
+        assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::View)));
     }
 
     #[test]

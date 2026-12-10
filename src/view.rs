@@ -501,10 +501,10 @@ mod tests {
     #[test]
     fn expanded_menu_checkmark_reflects_title_bar_state() {
         let mut state = ShellState::default();
-        assert!(MenuId::View.commands().contains(&CommandId::ToggleExpanded));
+        assert_eq!(MenuId::View.commands(), &[CommandId::ToggleExpanded]);
         assert!(CommandId::ToggleExpanded.enabled());
         assert_eq!(command_status(CommandId::ToggleExpanded, state), "");
-        assert_eq!(command_status(CommandId::ResetView, state), "Soon");
+        assert_eq!(command_status(CommandId::New, state), "Soon");
         state.expanded = true;
         assert_eq!(command_status(CommandId::ToggleExpanded, state), CHECKMARK);
     }
