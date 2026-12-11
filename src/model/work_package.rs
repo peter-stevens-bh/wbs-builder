@@ -7,7 +7,7 @@ pub trait WorkPackage {
     fn name(&self) -> &str;
     fn description(&self) -> &str;
     fn parent_id(&self) -> Option<WorkPackageId>;
-    fn children(&self) -> Vec<WorkPackageId>;
+    fn child_ids(&self) -> Vec<WorkPackageId>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,7 +20,7 @@ pub struct WorkPackageData {
     pub abstract_text: String,
     pub description: String,
     pub parent_id: Option<WorkPackageId>,
-    pub children: Vec<WorkPackageId>,
+    pub child_ids: Vec<WorkPackageId>,
 }
 
 impl WorkPackage for WorkPackageData {
@@ -44,8 +44,8 @@ impl WorkPackage for WorkPackageData {
         self.parent_id
     }
 
-    fn children(&self) -> Vec<WorkPackageId> {
-        self.children.clone()
+    fn child_ids(&self) -> Vec<WorkPackageId> {
+        self.child_ids.clone()
     }
 }
 

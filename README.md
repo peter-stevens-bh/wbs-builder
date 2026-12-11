@@ -54,10 +54,8 @@ Enter hierarchy codes as text in Excel to preserve segments such as `1.10`.
 Imported work packages are kept in memory; editing, saving, exporting, and persistence are not
 yet available.
 
-For programmatic validation, `validate_hierarchy` accepts a slice of `HierarchyCode` values and
-returns either reverse preorder codes (children before parents) or all duplicate, invalid, and
-missing-parent errors together. An empty `HierarchyCode` can be created with `Default` and is
-rejected by validation; parsing an empty string also fails.
+Tree construction sorts codes in numeric hierarchy order and reports duplicate codes, invalid
+codes, multiple roots, and missing parents. Parsing an empty code also fails.
 
 ## Build and Serve Static Files
 
