@@ -1,6 +1,7 @@
 use crate::model::{HierarchyCode, WorkPackageData, WorkPackageId};
 use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
 use std::collections::HashMap;
+use std::fmt;
 use std::io::Cursor;
 use uuid::Uuid;
 
@@ -20,6 +21,47 @@ pub struct ImportedWorkbook {
     pub worksheet_count: usize,
     pub rows: Vec<WorkPackageData>,
     pub hierarchy_codes: Vec<HierarchyCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HierarchyValidationError {
+    EmptyList,
+    /// The zero-based input index of an empty code.
+    InvalidHierarchyCode {
+        index: usize,
+    },
+    DuplicateHierarchyCode(HierarchyCode),
+    DuplicateRoot(HierarchyCode),
+    MissingParent {
+        code: HierarchyCode,
+        parent: HierarchyCode,
+    },
+}
+
+impl fmt::Display for HierarchyValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyList => formatter.write_str("The hierarchy contains no codes."),
+            Self::InvalidHierarchyCode { index } => {
+                write!(formatter, "Hierarchy code at index {index} is empty.")
+            }
+            Self::DuplicateHierarchyCode(code) => {
+                write!(formatter, "Hierarchy code '{code}' appears more than once.")
+            }
+            Self::DuplicateRoot(code) => {
+                write!(
+                    formatter,
+                    "Hierarchy code '{code}' is one of multiple roots."
+                )
+            }
+            Self::MissingParent { code, parent } => {
+                write!(
+                    formatter,
+                    "Hierarchy code '{code}' is missing parent code '{parent}'."
+                )
+            }
+        }
+    }
 }
 
 pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
@@ -81,7 +123,12 @@ pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
         });
     }
 
-    let rows = validate_hierarchy(candidates)?;
+    let codes: Vec<_> = candidates
+        .iter()
+        .map(|candidate| candidate.hierarchy_code.clone())
+        .collect();
+    validate_hierarchy(&codes).map_err(ImportError::InvalidHierarchy)?;
+    let rows = build_work_packages(candidates);
     let hierarchy_codes = rows.iter().map(|row| row.hierarchy_code.clone()).collect();
     Ok(ImportedWorkbook {
         worksheet_count: names.len(),
@@ -102,50 +149,80 @@ fn cell_text(cell: &Data) -> String {
     }
 }
 
-pub fn validate_hierarchy(
-    mut candidates: Vec<WorkPackageCandidate>,
-) -> Result<Vec<WorkPackageData>, ImportError> {
-    if candidates.is_empty() {
-        return Err(ImportError::MissingRequiredColumn);
+/// Validate the complete set of codes, reporting every duplicate and orphan.
+pub fn validate_hierarchy(codes: &[HierarchyCode]) -> Result<(), Vec<HierarchyValidationError>> {
+    if codes.is_empty() {
+        return Err(vec![HierarchyValidationError::EmptyList]);
     }
-    candidates.sort_by(|left, right| left.hierarchy_code.cmp(&right.hierarchy_code));
 
+    let mut errors = Vec::new();
     let mut by_code = HashMap::new();
-    for candidate in &candidates {
-        if by_code
-            .insert(candidate.hierarchy_code.clone(), candidate)
-            .is_some()
-        {
-            return Err(ImportError::DuplicateHierarchyCode(
-                candidate.hierarchy_code.to_string(),
+    let mut unique = Vec::new();
+    for (index, code) in codes.iter().enumerate() {
+        if code.is_empty() {
+            errors.push(HierarchyValidationError::InvalidHierarchyCode { index });
+        } else if by_code.insert(code.clone(), ()).is_some() {
+            errors.push(HierarchyValidationError::DuplicateHierarchyCode(
+                code.clone(),
             ));
+        } else {
+            unique.push(code);
         }
     }
 
-    let root_depth = candidates
+    let orphans: Vec<_> = unique
         .iter()
-        .map(|candidate| candidate.hierarchy_code.segments().len())
-        .min()
-        .expect("non-empty candidates have a minimum depth");
-    let roots: Vec<_> = candidates
-        .iter()
-        .filter(|candidate| candidate.hierarchy_code.segments().len() == root_depth)
+        .filter(|code| {
+            code.parent()
+                .is_none_or(|parent| !by_code.contains_key(&parent))
+        })
+        .copied()
         .collect();
-    if roots.len() != 1 {
-        return Err(ImportError::MultipleRoots(
-            roots
-                .iter()
-                .map(|root| root.hierarchy_code.to_string())
-                .collect(),
-        ));
+    let root_depth = orphans.iter().map(|code| code.segments().len()).min();
+    let shortest_count = orphans
+        .iter()
+        .filter(|code| Some(code.segments().len()) == root_depth)
+        .count();
+    if orphans.len() > 1 {
+        for code in orphans {
+            if Some(code.segments().len()) == root_depth {
+                if shortest_count > 1 {
+                    errors.push(HierarchyValidationError::DuplicateRoot(code.clone()));
+                }
+            } else {
+                errors.push(HierarchyValidationError::MissingParent {
+                    code: code.clone(),
+                    parent: code.parent().expect("a longer orphan has a parent code"),
+                });
+            }
+        }
     }
-    let root = &roots[0].hierarchy_code;
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+fn build_work_packages(mut candidates: Vec<WorkPackageCandidate>) -> Vec<WorkPackageData> {
+    candidates.sort_by(|left, right| left.hierarchy_code.cmp(&right.hierarchy_code));
 
     let mut ids = HashMap::new();
     for candidate in &candidates {
         let id = WorkPackageId(Uuid::new_v4());
         ids.insert(candidate.hierarchy_code.clone(), id);
     }
+    let root = &candidates
+        .iter()
+        .find(|candidate| {
+            candidate
+                .hierarchy_code
+                .parent()
+                .is_none_or(|parent| !ids.contains_key(&parent))
+        })
+        .expect("a validated hierarchy has a root")
+        .hierarchy_code;
 
     let mut work_packages = Vec::with_capacity(candidates.len());
     for candidate in &candidates {
@@ -156,14 +233,7 @@ pub fn validate_hierarchy(
                 .hierarchy_code
                 .parent()
                 .expect("a non-root code has more than one segment");
-            Some(
-                ids.get(&parent_code)
-                    .copied()
-                    .ok_or_else(|| ImportError::MissingParent {
-                        code: candidate.hierarchy_code.to_string(),
-                        parent: parent_code.to_string(),
-                    })?,
-            )
+            Some(*ids.get(&parent_code).expect("a validated parent exists"))
         };
         work_packages.push(WorkPackageData {
             id: ids[&candidate.hierarchy_code],
@@ -188,26 +258,41 @@ pub fn validate_hierarchy(
         }
     }
 
-    Ok(work_packages)
+    work_packages
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{HierarchyCode, ImportError, WorkPackageCandidate, validate_hierarchy};
+    use super::{
+        HierarchyCode, HierarchyValidationError, ImportError, WorkPackageCandidate,
+        build_work_packages, validate_hierarchy,
+    };
+
+    fn codes(values: &[&str]) -> Vec<HierarchyCode> {
+        values
+            .iter()
+            .map(|value| HierarchyCode::parse(value).unwrap())
+            .collect()
+    }
 
     #[test]
     fn hierarchy_validation_accepts_the_specified_tree() {
-        let candidates = [
+        // first test case: a simple hierarchy
+        let input = codes(&[
             "1.2.3", "1.1.2", "1", "1.2.1", "1.1", "1.2", "1.1.1", "1.2.2",
-        ]
-        .into_iter()
-        .map(|code| WorkPackageCandidate {
-            hierarchy_code: HierarchyCode::parse(code).unwrap(),
-            abstract_text: format!("Package {code}"),
-            description: String::new(),
-        })
-        .collect();
-        let packages = validate_hierarchy(candidates).unwrap();
+        ]);
+        assert_eq!(validate_hierarchy(&input), Ok(()));
+        
+        
+        let candidates = input
+            .into_iter()
+            .map(|code| WorkPackageCandidate {
+                abstract_text: format!("Package {code}"),
+                hierarchy_code: code,
+                description: String::new(),
+            })
+            .collect();
+        let packages = build_work_packages(candidates);
         assert_eq!(
             packages
                 .iter()
@@ -236,15 +321,17 @@ mod tests {
 
     #[test]
     fn hierarchy_validation_accepts_multisegment_root() {
-        let candidates = ["1.2.1.1", "1.2.2", "1.2", "1.2.1"]
+        let input = codes(&["1.2.1.1", "1.2.2", "1.2", "1.2.1"]);
+        assert_eq!(validate_hierarchy(&input), Ok(()));
+        let candidates = input
             .into_iter()
-            .map(|code| WorkPackageCandidate {
-                hierarchy_code: HierarchyCode::parse(code).unwrap(),
-                abstract_text: format!("Package {code}"),
+            .map(|hierarchy_code| WorkPackageCandidate {
+                hierarchy_code,
+                abstract_text: String::new(),
                 description: String::new(),
             })
             .collect();
-        let packages = validate_hierarchy(candidates).unwrap();
+        let packages = build_work_packages(candidates);
         assert_eq!(packages.len(), 4);
         assert_eq!(packages[0].hierarchy_code.to_string(), "1.2");
         assert_eq!(packages[0].parent_id, None);
@@ -256,79 +343,85 @@ mod tests {
 
     #[test]
     fn hierarchy_validation_accepts_single_node_at_any_depth() {
-        let candidates = vec![WorkPackageCandidate {
-            hierarchy_code: HierarchyCode::parse("1.1").unwrap(),
-            abstract_text: "Child".to_owned(),
-            description: String::new(),
-        }];
-        let packages = validate_hierarchy(candidates).unwrap();
-        assert_eq!(packages[0].parent_id, None);
+        assert_eq!(validate_hierarchy(&codes(&["1.1"])), Ok(()));
     }
 
     #[test]
-    fn hierarchy_validation_rejects_multiple_shortest_roots() {
-        let candidates = ["1.2", "1.3", "1.2.1"]
-            .into_iter()
-            .map(|code| WorkPackageCandidate {
-                hierarchy_code: HierarchyCode::parse(code).unwrap(),
-                abstract_text: code.to_owned(),
-                description: String::new(),
-            })
-            .collect();
+    fn hierarchy_validation_rejects_empty_list_and_empty_codes() {
         assert_eq!(
-            validate_hierarchy(candidates).unwrap_err(),
-            ImportError::MultipleRoots(vec!["1.2".to_owned(), "1.3".to_owned()])
+            validate_hierarchy(&[]),
+            Err(vec![HierarchyValidationError::EmptyList])
+        );
+        let input = [
+            HierarchyCode::default(),
+            codes(&["1"])[0].clone(),
+            HierarchyCode::default(),
+        ];
+        assert_eq!(
+            validate_hierarchy(&input),
+            Err(vec![
+                HierarchyValidationError::InvalidHierarchyCode { index: 0 },
+                HierarchyValidationError::InvalidHierarchyCode { index: 2 },
+            ])
         );
     }
 
     #[test]
-    fn hierarchy_validation_rejects_missing_parent() {
-        let candidates = ["1", "1.2.3"]
-            .into_iter()
-            .map(|code| WorkPackageCandidate {
-                hierarchy_code: HierarchyCode::parse(code).unwrap(),
-                abstract_text: format!("Package {code}"),
-                description: String::new(),
-            })
-            .collect();
+    fn hierarchy_validation_reports_multiple_shortest_roots_and_other_orphans() {
+        let input = codes(&["1.2", "1.3", "1.2.1", "2.1.1"]);
         assert_eq!(
-            validate_hierarchy(candidates).unwrap_err(),
-            ImportError::MissingParent {
-                code: "1.2.3".to_owned(),
-                parent: "1.2".to_owned(),
-            }
+            validate_hierarchy(&input),
+            Err(vec![
+                HierarchyValidationError::DuplicateRoot(input[0].clone()),
+                HierarchyValidationError::DuplicateRoot(input[1].clone()),
+                HierarchyValidationError::MissingParent {
+                    code: input[3].clone(),
+                    parent: HierarchyCode::parse("2.1").unwrap(),
+                },
+            ])
         );
     }
 
     #[test]
-    fn hierarchy_validation_rejects_disconnected_branch() {
-        let candidates = ["1", "2.1"]
-            .into_iter()
-            .map(|code| WorkPackageCandidate {
-                hierarchy_code: HierarchyCode::parse(code).unwrap(),
-                abstract_text: code.to_owned(),
-                description: String::new(),
-            })
-            .collect();
+    fn hierarchy_validation_reports_all_duplicates_and_missing_parents() {
+        let mut input = codes(&["1", "1", "1.2.3", "2.1", "1.2.3"]);
+        input.push(HierarchyCode::default());
         assert_eq!(
-            validate_hierarchy(candidates).unwrap_err(),
-            ImportError::MissingParent {
-                code: "2.1".to_owned(),
-                parent: "2".to_owned(),
-            }
+            validate_hierarchy(&input),
+            Err(vec![
+                HierarchyValidationError::DuplicateHierarchyCode(input[1].clone()),
+                HierarchyValidationError::DuplicateHierarchyCode(input[4].clone()),
+                HierarchyValidationError::InvalidHierarchyCode { index: 5 },
+                HierarchyValidationError::MissingParent {
+                    code: input[2].clone(),
+                    parent: HierarchyCode::parse("1.2").unwrap(),
+                },
+                HierarchyValidationError::MissingParent {
+                    code: input[3].clone(),
+                    parent: HierarchyCode::parse("2").unwrap(),
+                },
+            ])
         );
     }
 
     #[test]
-    fn hierarchy_validation_rejects_duplicate_codes() {
-        let candidate = || WorkPackageCandidate {
-            hierarchy_code: HierarchyCode::parse("1").unwrap(),
-            abstract_text: "Duplicate".to_owned(),
-            description: String::new(),
-        };
+    fn hierarchy_validation_keeps_the_single_shortest_root() {
+        let input = codes(&["1", "1.2.3"]);
         assert_eq!(
-            validate_hierarchy(vec![candidate(), candidate()]).unwrap_err(),
-            ImportError::DuplicateHierarchyCode("1".to_owned())
+            validate_hierarchy(&input),
+            Err(vec![HierarchyValidationError::MissingParent {
+                code: input[1].clone(),
+                parent: HierarchyCode::parse("1.2").unwrap(),
+            }])
         );
+    }
+
+    #[test]
+    fn import_error_displays_each_hierarchy_error() {
+        let input = codes(&["1", "1", "1.2.3"]);
+        let error = ImportError::InvalidHierarchy(validate_hierarchy(&input).unwrap_err());
+        let message = error.to_string();
+        assert!(message.contains("Hierarchy code '1' appears more than once."));
+        assert!(message.contains("Hierarchy code '1.2.3' is missing parent code '1.2'."));
     }
 }

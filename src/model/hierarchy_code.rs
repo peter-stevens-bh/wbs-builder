@@ -17,7 +17,8 @@ impl fmt::Display for HierarchyCodeParseError {
 
 impl std::error::Error for HierarchyCodeParseError {}
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// The default value is empty and must be rejected during hierarchy validation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct HierarchyCode {
     segments: Vec<u32>,
 }
@@ -50,8 +51,12 @@ impl HierarchyCode {
         &self.segments
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.segments.is_empty()
+    }
+
     pub fn parent(&self) -> Option<Self> {
-        if self.segments.len() == 1 {
+        if self.segments.len() <= 1 {
             None
         } else {
             Some(Self {
@@ -110,6 +115,8 @@ mod tests {
             assert!(HierarchyCode::parse(value).is_err());
         }
         assert_eq!(HierarchyCode::parse("1..2").unwrap_err().value(), "1..2");
+        assert!(HierarchyCode::default().is_empty());
+        assert_eq!(HierarchyCode::default().parent(), None);
     }
 
     #[test]

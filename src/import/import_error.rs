@@ -1,5 +1,7 @@
 use std::fmt;
 
+use super::HierarchyValidationError;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportError {
     UnsupportedFile,
@@ -8,9 +10,7 @@ pub enum ImportError {
     MissingRequiredColumn,
     EmptyRequiredCell(String),
     MalformedHierarchyCode(String),
-    MultipleRoots(Vec<String>),
-    MissingParent { code: String, parent: String },
-    DuplicateHierarchyCode(String),
+    InvalidHierarchy(Vec<HierarchyValidationError>),
 }
 
 impl fmt::Display for ImportError {
@@ -36,17 +36,14 @@ impl fmt::Display for ImportError {
                 formatter,
                 "Hierarchy code '{code}' is malformed. Use positive dot-separated numbers such as 1.2."
             ),
-            Self::MultipleRoots(codes) => write!(
-                formatter,
-                "The hierarchy must have one shortest root code; found: {}.",
-                codes.join(", ")
-            ),
-            Self::MissingParent { code, parent } => write!(
-                formatter,
-                "Hierarchy code '{code}' is missing parent code '{parent}'."
-            ),
-            Self::DuplicateHierarchyCode(code) => {
-                write!(formatter, "Hierarchy code '{code}' appears more than once.")
+            Self::InvalidHierarchy(errors) => {
+                for (index, error) in errors.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(" ")?;
+                    }
+                    write!(formatter, "{error}")?;
+                }
+                Ok(())
             }
         }
     }
