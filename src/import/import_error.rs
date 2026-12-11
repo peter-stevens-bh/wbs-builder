@@ -8,8 +8,8 @@ pub enum ImportError {
     MissingRequiredColumn,
     EmptyRequiredCell(String),
     MalformedHierarchyCode(String),
-    MissingRoot,
-    MissingParent(String),
+    MultipleRoots(Vec<String>),
+    MissingParent { code: String, parent: String },
     DuplicateHierarchyCode(String),
 }
 
@@ -36,10 +36,14 @@ impl fmt::Display for ImportError {
                 formatter,
                 "Hierarchy code '{code}' is malformed. Use positive dot-separated numbers such as 1.2."
             ),
-            Self::MissingRoot => formatter.write_str("The hierarchy is missing root code 1."),
-            Self::MissingParent(code) => write!(
+            Self::MultipleRoots(codes) => write!(
                 formatter,
-                "Hierarchy code '{code}' has a missing parent code."
+                "The hierarchy must have one shortest root code; found: {}.",
+                codes.join(", ")
+            ),
+            Self::MissingParent { code, parent } => write!(
+                formatter,
+                "Hierarchy code '{code}' is missing parent code '{parent}'."
             ),
             Self::DuplicateHierarchyCode(code) => {
                 write!(formatter, "Hierarchy code '{code}' appears more than once.")

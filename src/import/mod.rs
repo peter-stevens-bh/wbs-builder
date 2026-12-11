@@ -122,11 +122,24 @@ pub fn validate_hierarchy(
         }
     }
 
-    let root = HierarchyCode::parse("1")
-        .map_err(|error| ImportError::MalformedHierarchyCode(error.value().to_owned()))?;
-    if !by_code.contains_key(&root) {
-        return Err(ImportError::MissingRoot);
+    let root_depth = candidates
+        .iter()
+        .map(|candidate| candidate.hierarchy_code.segments().len())
+        .min()
+        .expect("non-empty candidates have a minimum depth");
+    let roots: Vec<_> = candidates
+        .iter()
+        .filter(|candidate| candidate.hierarchy_code.segments().len() == root_depth)
+        .collect();
+    if roots.len() != 1 {
+        return Err(ImportError::MultipleRoots(
+            roots
+                .iter()
+                .map(|root| root.hierarchy_code.to_string())
+                .collect(),
+        ));
     }
+    let root = &roots[0].hierarchy_code;
 
     let mut ids = HashMap::new();
     for candidate in &candidates {
@@ -136,15 +149,22 @@ pub fn validate_hierarchy(
 
     let mut work_packages = Vec::with_capacity(candidates.len());
     for candidate in &candidates {
-        let parent_id = candidate
-            .hierarchy_code
-            .parent()
-            .map(|parent_code| {
+        let parent_id = if &candidate.hierarchy_code == root {
+            None
+        } else {
+            let parent_code = candidate
+                .hierarchy_code
+                .parent()
+                .expect("a non-root code has more than one segment");
+            Some(
                 ids.get(&parent_code)
                     .copied()
-                    .ok_or_else(|| ImportError::MissingParent(parent_code.to_string()))
-            })
-            .transpose()?;
+                    .ok_or_else(|| ImportError::MissingParent {
+                        code: candidate.hierarchy_code.to_string(),
+                        parent: parent_code.to_string(),
+                    })?,
+            )
+        };
         work_packages.push(WorkPackageData {
             id: ids[&candidate.hierarchy_code],
             hierarchy_code: candidate.hierarchy_code.clone(),
@@ -173,11 +193,50 @@ pub fn validate_hierarchy(
 
 #[cfg(test)]
 mod tests {
-    use super::{HierarchyCode, ImportError, WorkPackageCandidate, parse_xls, validate_hierarchy};
+    use super::{HierarchyCode, ImportError, WorkPackageCandidate, validate_hierarchy};
 
     #[test]
-    fn hierarchy_validation_accepts_complete_rooted_tree() {
-        let candidates = ["1", "2.1", "2.1.1", "2.2"]
+    fn hierarchy_validation_accepts_the_specified_tree() {
+        let candidates = [
+            "1.2.3", "1.1.2", "1", "1.2.1", "1.1", "1.2", "1.1.1", "1.2.2",
+        ]
+        .into_iter()
+        .map(|code| WorkPackageCandidate {
+            hierarchy_code: HierarchyCode::parse(code).unwrap(),
+            abstract_text: format!("Package {code}"),
+            description: String::new(),
+        })
+        .collect();
+        let packages = validate_hierarchy(candidates).unwrap();
+        assert_eq!(
+            packages
+                .iter()
+                .map(|package| package.hierarchy_code.to_string())
+                .collect::<Vec<_>>(),
+            [
+                "1", "1.1", "1.1.1", "1.1.2", "1.2", "1.2.1", "1.2.2", "1.2.3"
+            ]
+        );
+        assert_eq!(packages[0].parent_id, None);
+        assert_eq!(packages[0].children, [packages[1].id, packages[4].id]);
+        assert_eq!(packages[1].parent_id, Some(packages[0].id));
+        assert_eq!(packages[1].children, [packages[2].id, packages[3].id]);
+        assert_eq!(packages[4].parent_id, Some(packages[0].id));
+        assert_eq!(
+            packages[4].children,
+            [packages[5].id, packages[6].id, packages[7].id]
+        );
+        for index in [2, 3] {
+            assert_eq!(packages[index].parent_id, Some(packages[1].id));
+        }
+        for index in [5, 6, 7] {
+            assert_eq!(packages[index].parent_id, Some(packages[4].id));
+        }
+    }
+
+    #[test]
+    fn hierarchy_validation_accepts_multisegment_root() {
+        let candidates = ["1.2.1.1", "1.2.2", "1.2", "1.2.1"]
             .into_iter()
             .map(|code| WorkPackageCandidate {
                 hierarchy_code: HierarchyCode::parse(code).unwrap(),
@@ -187,20 +246,38 @@ mod tests {
             .collect();
         let packages = validate_hierarchy(candidates).unwrap();
         assert_eq!(packages.len(), 4);
-        assert_eq!(packages[0].hierarchy_code.to_string(), "1");
+        assert_eq!(packages[0].hierarchy_code.to_string(), "1.2");
+        assert_eq!(packages[0].parent_id, None);
         assert_eq!(packages[0].children.len(), 2);
+        assert_eq!(packages[1].parent_id, Some(packages[0].id));
+        assert_eq!(packages[2].parent_id, Some(packages[1].id));
+        assert_eq!(packages[3].parent_id, Some(packages[0].id));
     }
 
     #[test]
-    fn hierarchy_validation_rejects_missing_root() {
+    fn hierarchy_validation_accepts_single_node_at_any_depth() {
         let candidates = vec![WorkPackageCandidate {
             hierarchy_code: HierarchyCode::parse("1.1").unwrap(),
             abstract_text: "Child".to_owned(),
             description: String::new(),
         }];
+        let packages = validate_hierarchy(candidates).unwrap();
+        assert_eq!(packages[0].parent_id, None);
+    }
+
+    #[test]
+    fn hierarchy_validation_rejects_multiple_shortest_roots() {
+        let candidates = ["1.2", "1.3", "1.2.1"]
+            .into_iter()
+            .map(|code| WorkPackageCandidate {
+                hierarchy_code: HierarchyCode::parse(code).unwrap(),
+                abstract_text: code.to_owned(),
+                description: String::new(),
+            })
+            .collect();
         assert_eq!(
             validate_hierarchy(candidates).unwrap_err(),
-            ImportError::MissingRoot
+            ImportError::MultipleRoots(vec!["1.2".to_owned(), "1.3".to_owned()])
         );
     }
 
@@ -216,7 +293,29 @@ mod tests {
             .collect();
         assert_eq!(
             validate_hierarchy(candidates).unwrap_err(),
-            ImportError::MissingParent("1.2".to_owned())
+            ImportError::MissingParent {
+                code: "1.2.3".to_owned(),
+                parent: "1.2".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn hierarchy_validation_rejects_disconnected_branch() {
+        let candidates = ["1", "2.1"]
+            .into_iter()
+            .map(|code| WorkPackageCandidate {
+                hierarchy_code: HierarchyCode::parse(code).unwrap(),
+                abstract_text: code.to_owned(),
+                description: String::new(),
+            })
+            .collect();
+        assert_eq!(
+            validate_hierarchy(candidates).unwrap_err(),
+            ImportError::MissingParent {
+                code: "2.1".to_owned(),
+                parent: "2".to_owned(),
+            }
         );
     }
 
@@ -231,40 +330,5 @@ mod tests {
             validate_hierarchy(vec![candidate(), candidate()]).unwrap_err(),
             ImportError::DuplicateHierarchyCode("1".to_owned())
         );
-    }
-
-    #[test]
-    fn parser_rejects_unreadable_workbook_bytes() {
-        assert!(matches!(
-            parse_xls(b"not an Excel workbook"),
-            Err(ImportError::UnreadableWorkbook(_))
-        ));
-    }
-
-    #[test]
-    fn parser_imports_good_workbook() {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/test_resources/WBS_input_good.xlsx"
-        ));
-        let workbook = parse_xls(bytes).expect("the sample workbook should import");
-        let rows = &workbook.rows;
-        assert_eq!(workbook.worksheet_count, 1);
-        assert_eq!(rows.len(), 6);
-        assert_eq!(
-            rows.iter()
-                .map(|row| row.hierarchy_code.to_string())
-                .collect::<Vec<_>>(),
-            ["1", "2.1", "2.1.1", "2.1.2", "2.1.3", "2.2"]
-        );
-        assert_eq!(rows[0].abstract_text, "My project");
-        assert_eq!(rows[0].description, "A great project");
-        assert_eq!(rows[1].parent_id, Some(rows[0].id));
-        assert_eq!(rows[5].parent_id, Some(rows[0].id));
-        for child in &rows[2..5] {
-            assert_eq!(child.parent_id, Some(rows[1].id));
-        }
-        assert_eq!(rows[0].children, [rows[1].id, rows[5].id]);
-        assert_eq!(rows[1].children, [rows[2].id, rows[3].id, rows[4].id]);
     }
 }

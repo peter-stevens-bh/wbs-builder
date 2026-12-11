@@ -1,9 +1,9 @@
 mod app;
-mod import;
-mod model;
 mod startup;
 mod ui;
 mod view;
+
+use wbs_builder::{import, model};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     startup::install().map_err(std::io::Error::other)?;

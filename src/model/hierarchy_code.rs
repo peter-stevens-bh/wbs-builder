@@ -51,7 +51,7 @@ impl HierarchyCode {
     }
 
     pub fn parent(&self) -> Option<Self> {
-        if self.segments[0] == 1 || self.segments.len() == 1 {
+        if self.segments.len() == 1 {
             None
         } else {
             Some(Self {
@@ -90,26 +90,18 @@ mod tests {
     }
 
     #[test]
-    fn alternate_root_children_retain_their_descendants() {
-        assert_eq!(
-            HierarchyCode::parse("2.1")
-                .unwrap()
-                .parent()
-                .unwrap()
-                .to_string(),
-            "1"
-        );
-        assert_eq!(
-            HierarchyCode::parse("3.1.1")
-                .unwrap()
-                .parent()
-                .unwrap()
-                .to_string(),
-            "2.1"
-        );
-        assert_eq!(HierarchyCode::parse("1.2").unwrap().parent(), None);
-        assert_eq!(HierarchyCode::parse("1.1").unwrap().parent(), None);
-        assert_eq!(HierarchyCode::parse("1.10").unwrap().parent(), None);
+    fn parent_removes_only_the_last_segment() {
+        for (code, parent) in [("1.1", "1"), ("1.10", "1"), ("2.1", "2"), ("3.1.1", "3.1")] {
+            assert_eq!(
+                HierarchyCode::parse(code)
+                    .unwrap()
+                    .parent()
+                    .unwrap()
+                    .to_string(),
+                parent
+            );
+        }
+        assert_eq!(HierarchyCode::parse("2").unwrap().parent(), None);
     }
 
     #[test]

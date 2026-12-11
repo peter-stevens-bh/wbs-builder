@@ -47,7 +47,9 @@ top of the page; the browser's own title bar and window controls remain unchange
 
 Choose **File > Import** and select an Excel `.xls` or `.xlsx` workbook containing one worksheet.
 The worksheet must provide hierarchy code, abstract, and description columns in that order.
-The root is `1`; `2.1` is a direct child code, while two-segment `1.x` codes have no parent.
+The shortest code is the single root, which may have multiple segments (for example, `1.2`).
+Every other code must have its immediate parent in the worksheet: for example, `1.2.1` is a child of `1.2`.
+Codes must be unique and contain positive dot-separated integers.
 Enter hierarchy codes as text in Excel to preserve segments such as `1.10`.
 Imported work packages are kept in memory; editing, saving, exporting, and persistence are not
 yet available.

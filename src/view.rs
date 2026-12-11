@@ -1,5 +1,5 @@
 use crate::app::{App, Message};
-use crate::model::WorkPackageData;
+use crate::model::{HierarchyCode, WorkPackageData};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
@@ -15,6 +15,7 @@ const ACCENT_HOVER: Color = color!(0x094771);
 const ACCENT_FOCUS: Color = color!(0x3794ff);
 const PAGE: Color = color!(0x1e1e1e);
 const BAR: Color = color!(0x181818);
+const MENU_BAR_HIGHLIGHT: Color = color!(0x303030);
 const PANEL: Color = color!(0x252526);
 const LINE: Color = color!(0x454545);
 const DISABLED: Color = color!(0x858585);
@@ -63,7 +64,7 @@ fn shell(
                 button(text(menu.label()).size(15))
                     .width(MENU_WIDTH)
                     .padding([9, 12])
-                    .style(move |_, status| control_style(status, focused, open))
+                    .style(move |_, status| menu_bar_style(status, focused, open))
                     .on_press(Message::Action(Action::Toggle(menu))),
             )
         });
@@ -348,9 +349,16 @@ fn hierarchy_content(
     work_packages: Vec<WorkPackageData>,
     import_error: Option<String>,
 ) -> Element<'static, Message> {
+    let root_depth = work_packages
+        .iter()
+        .find(|package| package.parent_id.is_none())
+        .expect("an imported hierarchy has a root")
+        .hierarchy_code
+        .segments()
+        .len();
     let mut tree = column![].spacing(8);
     for package in work_packages {
-        let depth = package.hierarchy_code.segments().len().saturating_sub(1);
+        let depth = hierarchy_depth(&package.hierarchy_code, root_depth);
         let connector = hierarchy_connector(depth);
         let box_element = container(
             row![
@@ -391,6 +399,10 @@ fn hierarchy_content(
         .width(Fill)
         .height(Fill)
         .into()
+}
+
+fn hierarchy_depth(code: &HierarchyCode, root_depth: usize) -> usize {
+    code.segments().len() - root_depth
 }
 
 fn hierarchy_connector(depth: usize) -> String {
@@ -493,6 +505,16 @@ fn control_style(status: button::Status, focused: bool, open: bool) -> button::S
     }
 }
 
+fn menu_bar_style(status: button::Status, focused: bool, open: bool) -> button::Style {
+    let highlighted =
+        focused || open || matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: highlighted.then_some(MENU_BAR_HIGHLIGHT.into()),
+        text_color: INK,
+        ..button::Style::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,6 +543,21 @@ mod tests {
         let style = control_style(button::Status::Active, true, false);
         assert_eq!(style.border.color, ACCENT_FOCUS);
         assert_eq!(style.border.width, 1.0);
+        assert_eq!(style.border.radius, 2.0.into());
+    }
+
+    #[test]
+    fn menu_bar_focus_and_open_use_a_subtle_background_without_border() {
+        let idle = menu_bar_style(button::Status::Active, false, false);
+        let focused = menu_bar_style(button::Status::Active, true, false);
+        let open = menu_bar_style(button::Status::Active, false, true);
+        let hovered = menu_bar_style(button::Status::Hovered, false, false);
+        assert_eq!(idle.background, None);
+        assert_eq!(focused.background, Some(MENU_BAR_HIGHLIGHT.into()));
+        assert_eq!(open.background, focused.background);
+        assert_eq!(hovered.background, focused.background);
+        assert_eq!(focused.border.width, 0.0);
+        assert_eq!(open.border.width, 0.0);
     }
 
     #[test]
@@ -537,5 +574,16 @@ mod tests {
         assert_eq!(hierarchy_connector(0), "");
         assert_eq!(hierarchy_connector(1), "└─");
         assert_eq!(hierarchy_connector(3), "│  │  └─");
+    }
+
+    #[test]
+    fn hierarchy_depth_is_relative_to_imported_root() {
+        let root = HierarchyCode::parse("1.2").unwrap();
+        let child = HierarchyCode::parse("1.2.1").unwrap();
+        let grandchild = HierarchyCode::parse("1.2.1.1").unwrap();
+        let root_depth = root.segments().len();
+        assert_eq!(hierarchy_depth(&root, root_depth), 0);
+        assert_eq!(hierarchy_depth(&child, root_depth), 1);
+        assert_eq!(hierarchy_depth(&grandchild, root_depth), 2);
     }
 }
