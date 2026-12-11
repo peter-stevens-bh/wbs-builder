@@ -1,8 +1,10 @@
-use crate::model::{HierarchyCode, WorkPackageData, WorkPackageId};
+use crate::model::{HierarchyCode, WorkPackageData, WorkPackageId, WorkPackageRef};
 use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Cursor;
+use std::rc::Rc;
 use uuid::Uuid;
 
 mod import_error;
@@ -19,7 +21,7 @@ pub struct WorkPackageCandidate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedWorkbook {
     pub worksheet_count: usize,
-    pub rows: Vec<WorkPackageData>,
+    pub rows: Vec<WorkPackageRef>,
     pub hierarchy_codes: Vec<HierarchyCode>,
 }
 
@@ -124,7 +126,10 @@ pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
     }
 
     let rows = build_work_packages(candidates).map_err(ImportError::InvalidHierarchy)?;
-    let hierarchy_codes = rows.iter().map(|row| row.hierarchy_code.clone()).collect();
+    let hierarchy_codes = rows
+        .iter()
+        .map(|row| row.borrow().hierarchy_code.clone())
+        .collect();
     Ok(ImportedWorkbook {
         worksheet_count: names.len(),
         rows,
@@ -145,15 +150,15 @@ fn cell_text(cell: &Data) -> String {
 }
 fn build_work_packages(
     candidates: Vec<WorkPackageCandidate>,
-) -> Result<Vec<WorkPackageData>, Vec<HierarchyValidationError>> {
+) -> Result<Vec<WorkPackageRef>, Vec<HierarchyValidationError>> {
     if candidates.is_empty() {
         return Err(vec![HierarchyValidationError::EmptyList]);
     }
 
     let mut candidates: Vec<_> = candidates.into_iter().enumerate().collect();
     candidates.sort_by(|(_, left), (_, right)| left.hierarchy_code.cmp(&right.hierarchy_code));
-    let mut work_packages = Vec::with_capacity(candidates.len());
-    let mut by_code = HashMap::new();
+    let mut work_packages: Vec<WorkPackageRef> = Vec::with_capacity(candidates.len());
+    let mut by_code: HashMap<HierarchyCode, usize> = HashMap::new();
     let mut orphans = Vec::new();
     let mut errors = Vec::new();
 
@@ -174,23 +179,30 @@ fn build_work_packages(
             .as_ref()
             .and_then(|parent_code| by_code.get(parent_code))
             .copied();
-        let parent_id = if let Some(parent_index) = parent_index {
-            let parent: &mut WorkPackageData = &mut work_packages[parent_index];
-            parent.child_ids.push(id);
-            Some(parent.id)
+        let (parent_id, parent_ref) = if let Some(parent_index) = parent_index {
+            let parent = &work_packages[parent_index];
+            (Some(parent.borrow().id), Some(Rc::downgrade(parent)))
         } else {
             orphans.push((code.clone(), parent));
-            None
+            (None, None)
         };
         by_code.insert(code.clone(), work_packages.len());
-        work_packages.push(WorkPackageData {
+        let package = Rc::new(RefCell::new(WorkPackageData {
             id,
             hierarchy_code: code,
             abstract_text: candidate.abstract_text,
             description: candidate.description,
             parent_id,
             child_ids: Vec::new(),
-        });
+            parent: parent_ref,
+            children: Vec::new(),
+        }));
+        if let Some(parent_index) = parent_index {
+            let mut parent = work_packages[parent_index].borrow_mut();
+            parent.child_ids.push(id);
+            parent.children.push(Rc::clone(&package));
+        }
+        work_packages.push(package);
     }
 
     if orphans.len() > 1 {
@@ -229,6 +241,7 @@ mod tests {
     use super::{
         HierarchyCode, HierarchyValidationError, WorkPackageCandidate, build_work_packages,
     };
+    use std::rc::Rc;
 
     fn codes(values: &[&str]) -> Vec<HierarchyCode> {
         values
@@ -263,7 +276,8 @@ mod tests {
                 description: String::new(),
             })
             .collect();
-        let packages = build_work_packages(candidates).unwrap();
+        let nodes = build_work_packages(candidates).unwrap();
+        let packages: Vec<_> = nodes.iter().map(|node| node.borrow()).collect();
         assert_eq!(
             packages
                 .iter()
@@ -288,6 +302,14 @@ mod tests {
         for index in [5, 6, 7] {
             assert_eq!(packages[index].parent_id, Some(packages[4].id));
         }
+        assert!(packages[0].parent.is_none());
+        assert!(Rc::ptr_eq(&packages[0].children[0], &nodes[1]));
+        assert!(Rc::ptr_eq(&packages[0].children[1], &nodes[4]));
+        assert!(Rc::ptr_eq(
+            &packages[2].parent.as_ref().unwrap().upgrade().unwrap(),
+            &nodes[1]
+        ));
+        assert!(Rc::ptr_eq(&packages[1].children[0], &nodes[2]));
     }
 
     #[test]
@@ -301,7 +323,8 @@ mod tests {
                 description: String::new(),
             })
             .collect();
-        let packages = build_work_packages(candidates).unwrap();
+        let nodes = build_work_packages(candidates).unwrap();
+        let packages: Vec<_> = nodes.iter().map(|node| node.borrow()).collect();
         assert_eq!(packages.len(), 5);
         assert_eq!(packages[0].hierarchy_code.to_string(), "1.2");
         assert_eq!(packages[0].parent_id, None);
@@ -333,8 +356,37 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(packages.len(), 1);
-        assert_eq!(packages[0].parent_id, None);
-        assert!(packages[0].child_ids.is_empty());
+        let package = packages[0].borrow();
+        assert_eq!(package.parent_id, None);
+        assert!(package.parent.is_none());
+        assert!(package.child_ids.is_empty());
+        assert!(package.children.is_empty());
+    }
+
+    #[test]
+    fn parent_and_children_share_nodes_without_ownership_cycles() {
+        let nodes = build_work_packages(candidates(&["1.1.1", "1", "1.1"])).unwrap();
+        let root = Rc::downgrade(&nodes[0]);
+        let child = Rc::clone(&nodes[1]);
+        child.borrow_mut().abstract_text = "Updated".to_owned();
+        assert_eq!(
+            nodes[0].borrow().children[0].borrow().abstract_text,
+            "Updated"
+        );
+        assert!(Rc::ptr_eq(
+            &child.borrow().parent.as_ref().unwrap().upgrade().unwrap(),
+            &nodes[0]
+        ));
+        drop(nodes);
+        assert!(root.upgrade().is_none());
+        assert!(child.borrow().parent.as_ref().unwrap().upgrade().is_none());
+        assert_eq!(
+            child.borrow().children[0]
+                .borrow()
+                .hierarchy_code
+                .to_string(),
+            "1.1.1"
+        );
     }
 
     #[test]

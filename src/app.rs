@@ -1,5 +1,5 @@
 use crate::import::parse_xls;
-use crate::model::WorkPackageData;
+use crate::model::WorkPackageRef;
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState};
@@ -30,7 +30,7 @@ pub(crate) struct App {
     frame_seen: bool,
     on_ready: fn(),
     sync_focus: fn(ShellState),
-    pub(crate) work_packages: Vec<WorkPackageData>,
+    pub(crate) work_packages: Vec<WorkPackageRef>,
     pub(crate) import_status: ImportStatus,
     pub(crate) import_error: Option<String>,
     #[cfg(target_os = "windows")]
@@ -484,14 +484,19 @@ mod tests {
     #[test]
     fn failed_import_preserves_existing_work_packages() {
         let mut app = App::new(|| {}, |_| {});
-        app.work_packages.push(crate::model::WorkPackageData {
-            id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
-            hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
-            abstract_text: "Existing".to_owned(),
-            description: String::new(),
-            parent_id: None,
-            children: Vec::new(),
-        });
+        app.work_packages
+            .push(std::rc::Rc::new(std::cell::RefCell::new(
+                crate::model::WorkPackageData {
+                    id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
+                    hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
+                    abstract_text: "Existing".to_owned(),
+                    description: String::new(),
+                    parent_id: None,
+                    child_ids: Vec::new(),
+                    parent: None,
+                    children: Vec::new(),
+                },
+            )));
         let before = app.work_packages.clone();
         app.apply_import_result(Err("Selected file could not be read.".to_owned()));
         assert_eq!(app.work_packages, before);

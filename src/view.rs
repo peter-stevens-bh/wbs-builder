@@ -1,5 +1,5 @@
 use crate::app::{App, Message};
-use crate::model::{HierarchyCode, WorkPackageData};
+use crate::model::{HierarchyCode, WorkPackageRef};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
@@ -50,7 +50,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn shell(
     state: ShellState,
-    work_packages: Vec<WorkPackageData>,
+    work_packages: Vec<WorkPackageRef>,
     import_error: Option<String>,
     width: f32,
     #[cfg(target_os = "windows")] maximized: bool,
@@ -346,18 +346,20 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
 }
 
 fn hierarchy_content(
-    work_packages: Vec<WorkPackageData>,
+    work_packages: Vec<WorkPackageRef>,
     import_error: Option<String>,
 ) -> Element<'static, Message> {
     let root_depth = work_packages
         .iter()
-        .find(|package| package.parent_id.is_none())
+        .find(|package| package.borrow().parent_id.is_none())
         .expect("an imported hierarchy has a root")
+        .borrow()
         .hierarchy_code
         .segments()
         .len();
     let mut tree = column![].spacing(8);
     for package in work_packages {
+        let package = package.borrow();
         let depth = hierarchy_depth(&package.hierarchy_code, root_depth);
         let connector = hierarchy_connector(depth);
         let box_element = container(
@@ -367,7 +369,7 @@ fn hierarchy_content(
                     text(package.hierarchy_code.to_string())
                         .size(12)
                         .color(ACCENT),
-                    text(package.abstract_text).size(16).color(INK),
+                    text(package.abstract_text.clone()).size(16).color(INK),
                 ]
                 .spacing(4),
             ]

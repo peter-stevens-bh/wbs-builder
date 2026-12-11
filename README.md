@@ -85,8 +85,8 @@ trunk build --release --locked
 
 The existing domain model has pre-existing unused-import/dead-code warnings; they are
 not suppressed by the foundation. Menu state and startup-controller logic have focused tests.
-The model's WorkPackage parent/child references use UUID-backed `WorkPackageId` values,
-not integers, in accordance with the constitution.
+Work packages retain UUID-backed parent/child IDs and shared node references. Parent references
+are weak, so they do not keep an otherwise dropped tree alive.
 
 ## Menu Controls
 

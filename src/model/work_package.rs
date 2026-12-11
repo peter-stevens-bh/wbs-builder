@@ -1,5 +1,9 @@
 use super::HierarchyCode;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use uuid::Uuid;
+
+pub type WorkPackageRef = Rc<RefCell<WorkPackageData>>;
 
 pub trait WorkPackage {
     fn id(&self) -> WorkPackageId;
@@ -13,7 +17,7 @@ pub trait WorkPackage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WorkPackageId(pub Uuid);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct WorkPackageData {
     pub id: WorkPackageId,
     pub hierarchy_code: HierarchyCode,
@@ -21,7 +25,33 @@ pub struct WorkPackageData {
     pub description: String,
     pub parent_id: Option<WorkPackageId>,
     pub child_ids: Vec<WorkPackageId>,
+    pub parent: Option<Weak<RefCell<WorkPackageData>>>,
+    pub children: Vec<WorkPackageRef>,
 }
+
+impl PartialEq for WorkPackageData {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.hierarchy_code == other.hierarchy_code
+            && self.abstract_text == other.abstract_text
+            && self.description == other.description
+            && self.parent_id == other.parent_id
+            && self.child_ids == other.child_ids
+            && match (&self.parent, &other.parent) {
+                (Some(left), Some(right)) => Weak::ptr_eq(left, right),
+                (None, None) => true,
+                _ => false,
+            }
+            && self.children.len() == other.children.len()
+            && self
+                .children
+                .iter()
+                .zip(&other.children)
+                .all(|(left, right)| Rc::ptr_eq(left, right))
+    }
+}
+
+impl Eq for WorkPackageData {}
 
 impl WorkPackage for WorkPackageData {
     fn id(&self) -> WorkPackageId {
