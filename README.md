@@ -55,8 +55,9 @@ Imported work packages are kept in memory; editing, saving, exporting, and persi
 yet available.
 
 For programmatic validation, `validate_hierarchy` accepts a slice of `HierarchyCode` values and
-returns all duplicate, invalid, and missing-parent errors together. An empty `HierarchyCode` can
-be created with `Default` and is rejected by validation; parsing an empty string also fails.
+returns either reverse preorder codes (children before parents) or all duplicate, invalid, and
+missing-parent errors together. An empty `HierarchyCode` can be created with `Default` and is
+rejected by validation; parsing an empty string also fails.
 
 ## Build and Serve Static Files
 

@@ -127,8 +127,8 @@ pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
         .iter()
         .map(|candidate| candidate.hierarchy_code.clone())
         .collect();
-    validate_hierarchy(&codes).map_err(ImportError::InvalidHierarchy)?;
-    let rows = build_work_packages(candidates);
+    let reversed_codes = validate_hierarchy(&codes).map_err(ImportError::InvalidHierarchy)?;
+    let rows = build_work_packages(candidates, reversed_codes);
     let hierarchy_codes = rows.iter().map(|row| row.hierarchy_code.clone()).collect();
     Ok(ImportedWorkbook {
         worksheet_count: names.len(),
@@ -149,8 +149,10 @@ fn cell_text(cell: &Data) -> String {
     }
 }
 
-/// Validate the complete set of codes, reporting every duplicate and orphan.
-pub fn validate_hierarchy(codes: &[HierarchyCode]) -> Result<(), Vec<HierarchyValidationError>> {
+/// Validate the codes and return reverse preorder, using numeric segment order for siblings.
+pub fn validate_hierarchy(
+    codes: &[HierarchyCode],
+) -> Result<Vec<HierarchyCode>, Vec<HierarchyValidationError>> {
     if codes.is_empty() {
         return Err(vec![HierarchyValidationError::EmptyList]);
     }
@@ -199,65 +201,63 @@ pub fn validate_hierarchy(codes: &[HierarchyCode]) -> Result<(), Vec<HierarchyVa
     }
 
     if errors.is_empty() {
-        Ok(())
+        let mut reversed: Vec<_> = unique.into_iter().cloned().collect();
+        reversed.sort_unstable_by(|left, right| right.cmp(left));
+        Ok(reversed)
     } else {
         Err(errors)
     }
 }
 
-fn build_work_packages(mut candidates: Vec<WorkPackageCandidate>) -> Vec<WorkPackageData> {
-    candidates.sort_by(|left, right| left.hierarchy_code.cmp(&right.hierarchy_code));
-
-    let mut ids = HashMap::new();
-    for candidate in &candidates {
-        let id = WorkPackageId(Uuid::new_v4());
-        ids.insert(candidate.hierarchy_code.clone(), id);
-    }
-    let root = &candidates
-        .iter()
-        .find(|candidate| {
-            candidate
-                .hierarchy_code
-                .parent()
-                .is_none_or(|parent| !ids.contains_key(&parent))
-        })
+fn build_work_packages(
+    candidates: Vec<WorkPackageCandidate>,
+    reversed_codes: Vec<HierarchyCode>,
+) -> Vec<WorkPackageData> {
+    let root = reversed_codes
+        .last()
         .expect("a validated hierarchy has a root")
-        .hierarchy_code;
+        .clone();
+    let mut candidates: HashMap<_, _> = candidates
+        .into_iter()
+        .map(|candidate| {
+            (
+                candidate.hierarchy_code.clone(),
+                (WorkPackageId(Uuid::new_v4()), candidate),
+            )
+        })
+        .collect();
+    let mut children_by_parent: HashMap<HierarchyCode, Vec<WorkPackageId>> = HashMap::new();
+    let mut work_packages = Vec::with_capacity(reversed_codes.len());
 
-    let mut work_packages = Vec::with_capacity(candidates.len());
-    for candidate in &candidates {
-        let parent_id = if &candidate.hierarchy_code == root {
+    for code in reversed_codes {
+        let (id, candidate) = candidates
+            .remove(&code)
+            .expect("each validated code has a candidate");
+        let parent_id = if code == root {
             None
         } else {
-            let parent_code = candidate
-                .hierarchy_code
+            let parent_code = code
                 .parent()
                 .expect("a non-root code has more than one segment");
-            Some(*ids.get(&parent_code).expect("a validated parent exists"))
+            let parent_id = candidates
+                .get(&parent_code)
+                .expect("a validated parent follows its children")
+                .0;
+            children_by_parent.entry(parent_code).or_default().push(id);
+            Some(parent_id)
         };
+        let mut children = children_by_parent.remove(&code).unwrap_or_default();
+        children.reverse();
         work_packages.push(WorkPackageData {
-            id: ids[&candidate.hierarchy_code],
-            hierarchy_code: candidate.hierarchy_code.clone(),
-            abstract_text: candidate.abstract_text.clone(),
-            description: candidate.description.clone(),
+            id,
+            hierarchy_code: code,
+            abstract_text: candidate.abstract_text,
+            description: candidate.description,
             parent_id,
-            children: Vec::new(),
+            children,
         });
     }
-
-    for index in 0..work_packages.len() {
-        let parent_id = work_packages[index].parent_id;
-        if let Some(parent_id) = parent_id {
-            let child_id = work_packages[index].id;
-            if let Some(parent) = work_packages
-                .iter_mut()
-                .find(|package| package.id == parent_id)
-            {
-                parent.children.push(child_id);
-            }
-        }
-    }
-
+    work_packages.reverse();
     work_packages
 }
 
@@ -281,9 +281,14 @@ mod tests {
         let input = codes(&[
             "1.2.3", "1.1.2", "1", "1.2.1", "1.1", "1.2", "1.1.1", "1.2.2",
         ]);
-        assert_eq!(validate_hierarchy(&input), Ok(()));
-        
-        
+        let reversed = validate_hierarchy(&input).unwrap();
+        assert_eq!(
+            reversed,
+            codes(&[
+                "1.2.3", "1.2.2", "1.2.1", "1.2", "1.1.2", "1.1.1", "1.1", "1"
+            ])
+        );
+
         let candidates = input
             .into_iter()
             .map(|code| WorkPackageCandidate {
@@ -292,7 +297,7 @@ mod tests {
                 description: String::new(),
             })
             .collect();
-        let packages = build_work_packages(candidates);
+        let packages = build_work_packages(candidates, reversed);
         assert_eq!(
             packages
                 .iter()
@@ -321,8 +326,12 @@ mod tests {
 
     #[test]
     fn hierarchy_validation_accepts_multisegment_root() {
-        let input = codes(&["1.2.1.1", "1.2.2", "1.2", "1.2.1"]);
-        assert_eq!(validate_hierarchy(&input), Ok(()));
+        let input = codes(&["1.2.10", "1.2.1.1", "1.2.2", "1.2", "1.2.1"]);
+        let reversed = validate_hierarchy(&input).unwrap();
+        assert_eq!(
+            reversed,
+            codes(&["1.2.10", "1.2.2", "1.2.1.1", "1.2.1", "1.2"])
+        );
         let candidates = input
             .into_iter()
             .map(|hierarchy_code| WorkPackageCandidate {
@@ -331,19 +340,36 @@ mod tests {
                 description: String::new(),
             })
             .collect();
-        let packages = build_work_packages(candidates);
-        assert_eq!(packages.len(), 4);
+        let packages = build_work_packages(candidates, reversed);
+        assert_eq!(packages.len(), 5);
         assert_eq!(packages[0].hierarchy_code.to_string(), "1.2");
         assert_eq!(packages[0].parent_id, None);
-        assert_eq!(packages[0].children.len(), 2);
+        assert_eq!(
+            packages[0].children,
+            [packages[1].id, packages[3].id, packages[4].id]
+        );
         assert_eq!(packages[1].parent_id, Some(packages[0].id));
         assert_eq!(packages[2].parent_id, Some(packages[1].id));
         assert_eq!(packages[3].parent_id, Some(packages[0].id));
+        assert_eq!(packages[4].parent_id, Some(packages[0].id));
     }
 
     #[test]
     fn hierarchy_validation_accepts_single_node_at_any_depth() {
-        assert_eq!(validate_hierarchy(&codes(&["1.1"])), Ok(()));
+        let input = codes(&["1.1"]);
+        let reversed = validate_hierarchy(&input).unwrap();
+        assert_eq!(reversed, input);
+        let packages = build_work_packages(
+            vec![WorkPackageCandidate {
+                hierarchy_code: input[0].clone(),
+                abstract_text: String::new(),
+                description: String::new(),
+            }],
+            reversed,
+        );
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].parent_id, None);
+        assert!(packages[0].children.is_empty());
     }
 
     #[test]
