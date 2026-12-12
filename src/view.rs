@@ -29,7 +29,7 @@ const CUSTOM_BAR_HEIGHT: f32 = 40.0;
 const BRAND_WIDTH: f32 = 196.0;
 const MENU_WIDTH: f32 = 72.0;
 const HIERARCHY_COLUMN_WIDTH: f32 = 320.0;
-const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
+pub(crate) const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
 const CHECKMARK: &str = "\u{f00c}";
 #[cfg(target_os = "windows")]
 const RESIZE_BORDER: f32 = 5.0;
@@ -37,6 +37,7 @@ const RESIZE_BORDER: f32 = 5.0;
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = app.shell;
     let wbs = app.wbs.as_ref();
+    let column_widths = &app.column_widths;
     let import_error = app
         .attribute_error
         .clone()
@@ -49,6 +50,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         shell(
             state,
             wbs,
+            column_widths,
             import_error.clone(),
             attribute_editor.clone(),
             attribute_error.clone(),
@@ -63,6 +65,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 fn shell(
     state: ShellState,
     wbs: Option<&WorkBreakdownStructure>,
+    column_widths: &[f32],
     import_error: Option<String>,
     attribute_editor: Option<AttributeEditor>,
     attribute_error: Option<String>,
@@ -150,7 +153,7 @@ fn shell(
         });
     let workspace = match wbs {
         Some(wbs) => match state.view_mode {
-            ViewMode::Grid => hierarchy_content(wbs, import_error),
+            ViewMode::Grid => hierarchy_content(wbs, import_error, column_widths),
             ViewMode::Tree => org_chart::content(wbs, import_error),
         },
         None => welcome_content(import_error),
@@ -481,23 +484,12 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
 fn hierarchy_content(
     wbs: &WorkBreakdownStructure,
     import_error: Option<String>,
+    column_widths: &[f32],
 ) -> Element<'static, Message> {
-    let hierarchy_width = HIERARCHY_COLUMN_WIDTH
-        + wbs
-            .iter()
-            .map(|node| hierarchy_indentation(hierarchy_depth(node)))
-            .fold(0.0, f32::max);
-    let mut headers = row![
-        container(text("Hierarchy Code").size(14).color(ACCENT))
-            .width(hierarchy_width)
-            .padding([12, 16])
-    ];
-    for name in wbs.attribute_names() {
-        headers = headers.push(
-            container(text(name.clone()).size(14).color(ACCENT))
-                .width(ATTRIBUTE_COLUMN_WIDTH)
-                .padding([12, 16]),
-        );
+    let hierarchy_width = column_widths[0];
+    let mut headers = row![column_header("Hierarchy Code", hierarchy_width, 0)];
+    for (index, name) in wbs.attribute_names().iter().enumerate() {
+        headers = headers.push(column_header(name, column_widths[index + 1], index + 1));
     }
     let mut tree = column![headers].spacing(8);
     for node in wbs.iter() {
@@ -517,9 +509,15 @@ fn hierarchy_content(
                 .spacing(8),
             )
             .width(hierarchy_width)
+            .clip(true)
             .padding([12, 16])
         ];
-        for (name, value) in wbs.attribute_names().iter().zip(package.attributes()) {
+        for (index, (name, value)) in wbs
+            .attribute_names()
+            .iter()
+            .zip(package.attributes())
+            .enumerate()
+        {
             cells = cells.push(
                 container(
                     button(
@@ -539,7 +537,8 @@ fn hierarchy_content(
                         name: name.clone(),
                     }),
                 )
-                .width(ATTRIBUTE_COLUMN_WIDTH)
+                .width(column_widths[index + 1])
+                .clip(true)
                 .padding([12, 16]),
             );
         }
@@ -547,6 +546,45 @@ fn hierarchy_content(
     }
 
     workspace_content(tree.into(), import_error)
+}
+
+pub(crate) fn default_column_widths(wbs: &WorkBreakdownStructure) -> Vec<f32> {
+    let hierarchy_width = HIERARCHY_COLUMN_WIDTH
+        + wbs
+            .iter()
+            .map(|node| hierarchy_indentation(hierarchy_depth(node)))
+            .fold(0.0, f32::max);
+    std::iter::once(hierarchy_width)
+        .chain(std::iter::repeat_n(
+            ATTRIBUTE_COLUMN_WIDTH,
+            wbs.attribute_names().len(),
+        ))
+        .collect()
+}
+
+fn column_header(name: &str, width: f32, index: usize) -> Element<'static, Message> {
+    let separator = mouse_area(
+        container(
+            container(Space::new().width(1).height(20))
+                .style(|_| container::Style::default().background(ACCENT)),
+        )
+        .center_x(8),
+    )
+    .interaction(iced::mouse::Interaction::ResizingHorizontally)
+    .on_press(Message::StartColumnResize(index));
+    container(
+        row![
+            container(text(name.to_owned()).size(14).color(ACCENT))
+                .padding([0, 16])
+                .width(Fill),
+            separator,
+        ]
+        .align_y(iced::Center),
+    )
+    .width(width)
+    .padding([12, 0])
+    .clip(true)
+    .into()
 }
 
 fn workspace_content(

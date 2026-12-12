@@ -3,7 +3,7 @@ use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
-use iced::{Event, Subscription, Task, keyboard, window};
+use iced::{Event, Point, Subscription, Task, keyboard, mouse, window};
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
@@ -28,6 +28,7 @@ pub(crate) enum Message {
     },
     SaveAttribute,
     CancelAttribute,
+    StartColumnResize(usize),
     #[cfg(target_os = "windows")]
     WindowControl(WindowControl),
     #[cfg(target_os = "windows")]
@@ -69,6 +70,9 @@ pub(crate) struct App {
     pub(crate) import_error: Option<String>,
     pub(crate) attribute_editor: Option<AttributeEditor>,
     pub(crate) attribute_error: Option<String>,
+    pub(crate) column_widths: Vec<f32>,
+    cursor_position: Option<Point>,
+    column_drag: Option<(usize, f32, f32)>,
     #[cfg(target_os = "windows")]
     window_id: Option<window::Id>,
     #[cfg(target_os = "windows")]
@@ -87,6 +91,9 @@ impl App {
             import_error: None,
             attribute_editor: None,
             attribute_error: None,
+            column_widths: Vec::new(),
+            cursor_position: None,
+            column_drag: None,
             #[cfg(target_os = "windows")]
             window_id: None,
             #[cfg(target_os = "windows")]
@@ -104,6 +111,39 @@ impl App {
             let _ = id;
         }
         let action = match message {
+            Message::StartColumnResize(index) => {
+                if self.shell.view_mode == ViewMode::Grid
+                    && self.shell.open_menu.is_none()
+                    && !self.shell.about_open
+                    && self.attribute_editor.is_none()
+                {
+                    if let (Some(width), Some(position)) =
+                        (self.column_widths.get(index), self.cursor_position)
+                    {
+                        self.column_drag = Some((index, position.x, *width));
+                    } else {
+                        self.attribute_error =
+                            Some("The column separator is not available.".to_owned());
+                    }
+                }
+                return Task::none();
+            }
+            Message::Event(Event::Mouse(mouse::Event::CursorMoved { position }), _) => {
+                self.cursor_position = Some(position);
+                if let Some((index, start, width)) = self.column_drag {
+                    self.column_widths[index] = (width + position.x - start).max(80.0);
+                }
+                return Task::none();
+            }
+            Message::Event(
+                Event::Mouse(
+                    mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
+                ),
+                _,
+            ) => {
+                self.column_drag = None;
+                return Task::none();
+            }
             Message::EditPackage(code) => {
                 let Some(node) = self.wbs.as_ref().and_then(|wbs| wbs.node(&code)) else {
                     self.attribute_error = Some(format!("Work package '{code}' does not exist."));
@@ -189,7 +229,12 @@ impl App {
                     }
                 };
                 match result {
-                    Ok(()) => self.close_attribute_editor(),
+                    Ok(()) => {
+                        if matches!(editor.target, AttributeTarget::New) {
+                            self.column_widths.push(crate::view::ATTRIBUTE_COLUMN_WIDTH);
+                        }
+                        self.close_attribute_editor();
+                    }
                     Err(error) => self.attribute_error = Some(error.to_string()),
                 }
                 return Task::none();
@@ -288,7 +333,10 @@ impl App {
             Message::Event(Event::Window(window::Event::Focused), _) => {
                 Some(Action::FocusEntered(crate::startup::entry_reverse()))
             }
-            Message::Event(Event::Window(window::Event::Unfocused), _) => Some(Action::FocusLeft),
+            Message::Event(Event::Window(window::Event::Unfocused), _) => {
+                self.column_drag = None;
+                Some(Action::FocusLeft)
+            }
             Message::Event(
                 Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
                 _,
@@ -351,6 +399,9 @@ impl App {
                 return Task::none();
             }
             reduce(&mut self.shell, action);
+            if self.shell.view_mode != ViewMode::Grid {
+                self.column_drag = None;
+            }
             (self.sync_focus)(self.shell);
         }
         Task::none()
@@ -362,6 +413,11 @@ impl App {
                 || matches!(
                     event,
                     Event::Window(window::Event::Opened { .. } | window::Event::Resized(_))
+                        | Event::Mouse(
+                            mouse::Event::CursorMoved { .. }
+                                | mouse::Event::ButtonReleased(mouse::Button::Left)
+                                | mouse::Event::CursorLeft
+                        )
                 )
             {
                 Some(Message::Event(event, id))
@@ -422,6 +478,8 @@ impl App {
                         self.close_attribute_editor();
                     }
                     self.attribute_error = None;
+                    self.column_widths = crate::view::default_column_widths(&imported.wbs);
+                    self.column_drag = None;
                     self.wbs = Some(imported.wbs);
                     self.import_status = ImportStatus::Imported;
                     self.import_error = None;
@@ -439,6 +497,7 @@ impl App {
     }
 
     fn open_attribute_editor(&mut self, editor: AttributeEditor) -> Task<Message> {
+        self.column_drag = None;
         self.shell.open_menu = None;
         self.shell.focused_target = None;
         self.attribute_error = None;
@@ -782,6 +841,64 @@ mod tests {
         );
         assert!(std::ptr::eq(wbs.parent(&code).unwrap(), wbs.root()));
         assert!(app.attribute_editor.is_none());
+    }
+
+    #[test]
+    fn resizing_columns_clamps_widths_and_stops_on_release_or_focus_loss() {
+        let mut app = attribute_app();
+        let event = |event| Message::Event(Event::Mouse(event), window::Id::unique());
+        let move_to = |x| {
+            event(mouse::Event::CursorMoved {
+                position: Point::new(x, 100.0),
+            })
+        };
+        let before = app.column_widths.clone();
+        let _ = app.update(move_to(100.0));
+        let _ = app.update(Message::StartColumnResize(1));
+        for (x, width) in [(210.0, 350.0), (-500.0, 80.0), (150.0, 290.0)] {
+            let _ = app.update(move_to(x));
+            assert_eq!(app.column_widths[1], width);
+            assert_eq!(app.column_widths[0], before[0]);
+            assert_eq!(app.column_widths[2], before[2]);
+        }
+        let _ = app.update(event(mouse::Event::ButtonReleased(mouse::Button::Left)));
+        let _ = app.update(move_to(300.0));
+        assert_eq!(app.column_widths[1], 290.0);
+        for end in [
+            event(mouse::Event::CursorLeft),
+            Message::Event(
+                Event::Window(window::Event::Unfocused),
+                window::Id::unique(),
+            ),
+        ] {
+            let _ = app.update(Message::StartColumnResize(0));
+            let _ = app.update(end);
+            let _ = app.update(move_to(400.0));
+            assert_eq!(app.column_widths[0], before[0]);
+        }
+    }
+
+    #[test]
+    fn column_widths_survive_view_switches_additions_and_failed_imports() {
+        let mut app = attribute_app();
+        let defaults = app.column_widths.clone();
+        app.column_widths[0] = 500.0;
+        let _ = app.update(Message::Action(Action::Toggle(MenuId::View)));
+        let _ = app.update(Message::Action(Action::Execute(CommandId::ToggleTree)));
+        assert_eq!(app.column_widths[0], 500.0);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::AttributeInput("Owner".to_owned()));
+        let _ = app.update(Message::SaveAttribute);
+        assert_eq!(app.column_widths, [500.0, 240.0, 240.0, 240.0]);
+        app.apply_import_result(Err("Cancelled".to_owned()));
+        assert_eq!(app.column_widths, [500.0, 240.0, 240.0, 240.0]);
+        app.apply_import_result(Ok(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec()));
+        assert_eq!(app.column_widths, defaults);
+        assert_eq!(app.shell.view_mode, ViewMode::Tree);
     }
 
     #[test]

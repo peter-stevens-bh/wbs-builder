@@ -31,7 +31,7 @@ Show the hierarchy code as read-only.
 Save all values together through a WBS batch-update method, rebuilding only once.
 Cancel/Escape leaves the package unchanged.
 Changes appear immediately in both views.
-5. Add grid column resizing
+5. [x] Add grid column resizing
 Add draggable separators to column headers.
 Apply each width consistently to its header and cells.
 Enforce minimum widths and retain horizontal scrolling.
