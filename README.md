@@ -144,6 +144,8 @@ and select **Save** (or press Enter). Names are trimmed; every work package rece
 empty value for the new column. Click an attribute cell (including **Edit...** in an
 empty cell) to edit its value. Empty values are valid, and entered value whitespace is preserved.
 **Cancel** or Escape discards the edit. Validation errors keep the editor open.
+In Tree view, click a box to edit all its attributes together. The hierarchy code is
+read-only. Save applies all fields atomically to both views; Cancel/Escape discards them.
 
 Edits update the in-memory WBS, not the source workbook; workbook export is not yet available.
 **Save** in the attribute editor applies the change to the loaded WBS only. Closing the

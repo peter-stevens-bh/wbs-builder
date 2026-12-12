@@ -118,6 +118,29 @@ impl WorkBreakdownStructure {
         Ok(())
     }
 
+    pub fn set_attributes(
+        &mut self,
+        code: &HierarchyCode,
+        values: Vec<String>,
+    ) -> Result<(), AttributeValidationError> {
+        if self.node(code).is_none() {
+            return Err(AttributeValidationError::UnknownCode(code.clone()));
+        }
+        if values.len() != self.attribute_names.len() {
+            return Err(AttributeValidationError::ValueCount {
+                code: code.clone(),
+                expected: self.attribute_names.len(),
+                actual: values.len(),
+            });
+        }
+        self.update_packages(|package| {
+            if &package.hierarchy_code == code {
+                package.attributes.clone_from(&values);
+            }
+        });
+        Ok(())
+    }
+
     fn update_packages(&mut self, mut update: impl FnMut(&mut WorkPackageData)) {
         // tree_struct exposes pinned nodes but no safe mutable access to their content.
         fn builder(
@@ -199,6 +222,40 @@ mod tests {
             HierarchyCode::parse(code).unwrap(),
             vec![format!("Package {code}"), String::new()],
         )
+    }
+
+    #[test]
+    fn batch_edits_validate_before_mutating_and_preserve_relationships() {
+        let code = HierarchyCode::parse("1.1").unwrap();
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.1")))
+                .build(),
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
+        let before = wbs.clone();
+        for values in [vec![], vec!["A".to_owned()], vec![String::new(); 3]] {
+            assert!(matches!(
+                wbs.set_attributes(&code, values),
+                Err(AttributeValidationError::ValueCount { .. })
+            ));
+            assert_eq!(wbs, before);
+        }
+        assert!(matches!(
+            wbs.set_attributes(&HierarchyCode::parse("9").unwrap(), vec![String::new(); 2]),
+            Err(AttributeValidationError::UnknownCode(_))
+        ));
+        assert_eq!(wbs, before);
+        wbs.set_attributes(&code, vec![String::new(), "  Value  ".to_owned()])
+            .unwrap();
+        assert_eq!(
+            wbs.node(&code).unwrap().content.attributes(),
+            ["", "  Value  "]
+        );
+        assert_eq!(wbs.root().content, before.root().content);
+        assert_eq!(wbs.parent_code(&code), before.parent_code(&code));
+        assert!(std::ptr::eq(wbs.parent(&code).unwrap(), wbs.root()));
     }
 
     #[test]

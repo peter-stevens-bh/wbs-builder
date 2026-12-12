@@ -21,6 +21,11 @@ pub(crate) enum Message {
         name: String,
     },
     AttributeInput(String),
+    EditPackage(HierarchyCode),
+    PackageInput {
+        index: usize,
+        value: String,
+    },
     SaveAttribute,
     CancelAttribute,
     #[cfg(target_os = "windows")]
@@ -38,7 +43,14 @@ pub(crate) enum Message {
 #[derive(Debug, Clone)]
 pub(crate) enum AttributeTarget {
     New,
-    Existing { code: HierarchyCode, name: String },
+    Existing {
+        code: HierarchyCode,
+        name: String,
+    },
+    Package {
+        code: HierarchyCode,
+        values: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +104,34 @@ impl App {
             let _ = id;
         }
         let action = match message {
+            Message::EditPackage(code) => {
+                let Some(node) = self.wbs.as_ref().and_then(|wbs| wbs.node(&code)) else {
+                    self.attribute_error = Some(format!("Work package '{code}' does not exist."));
+                    return Task::none();
+                };
+                return self.open_attribute_editor(AttributeEditor {
+                    target: AttributeTarget::Package {
+                        code,
+                        values: node.content.attributes().to_vec(),
+                    },
+                    value: String::new(),
+                });
+            }
+            Message::PackageInput { index, value } => {
+                if let Some(AttributeEditor {
+                    target: AttributeTarget::Package { values, .. },
+                    ..
+                }) = &mut self.attribute_editor
+                    && let Some(field) = values.get_mut(index)
+                {
+                    *field = value;
+                    self.attribute_error = None;
+                } else {
+                    self.attribute_error =
+                        Some("The package attribute field is not available.".to_owned());
+                }
+                return Task::none();
+            }
             Message::OpenAddAttribute => {
                 if self.wbs.is_none() {
                     self.attribute_error =
@@ -143,6 +183,9 @@ impl App {
                     AttributeTarget::New => wbs.add_attribute(editor.value.clone()),
                     AttributeTarget::Existing { code, name } => {
                         wbs.set_attribute(code, name, editor.value.clone())
+                    }
+                    AttributeTarget::Package { code, values } => {
+                        wbs.set_attributes(code, values.clone())
                     }
                 };
                 match result {
@@ -739,6 +782,63 @@ mod tests {
         );
         assert!(std::ptr::eq(wbs.parent(&code).unwrap(), wbs.root()));
         assert!(app.attribute_editor.is_none());
+    }
+
+    #[test]
+    fn package_editor_saves_all_fields_and_cancel_discards_them() {
+        let mut app = attribute_app();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let before = app.wbs.clone();
+        for cancel in [true, false] {
+            let _ = app.update(Message::EditPackage(code.clone()));
+            let _ = app.update(Message::PackageInput {
+                index: 0,
+                value: "Changed".to_owned(),
+            });
+            let _ = app.update(Message::PackageInput {
+                index: 1,
+                value: String::new(),
+            });
+            assert_eq!(app.wbs, before);
+            let _ = app.update(if cancel {
+                Message::CancelAttribute
+            } else {
+                Message::SaveAttribute
+            });
+            assert!(app.attribute_editor.is_none());
+            if cancel {
+                assert_eq!(app.wbs, before);
+            }
+        }
+        assert_eq!(
+            app.wbs
+                .as_ref()
+                .unwrap()
+                .node(&code)
+                .unwrap()
+                .content
+                .attributes(),
+            ["Changed", ""]
+        );
+        assert_eq!(
+            app.wbs.as_ref().unwrap().child_codes(&code),
+            before.as_ref().unwrap().child_codes(&code)
+        );
+        let _ = app.update(Message::EditPackage(code));
+        let saved = app.wbs.clone();
+        let _ = app.update(Message::PackageInput {
+            index: 9,
+            value: "Invalid".to_owned(),
+        });
+        assert!(app.attribute_error.is_some());
+        assert_eq!(app.wbs, saved);
     }
 
     #[test]

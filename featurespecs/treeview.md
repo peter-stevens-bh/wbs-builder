@@ -25,7 +25,7 @@ Center the first attribute value in each box.
 Place the hierarchy code at the bottom-left.
 When there are no attributes, show only the hierarchy code.
 Use drawn connectors, avoiding the browser font issue.
-4. Add whole-package editing
+4. [x] Add whole-package editing
 Clicking a box opens a dialog containing all attributes.
 Show the hierarchy code as read-only.
 Save all values together through a WBS batch-update method, rebuilding only once.

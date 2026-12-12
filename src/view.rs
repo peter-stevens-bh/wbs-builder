@@ -242,7 +242,7 @@ fn shell(
     #[cfg(target_os = "windows")]
     let editing = attribute_editor.is_some();
     if let Some(editor) = attribute_editor {
-        layers = layers.push(attribute_editor_panel(editor, attribute_error));
+        layers = layers.push(attribute_editor_panel(editor, attribute_error, wbs));
     }
     #[cfg(target_os = "windows")]
     if expanded && !maximized && !state.about_open && !editing {
@@ -254,14 +254,17 @@ fn shell(
 fn attribute_editor_panel(
     editor: AttributeEditor,
     error: Option<String>,
+    wbs: Option<&WorkBreakdownStructure>,
 ) -> Element<'static, Message> {
     let title = match &editor.target {
         AttributeTarget::New => "Add attribute".to_owned(),
         AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
+        AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
     };
     let placeholder = match editor.target {
         AttributeTarget::New => "Attribute name",
         AttributeTarget::Existing { .. } => "Attribute value",
+        AttributeTarget::Package { .. } => "Attribute value",
     };
     let input = text_input(placeholder, &editor.value)
         .id("attribute-editor")
@@ -269,23 +272,44 @@ fn attribute_editor_panel(
         .on_submit(Message::SaveAttribute)
         .padding(12)
         .size(16)
-        .style(|_, status| text_input::Style {
-            background: PAGE.into(),
-            border: Border {
-                color: if matches!(status, text_input::Status::Focused { .. }) {
-                    ACCENT_FOCUS
-                } else {
-                    LINE
-                },
-                width: 1.0,
-                radius: 2.0.into(),
-            },
-            icon: MUTED,
-            placeholder: MUTED,
-            value: INK,
-            selection: ACCENT,
-        });
-    let mut content = column![text(title).size(22).color(INK), input].spacing(16);
+        .style(attribute_input_style);
+    let mut content = column![text(title).size(22).color(INK)].spacing(16);
+    if let AttributeTarget::Package { values, code } = editor.target {
+        content = content.push(
+            text(format!("Hierarchy Code: {code} (read-only)"))
+                .size(14)
+                .color(MUTED),
+        );
+        let mut fields = column![].spacing(12);
+        if let Some(wbs) = wbs {
+            for (index, (name, value)) in wbs.attribute_names().iter().zip(&values).enumerate() {
+                fields = fields.push(
+                    column![
+                        text(name.clone()).size(14).color(INK),
+                        text_input("Attribute value", value)
+                            .id(if index == 0 {
+                                "attribute-editor".to_owned()
+                            } else {
+                                format!("package-attribute-{index}")
+                            })
+                            .on_input(move |value| Message::PackageInput { index, value })
+                            .on_submit(Message::SaveAttribute)
+                            .padding(12)
+                            .size(16)
+                            .style(attribute_input_style),
+                    ]
+                    .spacing(4),
+                );
+            }
+        }
+        if values.is_empty() {
+            fields =
+                fields.push(text("No attributes. Use Add attribute to create one.").color(MUTED));
+        }
+        content = content.push(scrollable(fields).height(300));
+    } else {
+        content = content.push(input);
+    }
     if let Some(error) = error {
         content = content.push(text(error).size(14).color(color!(0xf14c4c)));
     }
@@ -305,7 +329,10 @@ fn attribute_editor_panel(
     );
     opaque(
         container(opaque(
-            container(content).padding(24).width(480).style(panel_style),
+            container(scrollable(content))
+                .padding(24)
+                .width(480)
+                .style(panel_style),
         ))
         .center_x(Fill)
         .center_y(Fill)
@@ -315,6 +342,25 @@ fn attribute_editor_panel(
                 .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
         }),
     )
+}
+
+fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
+    text_input::Style {
+        background: PAGE.into(),
+        border: Border {
+            color: if matches!(status, text_input::Status::Focused { .. }) {
+                ACCENT_FOCUS
+            } else {
+                LINE
+            },
+            width: 1.0,
+            radius: 2.0.into(),
+        },
+        icon: MUTED,
+        placeholder: MUTED,
+        value: INK,
+        selection: ACCENT,
+    }
 }
 
 fn original_bar(menus: iced::widget::Row<'static, Message>) -> iced::widget::Row<'static, Message> {

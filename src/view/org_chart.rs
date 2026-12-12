@@ -1,7 +1,7 @@
 use super::{ACCENT, INK, PANEL, workspace_content};
 use crate::app::Message;
 use crate::model::{WorkBreakdownStructure, WorkPackageData};
-use iced::widget::{Space, column, container, stack, text};
+use iced::widget::{Space, button, column, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding};
 use iced::{Point, Rectangle, Size};
 use tree_struct::Node;
@@ -141,6 +141,10 @@ pub(super) fn content(
             },
             ..container::Style::default()
         });
+        let body = button(body)
+            .padding(0)
+            .style(|_, status| super::control_style(status, false, false))
+            .on_press(Message::EditPackage(node.package.hierarchy_code));
         drawing = drawing.push(positioned(body, node.bounds.position()));
     }
     workspace_content(drawing.into(), error)
