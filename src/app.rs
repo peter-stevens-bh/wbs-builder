@@ -484,13 +484,17 @@ mod tests {
     #[test]
     fn failed_import_preserves_existing_work_packages() {
         let mut app = App::new(|| {}, |_| {});
-        app.wbs = Some(WorkBreakdownStructure::new(
-            tree_struct::NodeBuilder::new(crate::model::WorkPackageData::new(
-                crate::model::HierarchyCode::parse("1").unwrap(),
-                vec!["Existing".to_owned(), String::new()],
-            ))
-            .build(),
-        ));
+        app.wbs = Some(
+            WorkBreakdownStructure::new(
+                tree_struct::NodeBuilder::new(crate::model::WorkPackageData::new(
+                    crate::model::HierarchyCode::parse("1").unwrap(),
+                    vec!["Existing".to_owned(), String::new()],
+                ))
+                .build(),
+                vec!["Abstract".to_owned(), "Description".to_owned()],
+            )
+            .unwrap(),
+        );
         let before = app.wbs.clone();
         app.apply_import_result(Err("Selected file could not be read.".to_owned()));
         assert_eq!(app.wbs, before);

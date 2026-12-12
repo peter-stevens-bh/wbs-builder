@@ -5,5 +5,5 @@ mod work_package;
 
 pub use c_four::{C4Id, CFour, CFourLevel, CFourPicture};
 pub use hierarchy_code::{HierarchyCode, HierarchyCodeParseError};
-pub use work_breakdown_structure::WorkBreakdownStructure;
+pub use work_breakdown_structure::{AttributeValidationError, WorkBreakdownStructure};
 pub use work_package::{WorkPackage, WorkPackageData};

@@ -1,6 +1,7 @@
 use std::fmt;
 
 use super::HierarchyValidationError;
+use crate::model::AttributeValidationError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportError {
@@ -8,6 +9,16 @@ pub enum ImportError {
     UnreadableWorkbook(String),
     WorksheetCount(usize),
     MissingRequiredColumn,
+    BlankColumnHeader {
+        column: usize,
+    },
+    DuplicateColumnHeader(String),
+    SpreadsheetCellError {
+        row: usize,
+        column: usize,
+        reason: String,
+    },
+    InvalidAttributes(AttributeValidationError),
     EmptyRequiredCell(String),
     MalformedHierarchyCode(String),
     InvalidHierarchy(Vec<HierarchyValidationError>),
@@ -26,9 +37,24 @@ impl fmt::Display for ImportError {
                 formatter,
                 "The workbook has {count} worksheets. Select a workbook with exactly one worksheet."
             ),
-            Self::MissingRequiredColumn => formatter.write_str(
-                "The worksheet must contain Hierarchy Code, Abstract, and Description columns.",
+            Self::MissingRequiredColumn => {
+                formatter.write_str("The worksheet must contain a Hierarchy Code column (or Code).")
+            }
+            Self::BlankColumnHeader { column } => {
+                write!(formatter, "Column {column} has an empty header.")
+            }
+            Self::DuplicateColumnHeader(name) => {
+                write!(formatter, "Column header '{name}' appears more than once.")
+            }
+            Self::SpreadsheetCellError {
+                row,
+                column,
+                reason,
+            } => write!(
+                formatter,
+                "Cell at row {row}, column {column} contains a spreadsheet error: {reason}."
             ),
+            Self::InvalidAttributes(error) => write!(formatter, "{error}"),
             Self::EmptyRequiredCell(column) => {
                 write!(formatter, "{column} contains an empty required value.")
             }

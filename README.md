@@ -97,8 +97,27 @@ Generic attributes store ordered attribute names on the WBS and read-only values
 each work package. `WorkPackageData` contains only a hierarchy code and attribute values;
 fixed Abstract/Description fields and work-package UUIDs have been removed.
 `attribute(&code, name)` provides named lookup, and `parent_code` / `child_codes`
-derive relationship codes from tree links. Currently the attribute names are Abstract
-and Description; workbook requirements and rendering remain unchanged until the next stages.
+derive relationship codes from tree links. WBS construction validates unique, non-empty
+attribute names and matching value counts on every node. Rendering still displays Abstract
+when present; displaying all custom attributes is a later stage.
+
+## Workbook Format
+
+Import accepts `.xls` or `.xlsx` workbooks with exactly one worksheet. The first used
+row contains column headers:
+
+- `Hierarchy Code` is mandatory and may appear in any column. `Code` is accepted
+  for compatibility with existing workbooks. Header matching is case-sensitive.
+- Every other column defines an optional attribute, in worksheet order.
+- Headers are trimmed and must be non-empty and unique. Supplying both hierarchy
+  header aliases is an error.
+- Attribute values are stored as trimmed strings; empty cells are valid, including
+  Abstract and Description. Spreadsheet error cells are reported, not treated as blanks.
+- A workbook may contain only the hierarchy column, but must contain at least one
+  work package. Every row requires a valid hierarchy code, and the existing single-root,
+  duplicate-code, and immediate-parent checks still apply.
+
+Packages are sorted into numeric preorder without changing their attribute-value alignment.
 
 ## Menu Controls
 

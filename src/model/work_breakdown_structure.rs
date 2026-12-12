@@ -1,5 +1,41 @@
 use super::{HierarchyCode, WorkPackageData};
+use std::collections::HashSet;
+use std::fmt;
 use tree_struct::{IterDFS, Node, Tree};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttributeValidationError {
+    EmptyName {
+        index: usize,
+    },
+    DuplicateName(String),
+    ValueCount {
+        code: HierarchyCode,
+        expected: usize,
+        actual: usize,
+    },
+}
+
+impl fmt::Display for AttributeValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyName { index } => {
+                write!(formatter, "Attribute name at index {index} is empty.")
+            }
+            Self::DuplicateName(name) => {
+                write!(formatter, "Attribute name '{name}' appears more than once.")
+            }
+            Self::ValueCount {
+                code,
+                expected,
+                actual,
+            } => write!(
+                formatter,
+                "Work package '{code}' has {actual} attribute values; expected {expected}."
+            ),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkBreakdownStructure {
@@ -8,11 +44,33 @@ pub struct WorkBreakdownStructure {
 }
 
 impl WorkBreakdownStructure {
-    pub fn new(tree: Tree<WorkPackageData>) -> Self {
-        Self {
-            attribute_names: vec!["Abstract".to_owned(), "Description".to_owned()],
-            tree,
+    pub fn new(
+        tree: Tree<WorkPackageData>,
+        attribute_names: Vec<String>,
+    ) -> Result<Self, AttributeValidationError> {
+        let mut names = HashSet::new();
+        for (index, name) in attribute_names.iter().enumerate() {
+            if name.trim().is_empty() {
+                return Err(AttributeValidationError::EmptyName { index });
+            }
+            if !names.insert(name) {
+                return Err(AttributeValidationError::DuplicateName(name.clone()));
+            }
         }
+        for node in tree.iter_dfs() {
+            let actual = node.content.attributes().len();
+            if actual != attribute_names.len() {
+                return Err(AttributeValidationError::ValueCount {
+                    code: node.content.hierarchy_code.clone(),
+                    expected: attribute_names.len(),
+                    actual,
+                });
+            }
+        }
+        Ok(Self {
+            attribute_names,
+            tree,
+        })
     }
 
     pub fn attribute_names(&self) -> &[String] {
@@ -93,7 +151,9 @@ mod tests {
                 .child(NodeBuilder::new(first.clone()).child(NodeBuilder::new(grandchild.clone())))
                 .child(NodeBuilder::new(second.clone()))
                 .build(),
-        );
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
 
         assert_eq!(wbs.root().content, root);
         assert_eq!(
@@ -145,7 +205,11 @@ mod tests {
     #[test]
     fn single_node_and_unknown_codes_are_distinguished() {
         let root = package("2");
-        let wbs = WorkBreakdownStructure::new(NodeBuilder::new(root.clone()).build());
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(root.clone()).build(),
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
         assert_eq!(wbs.iter().count(), 1);
         assert!(wbs.parent(&root.hierarchy_code).is_none());
         assert!(wbs.children(&root.hierarchy_code).unwrap().is_empty());
@@ -165,7 +229,9 @@ mod tests {
             NodeBuilder::new(root.clone())
                 .child(NodeBuilder::new(child.clone()))
                 .build(),
-        );
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
         assert_eq!(wbs.attribute_names(), ["Abstract", "Description"]);
         for node in wbs.iter() {
             assert_eq!(node.content.attributes().len(), wbs.attribute_names().len());
@@ -192,6 +258,40 @@ mod tests {
         assert_eq!(
             cloned.attribute(&child.hierarchy_code, "Abstract"),
             Some("Package 1.1")
+        );
+    }
+
+    #[test]
+    fn construction_rejects_invalid_names_and_misaligned_child_values() {
+        let root = package("1");
+        for (names, error) in [
+            (
+                vec!["".to_owned(), "Description".to_owned()],
+                AttributeValidationError::EmptyName { index: 0 },
+            ),
+            (
+                vec!["Owner".to_owned(), "Owner".to_owned()],
+                AttributeValidationError::DuplicateName("Owner".to_owned()),
+            ),
+        ] {
+            assert_eq!(
+                WorkBreakdownStructure::new(NodeBuilder::new(root.clone()).build(), names),
+                Err(error)
+            );
+        }
+        let child = WorkPackageData::new(HierarchyCode::parse("1.1").unwrap(), vec![]);
+        assert_eq!(
+            WorkBreakdownStructure::new(
+                NodeBuilder::new(root)
+                    .child(NodeBuilder::new(child.clone()))
+                    .build(),
+                vec!["Owner".to_owned(), "Cost".to_owned()],
+            ),
+            Err(AttributeValidationError::ValueCount {
+                code: child.hierarchy_code,
+                expected: 2,
+                actual: 0,
+            })
         );
     }
 }

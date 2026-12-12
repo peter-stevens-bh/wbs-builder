@@ -591,7 +591,9 @@ mod tests {
                 .child(NodeBuilder::new(package("9")).child(NodeBuilder::new(package("3.4.5.6"))))
                 .child(NodeBuilder::new(package("2")))
                 .build(),
-        );
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
         assert_eq!(
             wbs.iter().map(hierarchy_depth).collect::<Vec<_>>(),
             [0, 1, 2, 1]
