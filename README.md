@@ -89,6 +89,9 @@ Work packages retain UUID-backed parent/child IDs and shared node references. Pa
 are weak, so they do not keep an otherwise dropped tree alive.
 `WorkPackageData` contains attributes only and can be used as `tree_struct::Node` content.
 During migration, `WorkPackageNode` retains the existing relationships for import and rendering.
+`WorkBreakdownStructure` owns a `tree_struct::Tree<WorkPackageData>` and exposes preorder
+traversal, node lookup, and parent/child access. Relationship IDs are derived from the tree.
+Import and rendering do not yet use this wrapper.
 
 ## Menu Controls
 
