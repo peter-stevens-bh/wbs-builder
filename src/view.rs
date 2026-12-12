@@ -545,7 +545,7 @@ fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
     };
     let mut connector = row![].height(17);
     for _ in 0..depth.saturating_sub(1) {
-        connector = connector.push(line(1, 17).center_x(16));
+        connector = connector.push(container(line(1, 17)).center_x(16));
     }
     if depth > 0 {
         connector = connector.push(column![line(1, 8), line(12, 1), Space::new().height(8)]);
