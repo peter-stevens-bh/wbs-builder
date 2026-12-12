@@ -37,8 +37,13 @@ Apply each width consistently to its header and cells.
 Enforce minimum widths and retain horizontal scrolling.
 Preserve widths when switching views; append a default width when adding attributes.
 Reset widths after a successful new import, not a failed one.
-6. Validate and document
+6. [x] Validate and document
 Test switching, layout, batch editing, cancellation, and resizing limits.
 Verify both views with the same workbook on native and WebAssembly.
 Update usage documentation and run build/test checks.
 Keep outside this feature: zoom, collapsing branches, moving nodes, changing hierarchy codes, and file export.
+
+Validation: Native and browser smoke checks passed with import_valid.xlsx, including
+view switching, chart appearance, package Save/Cancel/Escape, and column dragging.
+Rust tests, startup-controller tests, formatting, native/WebAssembly builds, and Clippy
+were checked. The existing unrelated Clippy warnings remain.

@@ -1,7 +1,7 @@
 use super::{ACCENT, INK, PANEL, workspace_content};
 use crate::app::Message;
 use crate::model::{WorkBreakdownStructure, WorkPackageData};
-use iced::widget::{Space, button, column, container, stack, text};
+use iced::widget::{Space, button, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding};
 use iced::{Point, Rectangle, Size};
 use tree_struct::Node;
@@ -122,25 +122,27 @@ pub(super) fn content(
             .center_x(Fill)
             .center_y(Fill)
             .clip(true);
-        let body = container(column![
-            label,
+        let code = container(
             text(node.package.hierarchy_code.to_string())
                 .size(12)
                 .color(INK),
-        ])
-        .padding(12)
-        .width(BOX_WIDTH)
-        .height(BOX_HEIGHT)
-        .clip(true)
-        .style(|_| container::Style {
-            background: Some(PANEL.into()),
-            border: Border {
-                color: ACCENT,
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..container::Style::default()
-        });
+        )
+        .align_bottom(Fill)
+        .width(Fill);
+        let body = container(stack![label, code,])
+            .padding(12)
+            .width(BOX_WIDTH)
+            .height(BOX_HEIGHT)
+            .clip(true)
+            .style(|_| container::Style {
+                background: Some(PANEL.into()),
+                border: Border {
+                    color: ACCENT,
+                    width: 1.0,
+                    radius: 4.0.into(),
+                },
+                ..container::Style::default()
+            });
         let body = button(body)
             .padding(0)
             .style(|_, status| super::control_style(status, false, false))

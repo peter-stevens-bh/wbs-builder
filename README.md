@@ -1,8 +1,8 @@
 # WBS Builder
 
-A Rust 2024 / Iced WebAssembly application foundation with a light workspace and a
-File, Edit, View, Help menu bar. Help > About is available; project, editing, and
-view commands are intentionally disabled. No sign-in, project file, or backend is needed.
+A Rust 2024 / Iced application with a dark workspace and a File, Edit, View, Help menu
+bar. Import Excel work breakdowns, edit custom attributes, and switch between a grid
+and an org chart on Windows or WebAssembly. No sign-in, project file, or backend is needed.
 
 ## Prerequisites
 
@@ -11,7 +11,8 @@ view commands are intentionally disabled. No sign-in, project file, or backend i
 - Trunk 0.22.2.
 - Node.js 24 LTS for dependency-free startup-controller tests only.
 - An up-to-date desktop Edge, Chrome, or Firefox with WebAssembly and graphics acceleration.
-  Browser behavior has **not been validated**; browser checks were skipped at the owner's request.
+  Native and browser tree/grid smoke checks have been owner-verified; the additional
+  foundation checks listed below remain unverified.
 - Optional: Python 3 for independent static-file serving.
 
 Install missing Rust prerequisites:
@@ -55,13 +56,14 @@ attribute additions; successful imports reset them, while failed imports preserv
 ## Import a Work Breakdown
 
 Choose **File > Import** and select an Excel `.xls` or `.xlsx` workbook containing one worksheet.
-The worksheet must provide hierarchy code, abstract, and description columns in that order.
+The worksheet requires a hierarchy-code header; all other columns are optional attributes
+(see Workbook Format below).
 The shortest code is the single root, which may have multiple segments (for example, `1.2`).
 Every other code must have its immediate parent in the worksheet: for example, `1.2.1` is a child of `1.2`.
 Codes must be unique and contain positive dot-separated integers.
 Enter hierarchy codes as text in Excel to preserve segments such as `1.10`.
-Imported work packages are kept in memory; editing, saving, exporting, and persistence are not
-yet available.
+Imported work packages and attribute edits are kept in memory; workbook export and
+persistence are not yet available.
 
 Tree construction sorts codes in numeric hierarchy order and reports duplicate codes, invalid
 codes, multiple roots, and missing parents. Parsing an empty code also fails.
@@ -116,8 +118,16 @@ application. Hierarchy connectors use drawn lines rather than font-dependent gly
 so both platforms display the same branch symbols.
 Automated tests cover hierarchy-only imports, custom columns, empty values, invalid headers,
 value alignment after sorting, and attribute changes that preserve tree relationships.
-Application tests cover Save, validation errors, and cancellation. Interactive browser
-attribute editing has not yet been verified.
+Application tests cover view switching, batch Save, validation errors, cancellation,
+column drag limits, release/focus-loss handling, and width lifecycle across imports.
+Chart geometry tests cover single-node, wide, and uneven trees, ordering, non-overlap,
+connector endpoints, deterministic positions, and content bounds.
+
+The owner verified native and browser smoke checks with `test_resources/import_valid.xlsx`:
+grid/tree switching, blue boxes and white connectors, whole-package Save and Cancel/Escape,
+and draggable column separators all passed. Automated desktop interactions could import
+the browser fixture but could not reliably exercise menus/drags because focus was restored
+between actions; the owner's manual checks supplied this interactive verification.
 
 ## Workbook Format
 
@@ -188,7 +198,7 @@ Reload to retry. If startup continues to fail, check the browser console, use an
 supported browser, and enable graphics acceleration. Required startup assets must be served
 with the application. Browser frame presentation and failure paths have not been verified.
 
-## Browser Smoke Check (Not Run)
+## Additional Browser Foundation Checks (Not Run)
 
 1. Open the local URL and confirm WBS Builder, the four top labels, and an empty workspace.
 2. Toggle/switch menus, click outside, and try every disabled command.

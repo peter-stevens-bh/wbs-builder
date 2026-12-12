@@ -49,8 +49,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     responsive(move |size| {
         shell(
             state,
-            wbs,
-            column_widths,
+            (wbs, column_widths),
             import_error.clone(),
             attribute_editor.clone(),
             attribute_error.clone(),
@@ -64,14 +63,14 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn shell(
     state: ShellState,
-    wbs: Option<&WorkBreakdownStructure>,
-    column_widths: &[f32],
+    workspace: (Option<&WorkBreakdownStructure>, &[f32]),
     import_error: Option<String>,
     attribute_editor: Option<AttributeEditor>,
     attribute_error: Option<String>,
     width: f32,
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Message> {
+    let (wbs, column_widths) = workspace;
     let menus = MenuId::ALL
         .into_iter()
         .fold(row![].spacing(4), |bar, menu| {

@@ -902,6 +902,66 @@ mod tests {
     }
 
     #[test]
+    fn package_editor_escape_discards_all_drafts() {
+        let mut app = attribute_app();
+        let before = app.wbs.clone();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditPackage(code));
+        for index in 0..2 {
+            let _ = app.update(Message::PackageInput {
+                index,
+                value: "Discard".to_owned(),
+            });
+        }
+        let key = keyboard::Key::Named(keyboard::key::Named::Escape);
+        let _ = app.update(Message::Event(
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+                text: None,
+                repeat: false,
+            }),
+            window::Id::unique(),
+        ));
+        assert_eq!(app.wbs, before);
+        assert!(app.attribute_editor.is_none());
+    }
+
+    #[test]
+    fn hierarchy_only_package_can_open_and_save_without_changing_its_code() {
+        let mut app = App::new(|| {}, |_| {});
+        let code = HierarchyCode::parse("1.2").unwrap();
+        app.wbs = Some(
+            WorkBreakdownStructure::new(
+                tree_struct::NodeBuilder::new(crate::model::WorkPackageData::new(
+                    code.clone(),
+                    vec![],
+                ))
+                .build(),
+                vec![],
+            )
+            .unwrap(),
+        );
+        let before = app.wbs.clone();
+        let _ = app.update(Message::EditPackage(code));
+        assert!(app.attribute_editor.is_some());
+        let _ = app.update(Message::SaveAttribute);
+        assert_eq!(app.wbs, before);
+        assert!(app.attribute_editor.is_none());
+        assert!(app.attribute_error.is_none());
+    }
+
+    #[test]
     fn package_editor_saves_all_fields_and_cancel_discards_them() {
         let mut app = attribute_app();
         let code = app
