@@ -8,7 +8,7 @@ pub trait WorkPackage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkPackageData {
     pub hierarchy_code: HierarchyCode,
-    attributes: Vec<String>,
+    pub(super) attributes: Vec<String>,
 }
 
 impl WorkPackageData {

@@ -121,6 +121,19 @@ row contains column headers:
 
 Packages are sorted into numeric preorder without changing their attribute-value alignment.
 
+## Editing Attributes
+
+After importing a workbook, select **Add attribute**, enter a unique, non-empty name,
+and select **Save** (or press Enter). Names are trimmed; every work package receives an
+empty value for the new column. Click an attribute cell (including **Edit...** in an
+empty cell) to edit its value. Empty values are valid, and entered value whitespace is preserved.
+**Cancel** or Escape discards the edit. Validation errors keep the editor open.
+
+Edits update the in-memory WBS, not the source workbook; workbook export is not yet available.
+The WBS owns schema and value updates. Because `tree_struct` has no safe mutable-content
+API for its pinned nodes, Save rebuilds the tree without changing hierarchy codes,
+preorder, or parent/child relationships.
+
 ## Menu Controls
 
 These are the implemented controls; actual browser focus behavior remains unverified:

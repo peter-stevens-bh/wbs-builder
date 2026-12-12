@@ -1,10 +1,11 @@
-use crate::app::{App, Message};
+use crate::app::{App, AttributeEditor, AttributeTarget, Message};
 use crate::model::{WorkBreakdownStructure, WorkPackageData};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
+    text_input,
 };
 use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
 
@@ -34,7 +35,12 @@ const RESIZE_BORDER: f32 = 5.0;
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = app.shell;
     let wbs = app.wbs.as_ref();
-    let import_error = app.import_error.clone();
+    let import_error = app
+        .attribute_error
+        .clone()
+        .or_else(|| app.import_error.clone());
+    let attribute_editor = app.attribute_editor.clone();
+    let attribute_error = app.attribute_error.clone();
     #[cfg(target_os = "windows")]
     let maximized = app.maximized;
     responsive(move |size| {
@@ -42,6 +48,8 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             state,
             wbs,
             import_error.clone(),
+            attribute_editor.clone(),
+            attribute_error.clone(),
             size.width,
             #[cfg(target_os = "windows")]
             maximized,
@@ -54,6 +62,8 @@ fn shell(
     state: ShellState,
     wbs: Option<&WorkBreakdownStructure>,
     import_error: Option<String>,
+    attribute_editor: Option<AttributeEditor>,
+    attribute_error: Option<String>,
     width: f32,
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Message> {
@@ -203,7 +213,7 @@ fn shell(
                 text("A foundation for thoughtful project planning.")
                     .size(16)
                     .color(MUTED),
-                text("Foundation stage: project and editing tools are not yet available.")
+                text("Import a work breakdown to manage custom attributes.")
                     .size(15)
                     .color(MUTED),
                 row![Space::new().width(Fill), close],
@@ -225,10 +235,81 @@ fn shell(
         ));
     }
     #[cfg(target_os = "windows")]
-    if expanded && !maximized && !state.about_open {
+    let editing = attribute_editor.is_some();
+    if let Some(editor) = attribute_editor {
+        layers = layers.push(attribute_editor_panel(editor, attribute_error));
+    }
+    #[cfg(target_os = "windows")]
+    if expanded && !maximized && !state.about_open && !editing {
         layers = layers.push(resize_edges());
     }
     layers.into()
+}
+
+fn attribute_editor_panel(
+    editor: AttributeEditor,
+    error: Option<String>,
+) -> Element<'static, Message> {
+    let title = match &editor.target {
+        AttributeTarget::New => "Add attribute".to_owned(),
+        AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
+    };
+    let placeholder = match editor.target {
+        AttributeTarget::New => "Attribute name",
+        AttributeTarget::Existing { .. } => "Attribute value",
+    };
+    let input = text_input(placeholder, &editor.value)
+        .id("attribute-editor")
+        .on_input(Message::AttributeInput)
+        .on_submit(Message::SaveAttribute)
+        .padding(12)
+        .size(16)
+        .style(|_, status| text_input::Style {
+            background: PAGE.into(),
+            border: Border {
+                color: if matches!(status, text_input::Status::Focused { .. }) {
+                    ACCENT_FOCUS
+                } else {
+                    LINE
+                },
+                width: 1.0,
+                radius: 2.0.into(),
+            },
+            icon: MUTED,
+            placeholder: MUTED,
+            value: INK,
+            selection: ACCENT,
+        });
+    let mut content = column![text(title).size(22).color(INK), input].spacing(16);
+    if let Some(error) = error {
+        content = content.push(text(error).size(14).color(color!(0xf14c4c)));
+    }
+    content = content.push(
+        row![
+            Space::new().width(Fill),
+            button(text("Cancel").size(15))
+                .padding([10, 16])
+                .style(|_, status| control_style(status, false, false))
+                .on_press(Message::CancelAttribute),
+            button(text("Save").size(15))
+                .padding([10, 16])
+                .style(|_, status| control_style(status, false, true))
+                .on_press(Message::SaveAttribute),
+        ]
+        .spacing(8),
+    );
+    opaque(
+        container(opaque(
+            container(content).padding(24).width(480).style(panel_style),
+        ))
+        .center_x(Fill)
+        .center_y(Fill)
+        .padding(24)
+        .style(|_| {
+            container::Style::default()
+                .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
+        }),
+    )
 }
 
 fn original_bar(menus: iced::widget::Row<'static, Message>) -> iced::widget::Row<'static, Message> {
@@ -387,18 +468,43 @@ fn hierarchy_content(
             .width(hierarchy_width)
             .padding([12, 16])
         ];
-        for value in package.attributes() {
+        for (name, value) in wbs.attribute_names().iter().zip(package.attributes()) {
             cells = cells.push(
-                container(text(value.clone()).size(14).color(INK))
-                    .width(ATTRIBUTE_COLUMN_WIDTH)
-                    .padding([12, 16]),
+                container(
+                    button(
+                        text(if value.is_empty() {
+                            "Edit...".to_owned()
+                        } else {
+                            value.clone()
+                        })
+                        .size(14)
+                        .color(if value.is_empty() { MUTED } else { INK }),
+                    )
+                    .padding(0)
+                    .width(Fill)
+                    .style(|_, status| control_style(status, false, false))
+                    .on_press(Message::EditAttribute {
+                        code: package.hierarchy_code.clone(),
+                        name: name.clone(),
+                    }),
+                )
+                .width(ATTRIBUTE_COLUMN_WIDTH)
+                .padding([12, 16]),
             );
         }
         tree = tree.push(container(cells).style(panel_style));
     }
 
     let mut content = column![
-        text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),
+        row![
+            text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),
+            Space::new().width(Fill),
+            button(text("Add attribute").size(15))
+                .padding([8, 12])
+                .style(|_, status| control_style(status, false, true))
+                .on_press(Message::OpenAddAttribute),
+        ]
+        .align_y(iced::Center),
         scrollable(tree)
             .direction(scrollable::Direction::Both {
                 vertical: scrollable::Scrollbar::default(),

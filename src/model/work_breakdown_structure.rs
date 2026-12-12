@@ -1,7 +1,7 @@
 use super::{HierarchyCode, WorkPackageData};
 use std::collections::HashSet;
 use std::fmt;
-use tree_struct::{IterDFS, Node, Tree};
+use tree_struct::{IterDFS, Node, NodeBuilder, Tree};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttributeValidationError {
@@ -9,6 +9,8 @@ pub enum AttributeValidationError {
         index: usize,
     },
     DuplicateName(String),
+    UnknownName(String),
+    UnknownCode(HierarchyCode),
     ValueCount {
         code: HierarchyCode,
         expected: usize,
@@ -25,6 +27,8 @@ impl fmt::Display for AttributeValidationError {
             Self::DuplicateName(name) => {
                 write!(formatter, "Attribute name '{name}' appears more than once.")
             }
+            Self::UnknownName(name) => write!(formatter, "Attribute '{name}' does not exist."),
+            Self::UnknownCode(code) => write!(formatter, "Work package '{code}' does not exist."),
             Self::ValueCount {
                 code,
                 expected,
@@ -75,6 +79,63 @@ impl WorkBreakdownStructure {
 
     pub fn attribute_names(&self) -> &[String] {
         &self.attribute_names
+    }
+
+    pub fn add_attribute(&mut self, name: String) -> Result<(), AttributeValidationError> {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err(AttributeValidationError::EmptyName {
+                index: self.attribute_names.len(),
+            });
+        }
+        if self.attribute_names.contains(&name) {
+            return Err(AttributeValidationError::DuplicateName(name));
+        }
+        self.update_packages(|package| package.attributes.push(String::new()));
+        self.attribute_names.push(name);
+        Ok(())
+    }
+
+    pub fn set_attribute(
+        &mut self,
+        code: &HierarchyCode,
+        name: &str,
+        value: String,
+    ) -> Result<(), AttributeValidationError> {
+        let index = self
+            .attribute_names
+            .iter()
+            .position(|attribute| attribute == name)
+            .ok_or_else(|| AttributeValidationError::UnknownName(name.to_owned()))?;
+        if self.node(code).is_none() {
+            return Err(AttributeValidationError::UnknownCode(code.clone()));
+        }
+        self.update_packages(|package| {
+            if &package.hierarchy_code == code {
+                package.attributes[index] = value.clone();
+            }
+        });
+        Ok(())
+    }
+
+    fn update_packages(&mut self, mut update: impl FnMut(&mut WorkPackageData)) {
+        // tree_struct exposes pinned nodes but no safe mutable access to their content.
+        fn builder(
+            node: &Node<WorkPackageData>,
+            update: &mut impl FnMut(&mut WorkPackageData),
+        ) -> NodeBuilder<WorkPackageData> {
+            let mut content = node.content.clone();
+            update(&mut content);
+            NodeBuilder {
+                content,
+                children: node
+                    .children()
+                    .iter()
+                    .map(|child| builder(child, update))
+                    .collect(),
+            }
+        }
+        self.tree = builder(self.tree.root(), &mut update).build();
     }
 
     pub fn attribute(&self, code: &HierarchyCode, name: &str) -> Option<&str> {
@@ -138,6 +199,122 @@ mod tests {
             HierarchyCode::parse(code).unwrap(),
             vec![format!("Package {code}"), String::new()],
         )
+    }
+
+    #[test]
+    fn adding_attributes_preserves_values_order_and_tree_relationships() {
+        let root = package("1");
+        let child = package("1.1");
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(root.clone())
+                .child(NodeBuilder::new(child.clone()))
+                .build(),
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
+        wbs.add_attribute(" Owner ".to_owned()).unwrap();
+        assert_eq!(wbs.attribute_names(), ["Abstract", "Description", "Owner"]);
+        assert_eq!(wbs.root().content.attributes(), ["Package 1", "", ""]);
+        assert_eq!(
+            wbs.node(&child.hierarchy_code)
+                .unwrap()
+                .content
+                .attributes(),
+            ["Package 1.1", "", ""]
+        );
+        assert_eq!(
+            wbs.parent_code(&child.hierarchy_code),
+            Some(&root.hierarchy_code)
+        );
+        assert!(std::ptr::eq(
+            wbs.parent(&child.hierarchy_code).unwrap(),
+            wbs.root()
+        ));
+        assert_eq!(
+            wbs.child_codes(&root.hierarchy_code),
+            Some(vec![&child.hierarchy_code])
+        );
+
+        let mut hierarchy_only = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageData::new(root.hierarchy_code, vec![])).build(),
+            vec![],
+        )
+        .unwrap();
+        hierarchy_only.add_attribute("Cost".to_owned()).unwrap();
+        assert_eq!(hierarchy_only.attribute_names(), ["Cost"]);
+        assert_eq!(hierarchy_only.root().content.attributes(), [""]);
+    }
+
+    #[test]
+    fn editing_attributes_updates_only_the_requested_value_and_allows_clearing() {
+        let root = package("1");
+        let child = package("1.1");
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(root.clone())
+                .child(NodeBuilder::new(child.clone()))
+                .build(),
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
+        wbs.set_attribute(
+            &child.hierarchy_code,
+            "Description",
+            "  Details  ".to_owned(),
+        )
+        .unwrap();
+        assert_eq!(
+            wbs.node(&child.hierarchy_code)
+                .unwrap()
+                .content
+                .attributes(),
+            ["Package 1.1", "  Details  "]
+        );
+        assert_eq!(wbs.root().content, root);
+        assert!(std::ptr::eq(
+            wbs.parent(&child.hierarchy_code).unwrap(),
+            wbs.root()
+        ));
+        wbs.set_attribute(&root.hierarchy_code, "Abstract", String::new())
+            .unwrap();
+        assert_eq!(wbs.attribute(&root.hierarchy_code, "Abstract"), Some(""));
+        assert_eq!(
+            wbs.attribute(&child.hierarchy_code, "Description"),
+            Some("  Details  ")
+        );
+    }
+
+    #[test]
+    fn invalid_attribute_changes_leave_the_wbs_unchanged() {
+        let root = package("1");
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(root.clone()).build(),
+            vec!["Abstract".to_owned(), "Description".to_owned()],
+        )
+        .unwrap();
+        let before = wbs.clone();
+        assert_eq!(
+            wbs.add_attribute(" ".to_owned()),
+            Err(AttributeValidationError::EmptyName { index: 2 })
+        );
+        assert_eq!(wbs, before);
+        assert_eq!(
+            wbs.add_attribute(" Abstract ".to_owned()),
+            Err(AttributeValidationError::DuplicateName(
+                "Abstract".to_owned()
+            ))
+        );
+        assert_eq!(wbs, before);
+        assert_eq!(
+            wbs.set_attribute(&root.hierarchy_code, "Unknown", "value".to_owned()),
+            Err(AttributeValidationError::UnknownName("Unknown".to_owned()))
+        );
+        assert_eq!(wbs, before);
+        let unknown = HierarchyCode::parse("9").unwrap();
+        assert_eq!(
+            wbs.set_attribute(&unknown, "Abstract", "value".to_owned()),
+            Err(AttributeValidationError::UnknownCode(unknown))
+        );
+        assert_eq!(wbs, before);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use crate::import::parse_xls;
-use crate::model::WorkBreakdownStructure;
+use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState};
@@ -13,6 +13,14 @@ pub(crate) enum Message {
     FirstFrame,
     OpenImport,
     PollImport,
+    OpenAddAttribute,
+    EditAttribute {
+        code: HierarchyCode,
+        name: String,
+    },
+    AttributeInput(String),
+    SaveAttribute,
+    CancelAttribute,
     #[cfg(target_os = "windows")]
     WindowControl(WindowControl),
     #[cfg(target_os = "windows")]
@@ -25,6 +33,18 @@ pub(crate) enum Message {
     WindowIdentified(Option<window::Id>),
 }
 
+#[derive(Debug, Clone)]
+pub(crate) enum AttributeTarget {
+    New,
+    Existing { code: HierarchyCode, name: String },
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct AttributeEditor {
+    pub(crate) target: AttributeTarget,
+    pub(crate) value: String,
+}
+
 pub(crate) struct App {
     pub(crate) shell: ShellState,
     frame_seen: bool,
@@ -33,6 +53,8 @@ pub(crate) struct App {
     pub(crate) wbs: Option<WorkBreakdownStructure>,
     pub(crate) import_status: ImportStatus,
     pub(crate) import_error: Option<String>,
+    pub(crate) attribute_editor: Option<AttributeEditor>,
+    pub(crate) attribute_error: Option<String>,
     #[cfg(target_os = "windows")]
     window_id: Option<window::Id>,
     #[cfg(target_os = "windows")]
@@ -49,6 +71,8 @@ impl App {
             wbs: None,
             import_status: ImportStatus::Idle,
             import_error: None,
+            attribute_editor: None,
+            attribute_error: None,
             #[cfg(target_os = "windows")]
             window_id: None,
             #[cfg(target_os = "windows")]
@@ -66,6 +90,85 @@ impl App {
             let _ = id;
         }
         let action = match message {
+            Message::OpenAddAttribute => {
+                if self.wbs.is_none() {
+                    self.attribute_error =
+                        Some("Import a work breakdown before adding attributes.".to_owned());
+                    return Task::none();
+                }
+                return self.open_attribute_editor(AttributeEditor {
+                    target: AttributeTarget::New,
+                    value: String::new(),
+                });
+            }
+            Message::EditAttribute { code, name } => {
+                let Some(wbs) = &self.wbs else {
+                    self.attribute_error =
+                        Some("Import a work breakdown before editing attributes.".to_owned());
+                    return Task::none();
+                };
+                let Some(value) = wbs.attribute(&code, &name) else {
+                    self.attribute_error = Some(format!(
+                        "Attribute '{name}' for work package '{code}' does not exist."
+                    ));
+                    return Task::none();
+                };
+                return self.open_attribute_editor(AttributeEditor {
+                    target: AttributeTarget::Existing { code, name },
+                    value: value.to_owned(),
+                });
+            }
+            Message::AttributeInput(value) => {
+                if let Some(editor) = &mut self.attribute_editor {
+                    editor.value = value;
+                    self.attribute_error = None;
+                } else {
+                    self.attribute_error = Some("No attribute editor is open.".to_owned());
+                }
+                return Task::none();
+            }
+            Message::SaveAttribute => {
+                let Some(editor) = &self.attribute_editor else {
+                    self.attribute_error = Some("No attribute editor is open.".to_owned());
+                    return Task::none();
+                };
+                let Some(wbs) = &mut self.wbs else {
+                    self.attribute_error =
+                        Some("The work breakdown is no longer available.".to_owned());
+                    return Task::none();
+                };
+                let result = match &editor.target {
+                    AttributeTarget::New => wbs.add_attribute(editor.value.clone()),
+                    AttributeTarget::Existing { code, name } => {
+                        wbs.set_attribute(code, name, editor.value.clone())
+                    }
+                };
+                match result {
+                    Ok(()) => self.close_attribute_editor(),
+                    Err(error) => self.attribute_error = Some(error.to_string()),
+                }
+                return Task::none();
+            }
+            Message::CancelAttribute => {
+                self.close_attribute_editor();
+                return Task::none();
+            }
+            Message::Event(
+                Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
+                _,
+            ) if self.attribute_editor.is_some() => {
+                if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
+                    self.close_attribute_editor();
+                } else if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
+                    return if modifiers.shift() {
+                        iced::widget::operation::focus_previous()
+                    } else {
+                        iced::widget::operation::focus_next()
+                    };
+                }
+                return Task::none();
+            }
+            Message::Action(_) if self.attribute_editor.is_some() => return Task::none(),
             Message::Action(action) => Some(action),
             #[cfg(target_os = "windows")]
             Message::WindowControl(control) => {
@@ -209,14 +312,35 @@ impl App {
                 None
             }
         });
+        // TextInput captures Escape to unfocus, but the modal must also close.
+        let editor_escape = if self.attribute_editor.is_some() {
+            iced::event::listen_with(|event, status, id| {
+                if status == iced::event::Status::Captured
+                    && matches!(
+                        event,
+                        Event::Keyboard(keyboard::Event::KeyPressed {
+                            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                            ..
+                        })
+                    )
+                {
+                    Some(Message::Event(event, id))
+                } else {
+                    None
+                }
+            })
+        } else {
+            Subscription::none()
+        };
         let import_poll =
             iced::time::every(Duration::from_millis(100)).map(|_| Message::PollImport);
         if self.frame_seen {
-            Subscription::batch([events, import_poll])
+            Subscription::batch([events, import_poll, editor_escape])
         } else {
             Subscription::batch([
                 events,
                 import_poll,
+                editor_escape,
                 window::frames().map(|_| Message::FirstFrame),
             ])
         }
@@ -237,6 +361,10 @@ impl App {
         match result {
             Ok(bytes) => match parse_xls(&bytes) {
                 Ok(imported) => {
+                    if self.attribute_editor.is_some() {
+                        self.close_attribute_editor();
+                    }
+                    self.attribute_error = None;
                     self.wbs = Some(imported.wbs);
                     self.import_status = ImportStatus::Imported;
                     self.import_error = None;
@@ -251,6 +379,24 @@ impl App {
                 self.import_error = Some(error);
             }
         }
+    }
+
+    fn open_attribute_editor(&mut self, editor: AttributeEditor) -> Task<Message> {
+        self.shell.open_menu = None;
+        self.shell.focused_target = None;
+        self.attribute_error = None;
+        self.attribute_editor = Some(editor);
+        (self.sync_focus)(self.shell);
+        crate::startup::sync_attribute_editor(true);
+        iced::widget::operation::focus("attribute-editor")
+    }
+
+    fn close_attribute_editor(&mut self) {
+        self.attribute_editor = None;
+        self.attribute_error = None;
+        crate::startup::sync_attribute_editor(false);
+        self.shell.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        (self.sync_focus)(self.shell);
     }
 }
 
@@ -503,6 +649,123 @@ mod tests {
         app.apply_import_result(Ok(b"not a workbook".to_vec()));
         assert_eq!(app.wbs, before);
         assert_eq!(app.import_status, ImportStatus::Error);
+    }
+
+    fn attribute_app() -> App {
+        let mut app = App::new(|| {}, |_| {});
+        app.apply_import_result(Ok(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec()));
+        assert!(app.wbs.is_some());
+        app
+    }
+
+    #[test]
+    fn attribute_editor_adds_and_edits_values_only_on_save() {
+        let mut app = attribute_app();
+        let before = app.wbs.clone();
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::AttributeInput(" Owner ".to_owned()));
+        assert_eq!(app.wbs, before);
+        let _ = app.update(Message::SaveAttribute);
+        assert!(app.attribute_editor.is_none());
+        assert!(app.attribute_error.is_none());
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute_names(), ["Abstract", "Description", "Owner"]);
+        assert!(
+            wbs.iter()
+                .all(|node| wbs.attribute(&node.content.hierarchy_code, "Owner") == Some(""))
+        );
+        let code = wbs.root().children()[0].content.hierarchy_code.clone();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Owner".to_owned(),
+        });
+        let _ = app.update(Message::AttributeInput("Team".to_owned()));
+        let _ = app.update(Message::SaveAttribute);
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute(&code, "Owner"), Some("Team"));
+        assert_eq!(
+            wbs.attribute(&wbs.root().content.hierarchy_code, "Owner"),
+            Some("")
+        );
+        assert!(std::ptr::eq(wbs.parent(&code).unwrap(), wbs.root()));
+        assert!(app.attribute_editor.is_none());
+    }
+
+    #[test]
+    fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
+        let mut app = attribute_app();
+        let before = app.wbs.clone();
+        let _ = app.update(Message::OpenAddAttribute);
+        for name in [" ", "Abstract"] {
+            let _ = app.update(Message::AttributeInput(name.to_owned()));
+            let _ = app.update(Message::SaveAttribute);
+            assert!(app.attribute_error.is_some());
+            assert!(app.attribute_editor.is_some());
+            assert_eq!(app.wbs, before);
+        }
+        let _ = app.update(Message::AttributeInput("Cost".to_owned()));
+        assert!(app.attribute_error.is_none());
+        let _ = app.update(Message::SaveAttribute);
+        assert!(app.attribute_editor.is_none());
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute_names(),
+            ["Abstract", "Description", "Cost"]
+        );
+    }
+
+    #[test]
+    fn cancelling_attribute_edits_does_not_change_data_or_activate_menus() {
+        let mut app = attribute_app();
+        let before = app.wbs.clone();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditAttribute {
+            code,
+            name: "Abstract".to_owned(),
+        });
+        assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Project");
+        let _ = app.update(Message::AttributeInput("Discard this".to_owned()));
+        let _ = app.update(Message::Action(Action::Toggle(MenuId::Help)));
+        assert!(app.shell.open_menu.is_none());
+        let _ = app.update(Message::CancelAttribute);
+        assert_eq!(app.wbs, before);
+        assert!(app.attribute_editor.is_none());
+        assert!(app.attribute_error.is_none());
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::AttributeInput("Discard this too".to_owned()));
+        let key = keyboard::Key::Named(keyboard::key::Named::Escape);
+        let _ = app.update(Message::Event(
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
+                location: keyboard::Location::Standard,
+                modifiers: keyboard::Modifiers::empty(),
+                text: None,
+                repeat: false,
+            }),
+            window::Id::unique(),
+        ));
+        assert_eq!(app.wbs, before);
+        assert!(app.attribute_editor.is_none());
+    }
+
+    #[test]
+    fn attribute_actions_without_a_workbook_report_an_error() {
+        let mut app = App::new(|| {}, |_| {});
+        let _ = app.update(Message::OpenAddAttribute);
+        assert!(app.attribute_error.is_some());
+        assert!(app.attribute_editor.is_none());
     }
 
     #[test]

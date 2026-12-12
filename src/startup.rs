@@ -9,6 +9,7 @@ mod browser {
     thread_local! {
         static TAB_EXITS: Cell<(bool, bool)> = const { Cell::new((false, false)) };
         static ENTRY_REVERSE: Cell<bool> = const { Cell::new(false) };
+        static ATTRIBUTE_EDITOR_OPEN: Cell<bool> = const { Cell::new(false) };
         static IMPORT_RESULT: std::cell::RefCell<Option<Result<Vec<u8>, String>>> =
             const { std::cell::RefCell::new(None) };
     }
@@ -36,6 +37,9 @@ mod browser {
                     .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
                     .is_some_and(|target| target.tag_name() == "CANVAS");
                 if !is_canvas {
+                    return;
+                }
+                if ATTRIBUTE_EDITOR_OPEN.get() {
                     return;
                 }
 
@@ -80,6 +84,9 @@ mod browser {
     }
     pub(super) fn entry_reverse() -> bool {
         ENTRY_REVERSE.get()
+    }
+    pub(super) fn sync_attribute_editor(open: bool) {
+        ATTRIBUTE_EDITOR_OPEN.set(open);
     }
     pub(super) fn sync_focus(state: ShellState) {
         TAB_EXITS.set((
@@ -157,6 +164,13 @@ pub(crate) fn sync_focus(state: ShellState) {
 pub(crate) fn open_file_picker() {
     #[cfg(target_arch = "wasm32")]
     browser::open_file_picker();
+}
+
+pub(crate) fn sync_attribute_editor(open: bool) {
+    #[cfg(target_arch = "wasm32")]
+    browser::sync_attribute_editor(open);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = open;
 }
 
 pub(crate) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
