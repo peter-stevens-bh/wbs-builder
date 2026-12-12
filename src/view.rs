@@ -1,5 +1,5 @@
 use crate::app::{App, Message};
-use crate::model::{WorkBreakdownStructure, WorkPackage, WorkPackageData};
+use crate::model::{WorkBreakdownStructure, WorkPackageData};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
@@ -353,19 +353,19 @@ fn hierarchy_content(
         let package = &node.content;
         let depth = hierarchy_depth(node);
         let connector = hierarchy_connector(depth);
+        let mut label = column![
+            text(package.hierarchy_code.to_string())
+                .size(12)
+                .color(ACCENT)
+        ]
+        .spacing(4);
+        if let Some(abstract_text) = wbs.attribute(&package.hierarchy_code, "Abstract") {
+            label = label.push(text(abstract_text.to_owned()).size(16).color(INK));
+        }
         let box_element = container(
-            row![
-                text(connector).size(15).color(ACCENT),
-                column![
-                    text(package.hierarchy_code.to_string())
-                        .size(12)
-                        .color(ACCENT),
-                    text(package.name().to_owned()).size(16).color(INK),
-                ]
-                .spacing(4),
-            ]
-            .align_y(iced::Center)
-            .spacing(8),
+            row![text(connector).size(15).color(ACCENT), label,]
+                .align_y(iced::Center)
+                .spacing(8),
         )
         .width(320)
         .padding([12, 16])
@@ -577,15 +577,13 @@ mod tests {
 
     #[test]
     fn hierarchy_depth_uses_tree_links_not_code_length() {
-        use crate::model::{HierarchyCode, WorkPackageId};
+        use crate::model::HierarchyCode;
         use tree_struct::NodeBuilder;
 
         let package = |code: &str| {
             WorkPackageData::new(
-                WorkPackageId(uuid::Uuid::new_v4()),
                 HierarchyCode::parse(code).unwrap(),
-                code.to_owned(),
-                String::new(),
+                vec![code.to_owned(), String::new()],
             )
         };
         let wbs = WorkBreakdownStructure::new(

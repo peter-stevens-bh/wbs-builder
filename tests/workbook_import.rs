@@ -1,5 +1,4 @@
 use wbs_builder::import::{ImportError, parse_xls};
-use wbs_builder::model::WorkPackage;
 
 #[test]
 fn imports_workbook_fields_and_relationships() {
@@ -15,27 +14,33 @@ fn imports_workbook_fields_and_relationships() {
     let children = root.children();
     let child = children[0];
     assert_eq!(root.content.hierarchy_code.to_string(), "1.2");
-    assert_eq!(root.content.name(), "Project");
-    assert_eq!(root.content.description(), "Project description");
     assert_eq!(wbs.attribute_names(), ["Abstract", "Description"]);
     assert_eq!(
         root.content.attributes(),
         ["Project", "Project description"]
     );
-    assert_eq!(wbs.attribute(root.content.id, "Abstract"), Some("Project"));
     assert_eq!(
-        wbs.attribute(root.content.id, "Description"),
+        wbs.attribute(&root.content.hierarchy_code, "Abstract"),
+        Some("Project")
+    );
+    assert_eq!(
+        wbs.attribute(&root.content.hierarchy_code, "Description"),
         Some("Project description")
     );
     assert!(root.parent().is_none());
     assert_eq!(child.content.hierarchy_code.to_string(), "1.2.1");
-    assert_eq!(child.content.name(), "Analysis");
     assert_eq!(
-        wbs.attribute(child.content.id, "Abstract"),
+        wbs.attribute(&child.content.hierarchy_code, "Abstract"),
         Some("Analysis")
     );
-    assert_eq!(wbs.parent_id(child.content.id), Some(root.content.id));
-    assert_eq!(wbs.child_ids(root.content.id), Some(vec![child.content.id]));
+    assert_eq!(
+        wbs.parent_code(&child.content.hierarchy_code),
+        Some(&root.content.hierarchy_code)
+    );
+    assert_eq!(
+        wbs.child_codes(&root.content.hierarchy_code),
+        Some(vec![&child.content.hierarchy_code])
+    );
     assert!(std::ptr::eq(child.parent().unwrap(), root));
     assert_eq!(
         workbook.hierarchy_codes,

@@ -1,10 +1,9 @@
-use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
+use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData};
 use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Cursor;
 use tree_struct::NodeBuilder;
-use uuid::Uuid;
 
 mod import_error;
 
@@ -185,10 +184,8 @@ fn build_work_packages(
         }
         by_code.insert(code.clone(), builders.len());
         builders.push(Some(NodeBuilder::new(WorkPackageData::new(
-            WorkPackageId(Uuid::new_v4()),
             code,
-            candidate.abstract_text,
-            candidate.description,
+            vec![candidate.abstract_text, candidate.description],
         ))));
         child_indices.push(Vec::new());
     }
@@ -288,24 +285,27 @@ mod tests {
         );
         assert!(std::ptr::eq(tree_nodes[2].parent().unwrap(), tree_nodes[1]));
         assert_eq!(
-            wbs.child_ids(tree_nodes[4].content.id),
+            wbs.child_codes(&tree_nodes[4].content.hierarchy_code),
             Some(vec![
-                tree_nodes[5].content.id,
-                tree_nodes[6].content.id,
-                tree_nodes[7].content.id
+                &tree_nodes[5].content.hierarchy_code,
+                &tree_nodes[6].content.hierarchy_code,
+                &tree_nodes[7].content.hierarchy_code
             ])
         );
-        let ids: Vec<_> = tree_nodes.iter().map(|node| node.content.id).collect();
-        assert_eq!(wbs.parent_id(ids[0]), None);
-        assert_eq!(wbs.child_ids(ids[0]), Some(vec![ids[1], ids[4]]));
-        assert_eq!(wbs.parent_id(ids[1]), Some(ids[0]));
-        assert_eq!(wbs.child_ids(ids[1]), Some(vec![ids[2], ids[3]]));
-        assert_eq!(wbs.parent_id(ids[4]), Some(ids[0]));
+        let codes: Vec<_> = tree_nodes
+            .iter()
+            .map(|node| &node.content.hierarchy_code)
+            .collect();
+        assert_eq!(wbs.parent_code(codes[0]), None);
+        assert_eq!(wbs.child_codes(codes[0]), Some(vec![codes[1], codes[4]]));
+        assert_eq!(wbs.parent_code(codes[1]), Some(codes[0]));
+        assert_eq!(wbs.child_codes(codes[1]), Some(vec![codes[2], codes[3]]));
+        assert_eq!(wbs.parent_code(codes[4]), Some(codes[0]));
         for index in [2, 3] {
-            assert_eq!(wbs.parent_id(ids[index]), Some(ids[1]));
+            assert_eq!(wbs.parent_code(codes[index]), Some(codes[1]));
         }
         for index in [5, 6, 7] {
-            assert_eq!(wbs.parent_id(ids[index]), Some(ids[4]));
+            assert_eq!(wbs.parent_code(codes[index]), Some(codes[4]));
         }
     }
 
@@ -326,15 +326,31 @@ mod tests {
         let packages: Vec<_> = wbs.iter().map(|node| &node.content).collect();
         assert_eq!(packages.len(), 5);
         assert_eq!(packages[0].hierarchy_code.to_string(), "1.2");
-        assert_eq!(wbs.parent_id(packages[0].id), None);
+        assert_eq!(wbs.parent_code(&packages[0].hierarchy_code), None);
         assert_eq!(
-            wbs.child_ids(packages[0].id),
-            Some(vec![packages[1].id, packages[3].id, packages[4].id])
+            wbs.child_codes(&packages[0].hierarchy_code),
+            Some(vec![
+                &packages[1].hierarchy_code,
+                &packages[3].hierarchy_code,
+                &packages[4].hierarchy_code
+            ])
         );
-        assert_eq!(wbs.parent_id(packages[1].id), Some(packages[0].id));
-        assert_eq!(wbs.parent_id(packages[2].id), Some(packages[1].id));
-        assert_eq!(wbs.parent_id(packages[3].id), Some(packages[0].id));
-        assert_eq!(wbs.parent_id(packages[4].id), Some(packages[0].id));
+        assert_eq!(
+            wbs.parent_code(&packages[1].hierarchy_code),
+            Some(&packages[0].hierarchy_code)
+        );
+        assert_eq!(
+            wbs.parent_code(&packages[2].hierarchy_code),
+            Some(&packages[1].hierarchy_code)
+        );
+        assert_eq!(
+            wbs.parent_code(&packages[3].hierarchy_code),
+            Some(&packages[0].hierarchy_code)
+        );
+        assert_eq!(
+            wbs.parent_code(&packages[4].hierarchy_code),
+            Some(&packages[0].hierarchy_code)
+        );
         assert_eq!(
             packages
                 .iter()
@@ -356,8 +372,11 @@ mod tests {
         .unwrap();
         assert_eq!(wbs.iter().count(), 1);
         assert!(wbs.root().children().is_empty());
-        assert_eq!(wbs.parent_id(wbs.root().content.id), None);
-        assert_eq!(wbs.child_ids(wbs.root().content.id), Some(vec![]));
+        assert_eq!(wbs.parent_code(&wbs.root().content.hierarchy_code), None);
+        assert_eq!(
+            wbs.child_codes(&wbs.root().content.hierarchy_code),
+            Some(vec![])
+        );
     }
 
     #[test]

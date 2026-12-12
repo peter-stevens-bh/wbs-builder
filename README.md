@@ -87,16 +87,18 @@ The existing domain model has pre-existing unused-import/dead-code warnings; the
 not suppressed by the foundation. Menu state and startup-controller logic have focused tests.
 `WorkPackageData` contains attributes only and can be used as `tree_struct::Node` content.
 `WorkBreakdownStructure` owns a `tree_struct::Tree<WorkPackageData>` and exposes preorder
-traversal, node lookup, and parent/child access. Relationship IDs are derived from the tree.
+traversal, hierarchy-code lookup, and parent/child access. Relationship codes are derived from the tree.
 Import construction now assembles `NodeBuilder` values and builds the WBS only after all
 hierarchy checks pass. Workbook import, application storage, and rendering use the WBS directly.
 Rendering follows preorder and calculates indentation from tree depth rather than code length.
 `tree_struct` is the sole owner of parent/child relationships; no parallel shared-node
 representation or stored relationship IDs are maintained.
-The first stage of generic attributes stores ordered attribute names on the WBS and
-read-only values on each work package. `attribute(id, name)` provides named lookup.
-Currently these are Abstract and Description; the fixed fields and UUIDs remain during
-migration, and workbook requirements and rendering are unchanged.
+Generic attributes store ordered attribute names on the WBS and read-only values on
+each work package. `WorkPackageData` contains only a hierarchy code and attribute values;
+fixed Abstract/Description fields and work-package UUIDs have been removed.
+`attribute(&code, name)` provides named lookup, and `parent_code` / `child_codes`
+derive relationship codes from tree links. Currently the attribute names are Abstract
+and Description; workbook requirements and rendering remain unchanged until the next stages.
 
 ## Menu Controls
 
