@@ -1,5 +1,5 @@
 use crate::import::parse_xls;
-use crate::model::WorkPackageRef;
+use crate::model::WorkBreakdownStructure;
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState};
@@ -30,7 +30,7 @@ pub(crate) struct App {
     frame_seen: bool,
     on_ready: fn(),
     sync_focus: fn(ShellState),
-    pub(crate) work_packages: Vec<WorkPackageRef>,
+    pub(crate) wbs: Option<WorkBreakdownStructure>,
     pub(crate) import_status: ImportStatus,
     pub(crate) import_error: Option<String>,
     #[cfg(target_os = "windows")]
@@ -46,7 +46,7 @@ impl App {
             frame_seen: false,
             on_ready,
             sync_focus,
-            work_packages: Vec::new(),
+            wbs: None,
             import_status: ImportStatus::Idle,
             import_error: None,
             #[cfg(target_os = "windows")]
@@ -237,7 +237,7 @@ impl App {
         match result {
             Ok(bytes) => match parse_xls(&bytes) {
                 Ok(imported) => {
-                    self.work_packages = imported.rows;
+                    self.wbs = Some(imported.wbs);
                     self.import_status = ImportStatus::Imported;
                     self.import_error = None;
                 }
@@ -484,26 +484,23 @@ mod tests {
     #[test]
     fn failed_import_preserves_existing_work_packages() {
         let mut app = App::new(|| {}, |_| {});
-        app.work_packages
-            .push(std::rc::Rc::new(std::cell::RefCell::new(
-                crate::model::WorkPackageNode {
-                    content: crate::model::WorkPackageData {
-                        id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
-                        hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
-                        abstract_text: "Existing".to_owned(),
-                        description: String::new(),
-                    },
-                    parent_id: None,
-                    child_ids: Vec::new(),
-                    parent: None,
-                    children: Vec::new(),
-                },
-            )));
-        let before = app.work_packages.clone();
+        app.wbs = Some(WorkBreakdownStructure::new(
+            tree_struct::NodeBuilder::new(crate::model::WorkPackageData {
+                id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
+                hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
+                abstract_text: "Existing".to_owned(),
+                description: String::new(),
+            })
+            .build(),
+        ));
+        let before = app.wbs.clone();
         app.apply_import_result(Err("Selected file could not be read.".to_owned()));
-        assert_eq!(app.work_packages, before);
+        assert_eq!(app.wbs, before);
         assert_eq!(app.import_status, ImportStatus::Error);
         assert!(app.import_error.is_some());
+        app.apply_import_result(Ok(b"not a workbook".to_vec()));
+        assert_eq!(app.wbs, before);
+        assert_eq!(app.import_status, ImportStatus::Error);
     }
 
     #[test]

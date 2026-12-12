@@ -25,7 +25,7 @@ pub struct WorkPackageCandidate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedWorkbook {
     pub worksheet_count: usize,
-    pub rows: Vec<WorkPackageRef>,
+    pub wbs: WorkBreakdownStructure,
     pub hierarchy_codes: Vec<HierarchyCode>,
 }
 
@@ -130,14 +130,13 @@ pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
     }
 
     let wbs = build_work_packages(candidates).map_err(ImportError::InvalidHierarchy)?;
-    let rows = legacy_work_packages(&wbs);
-    let hierarchy_codes = rows
+    let hierarchy_codes = wbs
         .iter()
-        .map(|row| row.borrow().hierarchy_code.clone())
+        .map(|node| node.content.hierarchy_code.clone())
         .collect();
     Ok(ImportedWorkbook {
         worksheet_count: names.len(),
-        rows,
+        wbs,
         hierarchy_codes,
     })
 }
@@ -242,8 +241,8 @@ fn build_work_packages(
     Ok(WorkBreakdownStructure::new(root.build()))
 }
 
-// Keep existing import consumers working until application storage migrates to the WBS.
-fn legacy_work_packages(wbs: &WorkBreakdownStructure) -> Vec<WorkPackageRef> {
+/// Temporary rendering adapter until the view traverses the WBS directly.
+pub fn legacy_work_packages(wbs: &WorkBreakdownStructure) -> Vec<WorkPackageRef> {
     let mut rows: Vec<WorkPackageRef> = Vec::new();
     let mut by_id = HashMap::new();
     for node in wbs.iter() {

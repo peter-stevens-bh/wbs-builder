@@ -31,7 +31,11 @@ const RESIZE_BORDER: f32 = 5.0;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = app.shell;
-    let work_packages = app.work_packages.clone();
+    let work_packages = app
+        .wbs
+        .as_ref()
+        .map(crate::import::legacy_work_packages)
+        .unwrap_or_default();
     let import_error = app.import_error.clone();
     #[cfg(target_os = "windows")]
     let maximized = app.maximized;

@@ -93,7 +93,8 @@ During migration, `WorkPackageNode` retains the existing relationships for impor
 traversal, node lookup, and parent/child access. Relationship IDs are derived from the tree.
 Import construction now assembles `NodeBuilder` values and builds the WBS only after all
 hierarchy checks pass. A temporary adapter supplies the existing shared-node rows to the
-application; application storage and rendering have not yet migrated.
+view; workbook import and application storage now use the WBS. Rendering still uses the
+temporary adapter until it migrates to direct traversal.
 
 ## Menu Controls
 
