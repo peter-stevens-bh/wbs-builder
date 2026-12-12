@@ -91,7 +91,9 @@ are weak, so they do not keep an otherwise dropped tree alive.
 During migration, `WorkPackageNode` retains the existing relationships for import and rendering.
 `WorkBreakdownStructure` owns a `tree_struct::Tree<WorkPackageData>` and exposes preorder
 traversal, node lookup, and parent/child access. Relationship IDs are derived from the tree.
-Import and rendering do not yet use this wrapper.
+Import construction now assembles `NodeBuilder` values and builds the WBS only after all
+hierarchy checks pass. A temporary adapter supplies the existing shared-node rows to the
+application; application storage and rendering have not yet migrated.
 
 ## Menu Controls
 
