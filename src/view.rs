@@ -25,6 +25,8 @@ const ORIGINAL_BAR_HEIGHT: f32 = 64.0;
 const CUSTOM_BAR_HEIGHT: f32 = 40.0;
 const BRAND_WIDTH: f32 = 196.0;
 const MENU_WIDTH: f32 = 72.0;
+const HIERARCHY_COLUMN_WIDTH: f32 = 320.0;
+const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
 const CHECKMARK: &str = "\u{f00c}";
 #[cfg(target_os = "windows")]
 const RESIZE_BORDER: f32 = 5.0;
@@ -348,40 +350,62 @@ fn hierarchy_content(
     wbs: &WorkBreakdownStructure,
     import_error: Option<String>,
 ) -> Element<'static, Message> {
-    let mut tree = column![].spacing(8);
+    let hierarchy_width = HIERARCHY_COLUMN_WIDTH
+        + wbs
+            .iter()
+            .map(|node| hierarchy_indentation(hierarchy_depth(node)))
+            .fold(0.0, f32::max);
+    let mut headers = row![
+        container(text("Hierarchy Code").size(14).color(ACCENT))
+            .width(hierarchy_width)
+            .padding([12, 16])
+    ];
+    for name in wbs.attribute_names() {
+        headers = headers.push(
+            container(text(name.clone()).size(14).color(ACCENT))
+                .width(ATTRIBUTE_COLUMN_WIDTH)
+                .padding([12, 16]),
+        );
+    }
+    let mut tree = column![headers].spacing(8);
     for node in wbs.iter() {
         let package = &node.content;
         let depth = hierarchy_depth(node);
         let connector = hierarchy_connector(depth);
-        let mut label = column![
-            text(package.hierarchy_code.to_string())
-                .size(12)
-                .color(ACCENT)
-        ]
-        .spacing(4);
-        if let Some(abstract_text) = wbs.attribute(&package.hierarchy_code, "Abstract") {
-            label = label.push(text(abstract_text.to_owned()).size(16).color(INK));
-        }
-        let box_element = container(
-            row![text(connector).size(15).color(ACCENT), label,]
+        let mut cells = row![
+            container(
+                row![
+                    Space::new().width(hierarchy_indentation(depth)),
+                    text(connector).size(15).color(ACCENT),
+                    text(package.hierarchy_code.to_string())
+                        .size(14)
+                        .color(ACCENT),
+                ]
                 .align_y(iced::Center)
                 .spacing(8),
-        )
-        .width(320)
-        .padding([12, 16])
-        .style(panel_style);
-        tree = tree.push(
-            row![
-                Space::new().width((depth as f32 * 24.0).min(480.0)),
-                box_element,
-            ]
-            .align_y(iced::Center),
-        );
+            )
+            .width(hierarchy_width)
+            .padding([12, 16])
+        ];
+        for value in package.attributes() {
+            cells = cells.push(
+                container(text(value.clone()).size(14).color(INK))
+                    .width(ATTRIBUTE_COLUMN_WIDTH)
+                    .padding([12, 16]),
+            );
+        }
+        tree = tree.push(container(cells).style(panel_style));
     }
 
     let mut content = column![
         text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),
-        scrollable(tree).height(Fill).width(Fill),
+        scrollable(tree)
+            .direction(scrollable::Direction::Both {
+                vertical: scrollable::Scrollbar::default(),
+                horizontal: scrollable::Scrollbar::default(),
+            })
+            .height(Fill)
+            .width(Fill),
     ]
     .spacing(16);
     if let Some(error) = import_error {
@@ -392,6 +416,10 @@ fn hierarchy_content(
         .width(Fill)
         .height(Fill)
         .into()
+}
+
+fn hierarchy_indentation(depth: usize) -> f32 {
+    (depth as f32 * 24.0).min(480.0)
 }
 
 fn hierarchy_depth(node: &tree_struct::Node<WorkPackageData>) -> usize {

@@ -98,8 +98,10 @@ each work package. `WorkPackageData` contains only a hierarchy code and attribut
 fixed Abstract/Description fields and work-package UUIDs have been removed.
 `attribute(&code, name)` provides named lookup, and `parent_code` / `child_codes`
 derive relationship codes from tree links. WBS construction validates unique, non-empty
-attribute names and matching value counts on every node. Rendering still displays Abstract
-when present; displaying all custom attributes is a later stage.
+attribute names and matching value counts on every node. Rendering shows Hierarchy Code
+followed by all attributes in workbook order, with aligned column headers and horizontal
+and vertical scrolling. Hierarchy-only workbooks display codes without attribute columns.
+Preorder traversal and tree-link indentation are preserved.
 
 ## Workbook Format
 
