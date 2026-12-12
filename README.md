@@ -102,6 +102,10 @@ attribute names and matching value counts on every node. Rendering shows Hierarc
 followed by all attributes in workbook order, with aligned column headers and horizontal
 and vertical scrolling. Hierarchy-only workbooks display codes without attribute columns.
 Preorder traversal and tree-link indentation are preserved.
+Automated tests cover hierarchy-only imports, custom columns, empty values, invalid headers,
+value alignment after sorting, and attribute changes that preserve tree relationships.
+Application tests cover Save, validation errors, and cancellation. Interactive browser
+attribute editing has not yet been verified.
 
 ## Workbook Format
 
@@ -120,6 +124,9 @@ row contains column headers:
   duplicate-code, and immediate-parent checks still apply.
 
 Packages are sorted into numeric preorder without changing their attribute-value alignment.
+**File > Import** opens a native Excel file picker in the desktop application and the
+browser file picker on the web. Cancellation or read failures are reported without
+discarding the current WBS.
 
 ## Editing Attributes
 
@@ -130,6 +137,9 @@ empty cell) to edit its value. Empty values are valid, and entered value whitesp
 **Cancel** or Escape discards the edit. Validation errors keep the editor open.
 
 Edits update the in-memory WBS, not the source workbook; workbook export is not yet available.
+**Save** in the attribute editor applies the change to the loaded WBS only. Closing the
+application, reloading the browser, or successfully importing another workbook discards
+these edits; failed imports preserve the current WBS.
 The WBS owns schema and value updates. Because `tree_struct` has no safe mutable-content
 API for its pinned nodes, Save rebuilds the tree without changing hierarchy codes,
 preorder, or parent/child relationships.

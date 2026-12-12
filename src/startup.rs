@@ -161,9 +161,28 @@ pub(crate) fn sync_focus(state: ShellState) {
     let _ = state;
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn open_file_picker() {
-    #[cfg(target_arch = "wasm32")]
     browser::open_file_picker();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn pick_workbook() -> Result<Vec<u8>, String> {
+    tokio::task::spawn_blocking(|| {
+        let path = rfd::FileDialog::new()
+            .set_title("Import work breakdown")
+            .add_filter("Excel workbooks", &["xls", "xlsx"])
+            .pick_file()
+            .ok_or_else(|| "No workbook was selected.".to_owned())?;
+        std::fs::read(&path).map_err(|error| {
+            format!(
+                "The selected workbook '{}' could not be read: {error}",
+                path.display()
+            )
+        })
+    })
+    .await
+    .map_err(|error| format!("The import dialog could not complete: {error}"))?
 }
 
 pub(crate) fn sync_attribute_editor(open: bool) {

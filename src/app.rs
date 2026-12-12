@@ -12,6 +12,8 @@ pub(crate) enum Message {
     Action(Action),
     FirstFrame,
     OpenImport,
+    #[cfg(not(target_arch = "wasm32"))]
+    ImportSelected(Result<Vec<u8>, String>),
     PollImport,
     OpenAddAttribute,
     EditAttribute {
@@ -200,10 +202,22 @@ impl App {
                 None
             }
             Message::OpenImport => {
-                #[cfg(target_arch = "wasm32")]
-                crate::startup::open_file_picker();
+                if self.import_status == ImportStatus::Reading {
+                    return Task::none();
+                }
                 self.shell.open_menu = None;
                 self.import_status = ImportStatus::Reading;
+                #[cfg(target_arch = "wasm32")]
+                {
+                    crate::startup::open_file_picker();
+                    None
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                return Task::perform(crate::startup::pick_workbook(), Message::ImportSelected);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::ImportSelected(result) => {
+                self.apply_import_result(result);
                 None
             }
             Message::PollImport => {
@@ -660,6 +674,31 @@ mod tests {
         .to_vec()));
         assert!(app.wbs.is_some());
         app
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
+        let mut app = App::new(|| {}, |_| {});
+        app.import_status = ImportStatus::Reading;
+        let _ = app.update(Message::ImportSelected(Ok(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec())));
+        assert_eq!(app.import_status, ImportStatus::Imported);
+        assert_eq!(app.wbs.as_ref().unwrap().iter().count(), 2);
+        let before = app.wbs.clone();
+        for error in [
+            "No workbook was selected.",
+            "The selected workbook could not be read.",
+        ] {
+            app.import_status = ImportStatus::Reading;
+            let _ = app.update(Message::ImportSelected(Err(error.to_owned())));
+            assert_eq!(app.wbs, before);
+            assert_eq!(app.import_status, ImportStatus::Error);
+            assert_eq!(app.import_error.as_deref(), Some(error));
+        }
     }
 
     #[test]
