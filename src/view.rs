@@ -71,6 +71,11 @@ fn shell(
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Message> {
     let (wbs, column_widths) = workspace;
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    let expanded = state.expanded;
+    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
+    let expanded = false;
+    let menu_width = if expanded { 64.0 } else { MENU_WIDTH };
     let menus = MenuId::ALL
         .into_iter()
         .fold(row![].spacing(4), |bar, menu| {
@@ -78,16 +83,12 @@ fn shell(
             let open = state.open_menu == Some(menu);
             bar.push(
                 button(text(menu.label()).size(15))
-                    .width(MENU_WIDTH)
+                    .width(menu_width)
                     .padding([9, 12])
                     .style(move |_, status| menu_bar_style(status, focused, open))
                     .on_press(Message::Action(Action::Toggle(menu))),
             )
         });
-    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
-    let expanded = state.expanded;
-    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
-    let expanded = false;
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     let bar_height = if expanded {
         CUSTOM_BAR_HEIGHT
@@ -107,6 +108,8 @@ fn shell(
         .on_double_click(Message::WindowControl(WindowControl::Maximize));
         row![
             Space::new().width(8),
+            crate::icon::image(24.0),
+            Space::new().width(8),
             menus,
             drag_area,
             window_control(WindowControl::Minimize, state, maximized),
@@ -120,9 +123,14 @@ fn shell(
     };
     #[cfg(target_arch = "wasm32")]
     let bar_content = if expanded {
-        let bar = row![Space::new().width(8), menus]
-            .height(Fill)
-            .align_y(iced::Center);
+        let bar = row![
+            Space::new().width(8),
+            crate::icon::image(24.0),
+            Space::new().width(8),
+            menus
+        ]
+        .height(Fill)
+        .align_y(iced::Center);
         if width >= 440.0 {
             bar.push(
                 container(text("WBS Builder").size(13).color(MUTED))
@@ -192,10 +200,10 @@ fn shell(
             .on_press(Message::Action(Action::Outside)),
         );
         let panel = menu_panel(state, menu);
-        let menu_start = if expanded { 8.0 } else { 24.0 + BRAND_WIDTH };
+        let menu_start = if expanded { 40.0 } else { 24.0 + BRAND_WIDTH };
         let positioned = row![
             Space::new().width(
-                (menu_start + menu.index() as f32 * (MENU_WIDTH + 4.0))
+                (menu_start + menu.index() as f32 * (menu_width + 4.0))
                     .min((width - 216.0).max(0.0))
             ),
             panel
@@ -366,10 +374,17 @@ fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::S
 }
 
 fn original_bar(menus: iced::widget::Row<'static, Message>) -> iced::widget::Row<'static, Message> {
-    let brand = container(text("WBS Builder").size(20).font(Font {
-        weight: iced::font::Weight::Semibold,
-        ..Font::with_name("Fira Sans")
-    }))
+    let brand = container(
+        row![
+            crate::icon::image(32.0),
+            text("WBS Builder").size(20).font(Font {
+                weight: iced::font::Weight::Semibold,
+                ..Font::with_name("Fira Sans")
+            })
+        ]
+        .spacing(10)
+        .align_y(iced::Center),
+    )
     .width(BRAND_WIDTH);
     row![brand, menus].align_y(iced::Center).padding([0, 24])
 }

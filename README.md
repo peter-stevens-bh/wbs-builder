@@ -36,8 +36,9 @@ use, choose another port; do not terminate unrelated processes.
 The application uses a compact dark workspace theme inspired by VS Code. Menu and dialog
 behavior remains unchanged, and the loading and recovery screens use the same visual palette.
 
-On Windows, `cargo run --locked` opens a native window. **View > Expanded** moves the menu
-into the title bar; a check mark shows when this mode is active. Select it again to restore
+On Windows, `cargo run --locked` opens a native window. The WBS hierarchy icon appears
+in the window, the Windows executable, and at the left of the app menu. **View > Expanded**
+moves the menu into the title bar; a check mark shows when this mode is active. Select it again to restore
 the original layout. It starts unchecked on each run. In expanded mode, drag the title to
 move the window, or drag an edge or corner to resize it. Tab moves through the menus and
 window controls; Enter or Space activates the focused control. The browser version retains

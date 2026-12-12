@@ -1,4 +1,5 @@
 mod app;
+mod icon;
 mod startup;
 mod ui;
 mod view;
@@ -16,6 +17,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .theme(iced::Theme::Dark)
     .default_font(iced::Font::with_name("Fira Sans"))
     .subscription(app::App::subscription);
+    #[cfg(not(target_arch = "wasm32"))]
+    let application = application.window(iced::window::Settings {
+        icon: Some(icon::window_icon()?),
+        ..iced::window::Settings::default()
+    });
     let result = application.run();
     if let Err(error) = &result {
         startup::failed(&error.to_string());
