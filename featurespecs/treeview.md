@@ -13,7 +13,7 @@ Plan:
 Introduce Grid and Tree modes; Grid remains the default.
 Add a checked View → Tree view toggle alongside Expanded.
 Switching views preserves the WBS and attribute edits.
-2. Calculate org-chart layout
+2. [x] Calculate org-chart layout
 Use actual parent/child links, preserving sibling order.
 Calculate subtree widths bottom-up.
 Position parents above and centered over their children.

@@ -9,6 +9,8 @@ use iced::widget::{
 };
 use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
 
+mod org_chart;
+
 const INK: Color = color!(0xe5e5e5);
 const MUTED: Color = color!(0x9da7b3);
 const ACCENT: Color = color!(0x0078d4);

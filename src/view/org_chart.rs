@@ -1,0 +1,197 @@
+use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use iced::{Point, Rectangle, Size};
+use tree_struct::Node;
+
+const BOX_WIDTH: f32 = 240.0;
+const BOX_HEIGHT: f32 = 100.0;
+const SIBLING_GAP: f32 = 32.0;
+const LEVEL_GAP: f32 = 64.0;
+const MARGIN: f32 = 16.0;
+
+#[derive(Debug, PartialEq)]
+struct ChartNode {
+    package: WorkPackageData,
+    bounds: Rectangle,
+}
+
+#[derive(Debug, PartialEq)]
+struct ChartLayout {
+    nodes: Vec<ChartNode>,
+    connectors: Vec<(Point, Point)>,
+    size: Size,
+}
+
+struct Subtree<'a> {
+    node: &'a Node<WorkPackageData>,
+    children: Vec<Self>,
+    width: f32,
+}
+
+impl<'a> Subtree<'a> {
+    fn measure(node: &'a Node<WorkPackageData>) -> Self {
+        let children: Vec<_> = node
+            .children()
+            .iter()
+            .map(|child| Self::measure(child))
+            .collect();
+        let width = children.iter().map(|child| child.width).sum::<f32>()
+            + children.len().saturating_sub(1) as f32 * SIBLING_GAP;
+        Self {
+            node,
+            children,
+            width: width.max(BOX_WIDTH),
+        }
+    }
+
+    fn place(&self, left: f32, top: f32, layout: &mut ChartLayout) {
+        let bounds = Rectangle::new(
+            Point::new(left + (self.width - BOX_WIDTH) / 2.0, top),
+            Size::new(BOX_WIDTH, BOX_HEIGHT),
+        );
+        layout.nodes.push(ChartNode {
+            package: self.node.content.clone(),
+            bounds,
+        });
+        layout.size.height = layout.size.height.max(top + BOX_HEIGHT + MARGIN);
+        let mut child_left = left;
+        for child in &self.children {
+            let parent_bottom = Point::new(bounds.center_x(), bounds.y + BOX_HEIGHT);
+            let child_top =
+                Point::new(child_left + child.width / 2.0, top + BOX_HEIGHT + LEVEL_GAP);
+            let junction_y = parent_bottom.y + LEVEL_GAP / 2.0;
+            let junction = Point::new(parent_bottom.x, junction_y);
+            let branch = Point::new(child_top.x, junction_y);
+            layout.connectors.extend([
+                (parent_bottom, junction),
+                (junction, branch),
+                (branch, child_top),
+            ]);
+            child.place(child_left, child_top.y, layout);
+            child_left += child.width + SIBLING_GAP;
+        }
+    }
+}
+
+fn layout(wbs: &WorkBreakdownStructure) -> ChartLayout {
+    let root = Subtree::measure(wbs.root());
+    let mut layout = ChartLayout {
+        nodes: Vec::new(),
+        connectors: Vec::new(),
+        size: Size::new(root.width + 2.0 * MARGIN, 0.0),
+    };
+    root.place(MARGIN, MARGIN, &mut layout);
+    layout
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::HierarchyCode;
+    use tree_struct::NodeBuilder;
+
+    fn node(code: &str) -> NodeBuilder<WorkPackageData> {
+        NodeBuilder::new(WorkPackageData::new(
+            HierarchyCode::parse(code).unwrap(),
+            vec![],
+        ))
+    }
+
+    fn chart(root: NodeBuilder<WorkPackageData>) -> ChartLayout {
+        layout(&WorkBreakdownStructure::new(root.build(), vec![]).unwrap())
+    }
+
+    fn assert_geometry(chart: &ChartLayout) {
+        for (index, node) in chart.nodes.iter().enumerate() {
+            let bounds = node.bounds;
+            assert!(bounds.x >= MARGIN && bounds.y >= MARGIN);
+            assert!(bounds.x + bounds.width + MARGIN <= chart.size.width);
+            assert!(bounds.y + bounds.height + MARGIN <= chart.size.height);
+            for other in &chart.nodes[index + 1..] {
+                assert!(bounds.intersection(&other.bounds).is_none());
+            }
+        }
+        for (from, to) in &chart.connectors {
+            assert!(from.x == to.x || from.y == to.y);
+            assert!(from.y <= to.y);
+        }
+    }
+
+    #[test]
+    fn single_node_has_no_connectors_and_uses_tree_depth() {
+        let chart = chart(node("1.2.3"));
+        assert_eq!(chart.nodes[0].bounds.position(), Point::new(MARGIN, MARGIN));
+        assert_eq!(
+            chart.size,
+            Size::new(BOX_WIDTH + 2.0 * MARGIN, BOX_HEIGHT + 2.0 * MARGIN)
+        );
+        assert!(chart.connectors.is_empty());
+        assert_geometry(&chart);
+    }
+
+    #[test]
+    fn wide_tree_preserves_order_and_centers_parent_over_children() {
+        let chart = chart(node("1").child(node("9")).child(node("2")).child(node("3")));
+        assert_eq!(
+            chart
+                .nodes
+                .iter()
+                .map(|node| node.package.hierarchy_code.to_string())
+                .collect::<Vec<_>>(),
+            ["1", "9", "2", "3"]
+        );
+        let [root, first, _, last] = chart.nodes.as_slice() else {
+            panic!("Expected four nodes")
+        };
+        assert_eq!(
+            root.bounds.center_x(),
+            (first.bounds.center_x() + last.bounds.center_x()) / 2.0
+        );
+        assert_eq!(first.bounds.y, MARGIN + BOX_HEIGHT + LEVEL_GAP);
+        assert_eq!(chart.connectors.len(), 9);
+        assert_eq!(
+            chart.connectors[0].0,
+            Point::new(root.bounds.center_x(), root.bounds.y + BOX_HEIGHT)
+        );
+        assert_eq!(
+            chart.connectors[2].1,
+            Point::new(first.bounds.center_x(), first.bounds.y)
+        );
+        assert_geometry(&chart);
+    }
+
+    #[test]
+    fn uneven_subtrees_do_not_overlap_and_layout_is_deterministic() {
+        let root = node("1")
+            .child(
+                node("1.1")
+                    .child(node("1.1.1"))
+                    .child(node("1.1.2"))
+                    .child(node("1.1.3")),
+            )
+            .child(node("1.2").child(node("1.2.1").child(node("1.2.1.1"))))
+            .child(node("1.3"));
+        let wbs = WorkBreakdownStructure::new(root.build(), vec![]).unwrap();
+        let chart = layout(&wbs);
+        assert_eq!(chart, layout(&wbs));
+        assert_eq!(
+            chart
+                .nodes
+                .iter()
+                .map(|node| node.package.hierarchy_code.clone())
+                .collect::<Vec<_>>(),
+            wbs.iter()
+                .map(|node| node.content.hierarchy_code.clone())
+                .collect::<Vec<_>>()
+        );
+        let child = &chart.nodes[1].bounds;
+        assert_eq!(
+            child.center_x(),
+            (chart.nodes[2].bounds.center_x() + chart.nodes[4].bounds.center_x()) / 2.0
+        );
+        assert_eq!(
+            chart.size.height,
+            2.0 * MARGIN + 4.0 * BOX_HEIGHT + 3.0 * LEVEL_GAP
+        );
+        assert_geometry(&chart);
+    }
+}
