@@ -1,4 +1,6 @@
-use crate::model::{HierarchyCode, WorkPackageData, WorkPackageId, WorkPackageRef};
+use crate::model::{
+    HierarchyCode, WorkPackageData, WorkPackageId, WorkPackageNode, WorkPackageRef,
+};
 use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -187,11 +189,13 @@ fn build_work_packages(
             (None, None)
         };
         by_code.insert(code.clone(), work_packages.len());
-        let package = Rc::new(RefCell::new(WorkPackageData {
-            id,
-            hierarchy_code: code,
-            abstract_text: candidate.abstract_text,
-            description: candidate.description,
+        let package = Rc::new(RefCell::new(WorkPackageNode {
+            content: WorkPackageData {
+                id,
+                hierarchy_code: code,
+                abstract_text: candidate.abstract_text,
+                description: candidate.description,
+            },
             parent_id,
             child_ids: Vec::new(),
             parent: parent_ref,

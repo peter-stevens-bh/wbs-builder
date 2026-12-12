@@ -87,6 +87,8 @@ The existing domain model has pre-existing unused-import/dead-code warnings; the
 not suppressed by the foundation. Menu state and startup-controller logic have focused tests.
 Work packages retain UUID-backed parent/child IDs and shared node references. Parent references
 are weak, so they do not keep an otherwise dropped tree alive.
+`WorkPackageData` contains attributes only and can be used as `tree_struct::Node` content.
+During migration, `WorkPackageNode` retains the existing relationships for import and rendering.
 
 ## Menu Controls
 

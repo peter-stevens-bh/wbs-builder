@@ -486,11 +486,13 @@ mod tests {
         let mut app = App::new(|| {}, |_| {});
         app.work_packages
             .push(std::rc::Rc::new(std::cell::RefCell::new(
-                crate::model::WorkPackageData {
-                    id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
-                    hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
-                    abstract_text: "Existing".to_owned(),
-                    description: String::new(),
+                crate::model::WorkPackageNode {
+                    content: crate::model::WorkPackageData {
+                        id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
+                        hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
+                        abstract_text: "Existing".to_owned(),
+                        description: String::new(),
+                    },
                     parent_id: None,
                     child_ids: Vec::new(),
                     parent: None,

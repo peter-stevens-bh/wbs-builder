@@ -1774,6 +1774,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "ptrplus"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f14fa34cab562b910acf9ed28e00ff7fe9dfa53fc82d5ba53d70f10e3b8cfa82"
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2290,6 +2296,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-struct"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f525662d38c671cf9566da07ecf0d6b4b07b90eba68d18ed594bb756d3c9bb"
+dependencies = [
+ "ptrplus",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2446,6 +2461,7 @@ dependencies = [
  "serde",
  "strong_id",
  "tokio",
+ "tree-struct",
  "uuid",
  "wasm-bindgen",
  "web-sys",
