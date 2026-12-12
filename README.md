@@ -43,6 +43,9 @@ window controls; Enter or Space activates the focused control. The browser versi
 its in-page menu bar. In the browser, **View > Expanded** switches to a compact menu at the
 top of the page; the browser's own title bar and window controls remain unchanged.
 
+**View > Tree view** toggles the checked tree-mode preference. Grid is the default;
+switching modes preserves imported data and edits. Chart rendering is added in step 3.
+
 ## Import a Work Breakdown
 
 Choose **File > Import** and select an Excel `.xls` or `.xlsx` workbook containing one worksheet.

@@ -33,9 +33,9 @@ impl MenuId {
             Self::File => &[New, Open, Import, Save],
             Self::Edit => &[Undo, Redo],
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
-            Self::View => &[ToggleExpanded],
+            Self::View => &[ToggleExpanded, ToggleTree],
             #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
-            Self::View => &[],
+            Self::View => &[ToggleTree],
             Self::Help => &[About],
         }
     }
@@ -51,6 +51,7 @@ pub(crate) enum CommandId {
     Redo,
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     ToggleExpanded,
+    ToggleTree,
     About,
 }
 
@@ -65,13 +66,14 @@ impl CommandId {
             Self::Redo => "Redo",
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => "Expanded",
+            Self::ToggleTree => "Tree view",
             Self::About => "About",
         }
     }
 
     pub(crate) fn enabled(self) -> bool {
         match self {
-            Self::Import | Self::About => true,
+            Self::Import | Self::About | Self::ToggleTree => true,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => true,
             _ => false,
@@ -97,10 +99,17 @@ pub(crate) enum WindowControl {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ViewMode {
+    Grid,
+    Tree,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShellState {
     pub(crate) open_menu: Option<MenuId>,
     pub(crate) focused_target: Option<FocusTarget>,
     pub(crate) about_open: bool,
+    pub(crate) view_mode: ViewMode,
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     pub(crate) expanded: bool,
 }
@@ -111,6 +120,7 @@ impl Default for ShellState {
             open_menu: None,
             focused_target: None,
             about_open: false,
+            view_mode: ViewMode::Grid,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             expanded: false,
         }

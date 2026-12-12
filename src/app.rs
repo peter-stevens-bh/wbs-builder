@@ -2,7 +2,7 @@ use crate::import::parse_xls;
 use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState};
+use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
 use iced::{Event, Subscription, Task, keyboard, window};
 use std::time::Duration;
 
@@ -487,7 +487,13 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
             _ => {}
         },
         Action::Execute(command) => {
-            if command.enabled()
+            if command == CommandId::ToggleTree && state.open_menu == Some(MenuId::View) {
+                state.view_mode = match state.view_mode {
+                    ViewMode::Grid => ViewMode::Tree,
+                    ViewMode::Tree => ViewMode::Grid,
+                };
+                close_menu(state);
+            } else if command.enabled()
                 && state.open_menu == Some(MenuId::Help)
                 && command == CommandId::About
             {
@@ -614,7 +620,8 @@ mod tests {
         );
 
         let _ = app.update(Message::Action(Action::Toggle(MenuId::View)));
-        let _ = app.update(Message::Action(Action::MoveCommand(false)));
+        let _ = app.update(Message::Action(Action::MoveCommand(true)));
+        let _ = app.update(Message::Action(Action::MoveCommand(true)));
         assert_eq!(
             app.shell.focused_target,
             Some(FocusTarget::Command(CommandId::ToggleExpanded))
@@ -840,18 +847,44 @@ mod tests {
 
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
     #[test]
-    fn empty_view_menu_supports_keyboard_navigation() {
+    fn view_menu_supports_keyboard_navigation() {
         let mut state = ShellState::default();
         reduce(&mut state, Action::Toggle(MenuId::Edit));
         reduce(&mut state, Action::MoveMenu(false));
         assert_eq!(state.open_menu, Some(MenuId::View));
-        assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::View)));
+        assert_eq!(
+            state.focused_target,
+            Some(FocusTarget::Command(CommandId::ToggleTree))
+        );
         reduce(&mut state, Action::MoveCommand(false));
         reduce(&mut state, Action::MoveMenu(false));
         assert_eq!(state.open_menu, Some(MenuId::Help));
         reduce(&mut state, Action::Toggle(MenuId::View));
         reduce(&mut state, Action::MoveCommand(true));
-        assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::View)));
+        assert_eq!(
+            state.focused_target,
+            Some(FocusTarget::Command(CommandId::ToggleTree))
+        );
+    }
+
+    #[test]
+    fn view_switching_preserves_data_and_supports_keyboard_activation() {
+        let mut app = attribute_app();
+        let before = app.wbs.clone();
+        assert_eq!(app.shell.view_mode, ViewMode::Grid);
+        let _ = app.update(Message::Action(Action::Execute(CommandId::ToggleTree)));
+        assert_eq!(app.shell.view_mode, ViewMode::Grid);
+        for expected in [ViewMode::Tree, ViewMode::Grid] {
+            let _ = app.update(Message::Action(Action::Toggle(MenuId::View)));
+            app.shell.focused_target = Some(FocusTarget::Command(CommandId::ToggleTree));
+            let _ = app.update(Message::Action(Action::Activate));
+            assert_eq!(app.shell.view_mode, expected);
+            assert_eq!(app.shell.open_menu, None);
+            assert_eq!(app.wbs, before);
+        }
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Action(Action::Execute(CommandId::ToggleTree)));
+        assert_eq!(app.shell.view_mode, ViewMode::Grid);
     }
 
     #[test]

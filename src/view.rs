@@ -2,7 +2,7 @@ use crate::app::{App, AttributeEditor, AttributeTarget, Message};
 use crate::model::{WorkBreakdownStructure, WorkPackageData};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
+use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
     text_input,
@@ -592,6 +592,9 @@ fn command_status(command: CommandId, _state: ShellState) -> &'static str {
     if !command.enabled() {
         return "Soon";
     }
+    if command == CommandId::ToggleTree && _state.view_mode == ViewMode::Tree {
+        return CHECKMARK;
+    }
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     if command == CommandId::ToggleExpanded && _state.expanded {
         return CHECKMARK;
@@ -663,12 +666,23 @@ mod tests {
     #[test]
     fn expanded_menu_checkmark_reflects_title_bar_state() {
         let mut state = ShellState::default();
-        assert_eq!(MenuId::View.commands(), &[CommandId::ToggleExpanded]);
+        assert_eq!(
+            MenuId::View.commands(),
+            &[CommandId::ToggleExpanded, CommandId::ToggleTree]
+        );
         assert!(CommandId::ToggleExpanded.enabled());
         assert_eq!(command_status(CommandId::ToggleExpanded, state), "");
         assert_eq!(command_status(CommandId::New, state), "Soon");
         state.expanded = true;
         assert_eq!(command_status(CommandId::ToggleExpanded, state), CHECKMARK);
+    }
+
+    #[test]
+    fn tree_menu_checkmark_reflects_view_mode() {
+        let mut state = ShellState::default();
+        assert_eq!(command_status(CommandId::ToggleTree, state), "");
+        state.view_mode = ViewMode::Tree;
+        assert_eq!(command_status(CommandId::ToggleTree, state), CHECKMARK);
     }
 
     #[test]
