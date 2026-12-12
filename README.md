@@ -85,16 +85,13 @@ trunk build --release --locked
 
 The existing domain model has pre-existing unused-import/dead-code warnings; they are
 not suppressed by the foundation. Menu state and startup-controller logic have focused tests.
-Work packages retain UUID-backed parent/child IDs and shared node references. Parent references
-are weak, so they do not keep an otherwise dropped tree alive.
 `WorkPackageData` contains attributes only and can be used as `tree_struct::Node` content.
-During migration, `WorkPackageNode` retains the existing relationships for import and rendering.
 `WorkBreakdownStructure` owns a `tree_struct::Tree<WorkPackageData>` and exposes preorder
 traversal, node lookup, and parent/child access. Relationship IDs are derived from the tree.
 Import construction now assembles `NodeBuilder` values and builds the WBS only after all
-hierarchy checks pass. A temporary adapter supplies the existing shared-node rows to the
-view; workbook import and application storage now use the WBS. Rendering still uses the
-temporary adapter until it migrates to direct traversal.
+hierarchy checks pass. Workbook import, application storage, and rendering use the WBS directly.
+Rendering follows preorder and calculates indentation from tree depth rather than code length.
+The legacy shared-node representation remains only for migration tests, pending cleanup.
 
 ## Menu Controls
 

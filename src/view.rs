@@ -1,5 +1,5 @@
 use crate::app::{App, Message};
-use crate::model::{HierarchyCode, WorkPackageRef};
+use crate::model::{WorkBreakdownStructure, WorkPackageData};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
@@ -31,18 +31,14 @@ const RESIZE_BORDER: f32 = 5.0;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = app.shell;
-    let work_packages = app
-        .wbs
-        .as_ref()
-        .map(crate::import::legacy_work_packages)
-        .unwrap_or_default();
+    let wbs = app.wbs.as_ref();
     let import_error = app.import_error.clone();
     #[cfg(target_os = "windows")]
     let maximized = app.maximized;
     responsive(move |size| {
         shell(
             state,
-            work_packages.clone(),
+            wbs,
             import_error.clone(),
             size.width,
             #[cfg(target_os = "windows")]
@@ -54,7 +50,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn shell(
     state: ShellState,
-    work_packages: Vec<WorkPackageRef>,
+    wbs: Option<&WorkBreakdownStructure>,
     import_error: Option<String>,
     width: f32,
     #[cfg(target_os = "windows")] maximized: bool,
@@ -138,10 +134,9 @@ fn shell(
             },
             ..container::Style::default()
         });
-    let workspace = if work_packages.is_empty() {
-        welcome_content(import_error)
-    } else {
-        hierarchy_content(work_packages, import_error)
+    let workspace = match wbs {
+        Some(wbs) => hierarchy_content(wbs, import_error),
+        None => welcome_content(import_error),
     };
     let footer = container(row![
         text("Foundation").size(12).color(MUTED),
@@ -350,21 +345,13 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
 }
 
 fn hierarchy_content(
-    work_packages: Vec<WorkPackageRef>,
+    wbs: &WorkBreakdownStructure,
     import_error: Option<String>,
 ) -> Element<'static, Message> {
-    let root_depth = work_packages
-        .iter()
-        .find(|package| package.borrow().parent_id.is_none())
-        .expect("an imported hierarchy has a root")
-        .borrow()
-        .hierarchy_code
-        .segments()
-        .len();
     let mut tree = column![].spacing(8);
-    for package in work_packages {
-        let package = package.borrow();
-        let depth = hierarchy_depth(&package.hierarchy_code, root_depth);
+    for node in wbs.iter() {
+        let package = &node.content;
+        let depth = hierarchy_depth(node);
         let connector = hierarchy_connector(depth);
         let box_element = container(
             row![
@@ -407,8 +394,14 @@ fn hierarchy_content(
         .into()
 }
 
-fn hierarchy_depth(code: &HierarchyCode, root_depth: usize) -> usize {
-    code.segments().len() - root_depth
+fn hierarchy_depth(node: &tree_struct::Node<WorkPackageData>) -> usize {
+    let mut depth = 0;
+    let mut parent = node.parent();
+    while let Some(node) = parent {
+        depth += 1;
+        parent = node.parent();
+    }
+    depth
 }
 
 fn hierarchy_connector(depth: usize) -> String {
@@ -583,13 +576,25 @@ mod tests {
     }
 
     #[test]
-    fn hierarchy_depth_is_relative_to_imported_root() {
-        let root = HierarchyCode::parse("1.2").unwrap();
-        let child = HierarchyCode::parse("1.2.1").unwrap();
-        let grandchild = HierarchyCode::parse("1.2.1.1").unwrap();
-        let root_depth = root.segments().len();
-        assert_eq!(hierarchy_depth(&root, root_depth), 0);
-        assert_eq!(hierarchy_depth(&child, root_depth), 1);
-        assert_eq!(hierarchy_depth(&grandchild, root_depth), 2);
+    fn hierarchy_depth_uses_tree_links_not_code_length() {
+        use crate::model::{HierarchyCode, WorkPackageId};
+        use tree_struct::NodeBuilder;
+
+        let package = |code: &str| WorkPackageData {
+            id: WorkPackageId(uuid::Uuid::new_v4()),
+            hierarchy_code: HierarchyCode::parse(code).unwrap(),
+            abstract_text: code.to_owned(),
+            description: String::new(),
+        };
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1.2"))
+                .child(NodeBuilder::new(package("9")).child(NodeBuilder::new(package("3.4.5.6"))))
+                .child(NodeBuilder::new(package("2")))
+                .build(),
+        );
+        assert_eq!(
+            wbs.iter().map(hierarchy_depth).collect::<Vec<_>>(),
+            [0, 1, 2, 1]
+        );
     }
 }

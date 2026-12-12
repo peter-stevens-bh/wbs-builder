@@ -1,12 +1,13 @@
-use crate::model::{
-    HierarchyCode, WorkBreakdownStructure, WorkPackageData, WorkPackageId, WorkPackageNode,
-    WorkPackageRef,
-};
+use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
+#[cfg(test)]
+use crate::model::{WorkPackageNode, WorkPackageRef};
 use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
+#[cfg(test)]
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Cursor;
+#[cfg(test)]
 use std::rc::Rc;
 use tree_struct::NodeBuilder;
 use uuid::Uuid;
@@ -241,8 +242,8 @@ fn build_work_packages(
     Ok(WorkBreakdownStructure::new(root.build()))
 }
 
-/// Temporary rendering adapter until the view traverses the WBS directly.
-pub fn legacy_work_packages(wbs: &WorkBreakdownStructure) -> Vec<WorkPackageRef> {
+#[cfg(test)]
+fn legacy_work_packages(wbs: &WorkBreakdownStructure) -> Vec<WorkPackageRef> {
     let mut rows: Vec<WorkPackageRef> = Vec::new();
     let mut by_id = HashMap::new();
     for node in wbs.iter() {
