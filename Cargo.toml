@@ -17,6 +17,7 @@ tree-struct = "0.1.1"
 rfd = "0.18.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+iced = { version = "0.14", default-features = false, features = ["web-colors"] }
 wasm-bindgen = "0.2.130"
 
 [target.wasm32-unknown-unknown.dependencies]

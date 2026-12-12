@@ -102,6 +102,9 @@ attribute names and matching value counts on every node. Rendering shows Hierarc
 followed by all attributes in workbook order, with aligned column headers and horizontal
 and vertical scrolling. Hierarchy-only workbooks display codes without attribute columns.
 Preorder traversal and tree-link indentation are preserved.
+WebAssembly enables Iced's `web-colors` feature so its palette matches the native
+application. Hierarchy connectors use drawn lines rather than font-dependent glyphs,
+so both platforms display the same branch symbols.
 Automated tests cover hierarchy-only imports, custom columns, empty values, invalid headers,
 value alignment after sorting, and attribute changes that preserve tree relationships.
 Application tests cover Save, validation errors, and cancellation. Interactive browser

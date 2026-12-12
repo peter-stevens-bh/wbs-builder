@@ -457,7 +457,7 @@ fn hierarchy_content(
             container(
                 row![
                     Space::new().width(hierarchy_indentation(depth)),
-                    text(connector).size(15).color(ACCENT),
+                    connector,
                     text(package.hierarchy_code.to_string())
                         .size(14)
                         .color(ACCENT),
@@ -538,12 +538,19 @@ fn hierarchy_depth(node: &tree_struct::Node<WorkPackageData>) -> usize {
     depth
 }
 
-fn hierarchy_connector(depth: usize) -> String {
-    if depth == 0 {
-        String::new()
-    } else {
-        format!("{}└─", "│  ".repeat(depth.saturating_sub(1)))
+fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
+    let line = |width, height| {
+        container(Space::new().width(width).height(height))
+            .style(|_| container::Style::default().background(ACCENT))
+    };
+    let mut connector = row![].height(17);
+    for _ in 0..depth.saturating_sub(1) {
+        connector = connector.push(line(1, 17).center_x(16));
     }
+    if depth > 0 {
+        connector = connector.push(column![line(1, 8), line(12, 1), Space::new().height(8)]);
+    }
+    connector
 }
 
 fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
@@ -703,10 +710,11 @@ mod tests {
     }
 
     #[test]
-    fn hierarchy_connectors_reflect_depth() {
-        assert_eq!(hierarchy_connector(0), "");
-        assert_eq!(hierarchy_connector(1), "└─");
-        assert_eq!(hierarchy_connector(3), "│  │  └─");
+    fn hierarchy_connectors_draw_one_segment_per_level() {
+        for (depth, segments) in [(0, 0), (1, 1), (3, 3)] {
+            let connector: Element<'_, Message> = hierarchy_connector(depth).into();
+            assert_eq!(connector.as_widget().children().len(), segments);
+        }
     }
 
     #[test]
