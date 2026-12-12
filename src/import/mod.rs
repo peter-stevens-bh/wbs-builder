@@ -184,12 +184,12 @@ fn build_work_packages(
             orphans.push((code.clone(), parent));
         }
         by_code.insert(code.clone(), builders.len());
-        builders.push(Some(NodeBuilder::new(WorkPackageData {
-            id: WorkPackageId(Uuid::new_v4()),
-            hierarchy_code: code,
-            abstract_text: candidate.abstract_text,
-            description: candidate.description,
-        })));
+        builders.push(Some(NodeBuilder::new(WorkPackageData::new(
+            WorkPackageId(Uuid::new_v4()),
+            code,
+            candidate.abstract_text,
+            candidate.description,
+        ))));
         child_indices.push(Vec::new());
     }
 

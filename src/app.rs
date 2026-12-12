@@ -485,12 +485,12 @@ mod tests {
     fn failed_import_preserves_existing_work_packages() {
         let mut app = App::new(|| {}, |_| {});
         app.wbs = Some(WorkBreakdownStructure::new(
-            tree_struct::NodeBuilder::new(crate::model::WorkPackageData {
-                id: crate::model::WorkPackageId(uuid::Uuid::new_v4()),
-                hierarchy_code: crate::model::HierarchyCode::parse("1").unwrap(),
-                abstract_text: "Existing".to_owned(),
-                description: String::new(),
-            })
+            tree_struct::NodeBuilder::new(crate::model::WorkPackageData::new(
+                crate::model::WorkPackageId(uuid::Uuid::new_v4()),
+                crate::model::HierarchyCode::parse("1").unwrap(),
+                "Existing".to_owned(),
+                String::new(),
+            ))
             .build(),
         ));
         let before = app.wbs.clone();

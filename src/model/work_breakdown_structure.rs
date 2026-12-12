@@ -3,12 +3,32 @@ use tree_struct::{IterDFS, Node, Tree};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkBreakdownStructure {
+    attribute_names: Vec<String>,
     tree: Tree<WorkPackageData>,
 }
 
 impl WorkBreakdownStructure {
     pub fn new(tree: Tree<WorkPackageData>) -> Self {
-        Self { tree }
+        Self {
+            attribute_names: vec!["Abstract".to_owned(), "Description".to_owned()],
+            tree,
+        }
+    }
+
+    pub fn attribute_names(&self) -> &[String] {
+        &self.attribute_names
+    }
+
+    pub fn attribute(&self, id: WorkPackageId, name: &str) -> Option<&str> {
+        let index = self
+            .attribute_names
+            .iter()
+            .position(|attribute| attribute == name)?;
+        self.node(id)?
+            .content
+            .attributes()
+            .get(index)
+            .map(String::as_str)
     }
 
     pub fn root(&self) -> &Node<WorkPackageData> {
@@ -56,12 +76,12 @@ mod tests {
     use uuid::Uuid;
 
     fn package(code: &str) -> WorkPackageData {
-        WorkPackageData {
-            id: WorkPackageId(Uuid::new_v4()),
-            hierarchy_code: HierarchyCode::parse(code).unwrap(),
-            abstract_text: format!("Package {code}"),
-            description: String::new(),
-        }
+        WorkPackageData::new(
+            WorkPackageId(Uuid::new_v4()),
+            HierarchyCode::parse(code).unwrap(),
+            format!("Package {code}"),
+            String::new(),
+        )
     }
 
     #[test]
@@ -115,5 +135,31 @@ mod tests {
         assert!(wbs.parent(unknown).is_none());
         assert!(wbs.children(unknown).is_none());
         assert_eq!(wbs.child_ids(unknown), None);
+    }
+
+    #[test]
+    fn attributes_are_aligned_and_looked_up_by_name() {
+        let root = package("1");
+        let child = package("1.1");
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(root.clone())
+                .child(NodeBuilder::new(child.clone()))
+                .build(),
+        );
+        assert_eq!(wbs.attribute_names(), ["Abstract", "Description"]);
+        for node in wbs.iter() {
+            assert_eq!(node.content.attributes().len(), wbs.attribute_names().len());
+        }
+        assert_eq!(wbs.attribute(root.id, "Abstract"), Some("Package 1"));
+        assert_eq!(wbs.attribute(child.id, "Abstract"), Some("Package 1.1"));
+        assert_eq!(wbs.attribute(child.id, "Description"), Some(""));
+        assert_eq!(wbs.attribute(root.id, "Unknown"), None);
+        assert_eq!(
+            wbs.attribute(WorkPackageId(Uuid::new_v4()), "Abstract"),
+            None
+        );
+        let cloned = wbs.clone();
+        assert_eq!(cloned.attribute_names(), wbs.attribute_names());
+        assert_eq!(cloned.attribute(child.id, "Abstract"), Some("Package 1.1"));
     }
 }

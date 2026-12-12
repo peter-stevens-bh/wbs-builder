@@ -93,6 +93,10 @@ hierarchy checks pass. Workbook import, application storage, and rendering use t
 Rendering follows preorder and calculates indentation from tree depth rather than code length.
 `tree_struct` is the sole owner of parent/child relationships; no parallel shared-node
 representation or stored relationship IDs are maintained.
+The first stage of generic attributes stores ordered attribute names on the WBS and
+read-only values on each work package. `attribute(id, name)` provides named lookup.
+Currently these are Abstract and Description; the fixed fields and UUIDs remain during
+migration, and workbook requirements and rendering are unchanged.
 
 ## Menu Controls
 

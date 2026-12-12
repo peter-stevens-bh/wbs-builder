@@ -1,5 +1,5 @@
 use crate::app::{App, Message};
-use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use crate::model::{WorkBreakdownStructure, WorkPackage, WorkPackageData};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState};
@@ -360,7 +360,7 @@ fn hierarchy_content(
                     text(package.hierarchy_code.to_string())
                         .size(12)
                         .color(ACCENT),
-                    text(package.abstract_text.clone()).size(16).color(INK),
+                    text(package.name().to_owned()).size(16).color(INK),
                 ]
                 .spacing(4),
             ]
@@ -580,11 +580,13 @@ mod tests {
         use crate::model::{HierarchyCode, WorkPackageId};
         use tree_struct::NodeBuilder;
 
-        let package = |code: &str| WorkPackageData {
-            id: WorkPackageId(uuid::Uuid::new_v4()),
-            hierarchy_code: HierarchyCode::parse(code).unwrap(),
-            abstract_text: code.to_owned(),
-            description: String::new(),
+        let package = |code: &str| {
+            WorkPackageData::new(
+                WorkPackageId(uuid::Uuid::new_v4()),
+                HierarchyCode::parse(code).unwrap(),
+                code.to_owned(),
+                String::new(),
+            )
         };
         let wbs = WorkBreakdownStructure::new(
             NodeBuilder::new(package("1.2"))

@@ -15,8 +15,31 @@ pub struct WorkPackageId(pub Uuid);
 pub struct WorkPackageData {
     pub id: WorkPackageId,
     pub hierarchy_code: HierarchyCode,
-    pub abstract_text: String,
-    pub description: String,
+    abstract_text: String,
+    description: String,
+    attributes: Vec<String>,
+}
+
+impl WorkPackageData {
+    pub fn new(
+        id: WorkPackageId,
+        hierarchy_code: HierarchyCode,
+        abstract_text: String,
+        description: String,
+    ) -> Self {
+        let attributes = vec![abstract_text.clone(), description.clone()];
+        Self {
+            id,
+            hierarchy_code,
+            abstract_text,
+            description,
+            attributes,
+        }
+    }
+
+    pub fn attributes(&self) -> &[String] {
+        &self.attributes
+    }
 }
 
 impl WorkPackage for WorkPackageData {
@@ -43,18 +66,18 @@ mod tests {
 
     #[test]
     fn attributes_can_be_used_as_tree_node_content() {
-        let root = WorkPackageData {
-            id: WorkPackageId(uuid::Uuid::new_v4()),
-            hierarchy_code: HierarchyCode::parse("1").unwrap(),
-            abstract_text: "Project".to_owned(),
-            description: "Project description".to_owned(),
-        };
-        let child = WorkPackageData {
-            id: WorkPackageId(uuid::Uuid::new_v4()),
-            hierarchy_code: HierarchyCode::parse("1.1").unwrap(),
-            abstract_text: "Analysis".to_owned(),
-            description: String::new(),
-        };
+        let root = WorkPackageData::new(
+            WorkPackageId(uuid::Uuid::new_v4()),
+            HierarchyCode::parse("1").unwrap(),
+            "Project".to_owned(),
+            "Project description".to_owned(),
+        );
+        let child = WorkPackageData::new(
+            WorkPackageId(uuid::Uuid::new_v4()),
+            HierarchyCode::parse("1.1").unwrap(),
+            "Analysis".to_owned(),
+            String::new(),
+        );
         let tree = tree_struct::NodeBuilder::new(root.clone())
             .child(tree_struct::NodeBuilder::new(child.clone()))
             .build();

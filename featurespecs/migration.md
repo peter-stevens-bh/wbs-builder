@@ -11,22 +11,22 @@ Define the separation
 - Start with a struct; introduce a trait only if multiple implementations are needed.
 -Change tree construction
 
-Preserve numeric sorting and existing error detection.
+3. Preserve numeric sorting and existing error detection.
 Assemble NodeBuilder<WorkPackageData> nodes.
 Call .build() only when construction finds no errors.
 Test ordering, relationships, multi-segment roots, and invalid input in memory.
 Switch import and application storage
 
-Return the WBS from workbook import.
+4. Return the WBS from workbook import.
 Store it in the application instead of Vec<WorkPackageRef>.
 Keep workbook tests as integration tests.
 Switch the view
 
-Render through tree traversal.
+5. Render through tree traversal.
 Calculate indentation from actual tree depth, not code length.
 Remove the old representation
 
-Remove Rc, RefCell, Weak, and stored relationship fields.
-Keep WorkPackage focused on attributes.
-Update documentation and run tests plus the WebAssembly check.
-This makes tree_struct the sole owner of tree relationships, without maintaining two parallel trees.
+6. Remove Rc, RefCell, Weak, and stored relationship fields.
+- Keep WorkPackage focused on attributes.
+- Update documentation and run tests plus the WebAssembly check.
+- This makes tree_struct the sole owner of tree relationships, without maintaining two parallel trees.
