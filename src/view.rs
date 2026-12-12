@@ -149,7 +149,10 @@ fn shell(
             ..container::Style::default()
         });
     let workspace = match wbs {
-        Some(wbs) => hierarchy_content(wbs, import_error),
+        Some(wbs) => match state.view_mode {
+            ViewMode::Grid => hierarchy_content(wbs, import_error),
+            ViewMode::Tree => org_chart::content(wbs, import_error),
+        },
         None => welcome_content(import_error),
     };
     let footer = container(row![
@@ -497,6 +500,13 @@ fn hierarchy_content(
         tree = tree.push(container(cells).style(panel_style));
     }
 
+    workspace_content(tree.into(), import_error)
+}
+
+fn workspace_content(
+    body: Element<'static, Message>,
+    error: Option<String>,
+) -> Element<'static, Message> {
     let mut content = column![
         row![
             text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),
@@ -507,7 +517,7 @@ fn hierarchy_content(
                 .on_press(Message::OpenAddAttribute),
         ]
         .align_y(iced::Center),
-        scrollable(tree)
+        scrollable(body)
             .direction(scrollable::Direction::Both {
                 vertical: scrollable::Scrollbar::default(),
                 horizontal: scrollable::Scrollbar::default(),
@@ -516,7 +526,7 @@ fn hierarchy_content(
             .width(Fill),
     ]
     .spacing(16);
-    if let Some(error) = import_error {
+    if let Some(error) = error {
         content = content.push(text(error).size(14).color(color!(0xf14c4c)));
     }
     container(content)

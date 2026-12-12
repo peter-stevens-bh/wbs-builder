@@ -19,7 +19,7 @@ Calculate subtree widths bottom-up.
 Position parents above and centered over their children.
 Support horizontal and vertical scrolling.
 Test single-node, wide, and uneven trees for overlap and alignment.
-3. Render the tree view
+3. [x] Render the tree view
 Draw boxes with blue outlines and white connectors.
 Center the first attribute value in each box.
 Place the hierarchy code at the bottom-left.

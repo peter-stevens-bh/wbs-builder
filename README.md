@@ -44,7 +44,10 @@ its in-page menu bar. In the browser, **View > Expanded** switches to a compact 
 top of the page; the browser's own title bar and window controls remain unchanged.
 
 **View > Tree view** toggles the checked tree-mode preference. Grid is the default;
-switching modes preserves imported data and edits. Chart rendering is added in step 3.
+switching modes preserves imported data and edits. The tree view is a scrollable org chart
+with blue box outlines and white connectors. Parents are centered over their child subtrees.
+The first attribute is centered in each box; the hierarchy code is at the bottom-left.
+With no attributes, only the hierarchy code is shown.
 
 ## Import a Work Breakdown
 

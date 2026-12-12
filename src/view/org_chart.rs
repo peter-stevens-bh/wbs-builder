@@ -1,4 +1,8 @@
+use super::{ACCENT, INK, PANEL, workspace_content};
+use crate::app::Message;
 use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use iced::widget::{Space, column, container, stack, text};
+use iced::{Border, Color, Element, Fill, Padding};
 use iced::{Point, Rectangle, Size};
 use tree_struct::Node;
 
@@ -81,6 +85,79 @@ fn layout(wbs: &WorkBreakdownStructure) -> ChartLayout {
     };
     root.place(MARGIN, MARGIN, &mut layout);
     layout
+}
+
+pub(super) fn content(
+    wbs: &WorkBreakdownStructure,
+    error: Option<String>,
+) -> Element<'static, Message> {
+    let chart = layout(wbs);
+    let mut drawing = stack![
+        Space::new()
+            .width(chart.size.width)
+            .height(chart.size.height)
+    ]
+    .width(chart.size.width)
+    .height(chart.size.height);
+    for (from, to) in chart.connectors {
+        let line = container(
+            Space::new()
+                .width((to.x - from.x).abs().max(1.0))
+                .height((to.y - from.y).abs().max(1.0)),
+        )
+        .style(|_| container::Style::default().background(Color::WHITE));
+        drawing = drawing.push(positioned(
+            line,
+            Point::new(from.x.min(to.x), from.y.min(to.y)),
+        ));
+    }
+    for node in chart.nodes {
+        let label = node
+            .package
+            .attributes()
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        let label = container(text(label).size(14).color(INK))
+            .center_x(Fill)
+            .center_y(Fill)
+            .clip(true);
+        let body = container(column![
+            label,
+            text(node.package.hierarchy_code.to_string())
+                .size(12)
+                .color(INK),
+        ])
+        .padding(12)
+        .width(BOX_WIDTH)
+        .height(BOX_HEIGHT)
+        .clip(true)
+        .style(|_| container::Style {
+            background: Some(PANEL.into()),
+            border: Border {
+                color: ACCENT,
+                width: 1.0,
+                radius: 4.0.into(),
+            },
+            ..container::Style::default()
+        });
+        drawing = drawing.push(positioned(body, node.bounds.position()));
+    }
+    workspace_content(drawing.into(), error)
+}
+
+fn positioned(
+    content: impl Into<Element<'static, Message>>,
+    position: Point,
+) -> Element<'static, Message> {
+    container(content)
+        .padding(Padding {
+            top: position.y,
+            right: 0.0,
+            bottom: 0.0,
+            left: position.x,
+        })
+        .into()
 }
 
 #[cfg(test)]
