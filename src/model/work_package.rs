@@ -1,10 +1,5 @@
 use super::HierarchyCode;
-use std::cell::RefCell;
-use std::ops::{Deref, DerefMut};
-use std::rc::{Rc, Weak};
 use uuid::Uuid;
-
-pub type WorkPackageRef = Rc<RefCell<WorkPackageNode>>;
 
 pub trait WorkPackage {
     fn id(&self) -> WorkPackageId;
@@ -23,52 +18,6 @@ pub struct WorkPackageData {
     pub abstract_text: String,
     pub description: String,
 }
-
-/// Temporary relationship storage until import and rendering use `tree_struct::Node`.
-#[derive(Debug, Clone)]
-pub struct WorkPackageNode {
-    pub content: WorkPackageData,
-    pub parent_id: Option<WorkPackageId>,
-    pub child_ids: Vec<WorkPackageId>,
-    pub parent: Option<Weak<RefCell<WorkPackageNode>>>,
-    pub children: Vec<WorkPackageRef>,
-}
-
-// Preserve attribute access for existing consumers during the staged migration.
-impl Deref for WorkPackageNode {
-    type Target = WorkPackageData;
-
-    fn deref(&self) -> &Self::Target {
-        &self.content
-    }
-}
-
-impl DerefMut for WorkPackageNode {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.content
-    }
-}
-
-impl PartialEq for WorkPackageNode {
-    fn eq(&self, other: &Self) -> bool {
-        self.content == other.content
-            && self.parent_id == other.parent_id
-            && self.child_ids == other.child_ids
-            && match (&self.parent, &other.parent) {
-                (Some(left), Some(right)) => Weak::ptr_eq(left, right),
-                (None, None) => true,
-                _ => false,
-            }
-            && self.children.len() == other.children.len()
-            && self
-                .children
-                .iter()
-                .zip(&other.children)
-                .all(|(left, right)| Rc::ptr_eq(left, right))
-    }
-}
-
-impl Eq for WorkPackageNode {}
 
 impl WorkPackage for WorkPackageData {
     fn id(&self) -> WorkPackageId {

@@ -91,7 +91,8 @@ traversal, node lookup, and parent/child access. Relationship IDs are derived fr
 Import construction now assembles `NodeBuilder` values and builds the WBS only after all
 hierarchy checks pass. Workbook import, application storage, and rendering use the WBS directly.
 Rendering follows preorder and calculates indentation from tree depth rather than code length.
-The legacy shared-node representation remains only for migration tests, pending cleanup.
+`tree_struct` is the sole owner of parent/child relationships; no parallel shared-node
+representation or stored relationship IDs are maintained.
 
 ## Menu Controls
 
