@@ -21,9 +21,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn icon_has_valid_pixels_and_transparent_corners() {
+    fn icon_has_valid_pixels_and_transparent_background() {
         assert_eq!(RGBA.len(), (SIZE * SIZE * 4) as usize);
-        assert_eq!(RGBA[3], 0);
+        for (x, y) in [(0, 0), (10, 10), (32, 5), (10, 32)] {
+            assert_eq!(RGBA[((y * SIZE + x) * 4 + 3) as usize], 0);
+        }
         assert!(RGBA.chunks_exact(4).any(|pixel| pixel[3] == 255));
     }
 }
