@@ -3,6 +3,7 @@ use crate::ui::ShellState;
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use crate::ui::ShellState;
+    use iced::futures::channel::mpsc;
     use std::cell::Cell;
     use wasm_bindgen::{JsCast, prelude::*};
 
@@ -10,6 +11,9 @@ mod browser {
         static TAB_EXITS: Cell<(bool, bool)> = const { Cell::new((false, false)) };
         static ENTRY_REVERSE: Cell<bool> = const { Cell::new(false) };
         static ATTRIBUTE_EDITOR_OPEN: Cell<bool> = const { Cell::new(false) };
+        static UNDO_SENDER: std::cell::RefCell<Option<mpsc::UnboundedSender<()>>> =
+            const { std::cell::RefCell::new(None) };
+        static PENDING_UNDO: std::cell::RefCell<Vec<()>> = const { std::cell::RefCell::new(Vec::new()) };
         static IMPORT_RESULT: std::cell::RefCell<Option<Result<Vec<u8>, String>>> =
             const { std::cell::RefCell::new(None) };
     }
@@ -47,7 +51,21 @@ mod browser {
             .target()
             .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|target| target.tag_name() == "CANVAS");
-        if !is_canvas || ATTRIBUTE_EDITOR_OPEN.get() {
+        if !is_canvas {
+            return;
+        }
+        if event.ctrl_key()
+            && !event.alt_key()
+            && !event.meta_key()
+            && !event.shift_key()
+            && event.key().eq_ignore_ascii_case("z")
+        {
+            request_undo();
+            event.prevent_default();
+            event.stop_immediate_propagation();
+            return;
+        }
+        if ATTRIBUTE_EDITOR_OPEN.get() {
             return;
         }
         if browser_handles_key(&event) {
@@ -111,6 +129,31 @@ mod browser {
 
     pub(super) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
         IMPORT_RESULT.with(|result| result.borrow_mut().take())
+    }
+
+    fn request_undo() {
+        UNDO_SENDER.with(|sender| {
+            if let Some(sender) = sender.borrow().as_ref() {
+                if sender.unbounded_send(()).is_err() {
+                    host_failed("The undo shortcut listener stopped unexpectedly.");
+                }
+            } else {
+                PENDING_UNDO.with(|pending| pending.borrow_mut().push(()));
+            }
+        });
+    }
+
+    pub(super) fn undo_stream() -> mpsc::UnboundedReceiver<()> {
+        let (sender, receiver) = mpsc::unbounded();
+        PENDING_UNDO.with(|pending| {
+            for () in pending.borrow_mut().drain(..) {
+                if sender.unbounded_send(()).is_err() {
+                    host_failed("The undo shortcut listener stopped unexpectedly.");
+                }
+            }
+        });
+        UNDO_SENDER.with(|slot| *slot.borrow_mut() = Some(sender));
+        receiver
     }
 }
 
@@ -191,8 +234,20 @@ pub(crate) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
     {
         browser::take_import_result()
     }
+
     #[cfg(not(target_arch = "wasm32"))]
     {
         None
+    }
+}
+
+pub(crate) fn undo_subscription() -> iced::Subscription<()> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        iced::Subscription::run(browser::undo_stream)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        iced::Subscription::none()
     }
 }

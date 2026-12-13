@@ -1,8 +1,10 @@
 use super::{ACCENT, INK, PANEL, attribute_input_style, workspace_content};
 use crate::app::{AttributeEditor, AttributeTarget, Message};
 use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
 use iced::widget::{Space, column, container, mouse_area, row, table, text, text_input};
-use iced::{Element, Fill, Point};
+use iced::{Element, Event, Fill, Length, Point, Rectangle, Size, Theme};
 use tree_struct::Node;
 
 const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
@@ -107,7 +109,7 @@ pub(super) fn content(
     let hint = if editor.is_some() {
         "Enter to save · Esc to cancel"
     } else {
-        "Double-click a cell to edit"
+        "Click a cell to edit"
     };
     workspace_content(table.into(), import_error, hint, editor.is_none())
 }
@@ -136,37 +138,179 @@ fn attribute_cell(
     index: usize,
     editor: Option<&AttributeEditor>,
 ) -> Element<'static, Message> {
-    if let Some(editor) = editor
-        && matches!(
+    let active = editor.is_some_and(|editor| {
+        matches!(
             &editor.target,
             AttributeTarget::Existing { code, name: edited }
                 if code == &package.hierarchy_code && edited == name
         )
-    {
-        return text_input("Attribute value", &editor.value)
-            .id("attribute-editor")
-            .on_input(Message::AttributeInput)
-            .on_submit(Message::SaveAttribute)
-            .padding([7, 12])
-            .size(14)
-            .style(attribute_input_style)
-            .width(Fill)
-            .into();
+    });
+    let value = editor
+        .filter(|_| active)
+        .map_or(&package.attributes()[index], |editor| &editor.value);
+    let code = package.hierarchy_code.clone();
+    let field = name.to_owned();
+    let mut input = text_input("", value)
+        .on_input(move |value| Message::CellInput {
+            code: code.clone(),
+            name: field.clone(),
+            value,
+        })
+        .on_submit(Message::SaveAttribute)
+        .padding([7, 12])
+        .size(14)
+        .style(move |theme, status| table_input_style(theme, status, active))
+        .width(Fill);
+    if active {
+        input = input.id("attribute-editor");
     }
-    let value = &package.attributes()[index];
-    let cell = container(text(value.clone()).size(14).color(INK))
-        .width(Fill)
-        .padding([8, 12])
-        .clip(true);
-    if editor.is_none() {
-        mouse_area(cell)
-            .on_double_click(Message::EditAttribute {
-                code: package.hierarchy_code.clone(),
-                name: name.to_owned(),
-            })
-            .into()
-    } else {
-        cell.into()
+    Element::new(CellInput {
+        content: input.into(),
+        focusable: editor
+            .is_none_or(|editor| matches!(editor.target, AttributeTarget::Existing { .. })),
+        on_press: Message::EditAttribute {
+            code: package.hierarchy_code.clone(),
+            name: name.to_owned(),
+        },
+    })
+}
+
+fn table_input_style(theme: &Theme, status: text_input::Status, active: bool) -> text_input::Style {
+    let mut style = attribute_input_style(theme, status);
+    if !active {
+        style.background = iced::Color::TRANSPARENT.into();
+        style.border.width = 0.0;
+        style.value = INK;
+    }
+    style
+}
+
+struct CellInput {
+    content: Element<'static, Message>,
+    focusable: bool,
+    on_press: Message,
+}
+
+impl Widget<Message, Theme, iced::Renderer> for CellInput {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if self.focusable {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                operation,
+            );
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        ) && cursor
+            .position()
+            .is_some_and(|point| viewport.contains(point) && layout.bounds().contains(point))
+        {
+            shell.publish(self.on_press.clone());
+        }
+        let translated = translated_mouse_move(event, cursor);
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            translated.as_ref().unwrap_or(event),
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+}
+
+fn translated_mouse_move(event: &Event, cursor: mouse::Cursor) -> Option<Event> {
+    // Scrollable translates the cursor but not CursorMoved's position.
+    match (event, cursor.position()) {
+        (Event::Mouse(mouse::Event::CursorMoved { .. }), Some(position)) => {
+            Some(Event::Mouse(mouse::Event::CursorMoved { position }))
+        }
+        _ => None,
     }
 }
 
@@ -214,6 +358,20 @@ fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_motion_uses_scrolled_content_coordinates() {
+        let event = Event::Mouse(mouse::Event::CursorMoved {
+            position: Point::new(410.0, 192.0),
+        });
+        let cursor = mouse::Cursor::Available(Point::new(630.0, 192.0));
+        assert!(matches!(
+            translated_mouse_move(&event, cursor),
+            Some(Event::Mouse(mouse::Event::CursorMoved { position }))
+                if position == Point::new(630.0, 192.0)
+        ));
+        assert!(translated_mouse_move(&event, mouse::Cursor::Unavailable).is_none());
+    }
 
     #[test]
     fn hierarchy_connectors_draw_one_segment_per_level() {

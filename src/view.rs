@@ -43,12 +43,13 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         .or_else(|| app.import_error.clone());
     let attribute_editor = app.attribute_editor.clone();
     let attribute_error = app.attribute_error.clone();
+    let can_undo = app.can_undo();
     #[cfg(target_os = "windows")]
     let maximized = app.maximized;
     responsive(move |size| {
         shell(
             state,
-            (wbs, column_widths),
+            (wbs, column_widths, can_undo),
             import_error.clone(),
             attribute_editor.clone(),
             attribute_error.clone(),
@@ -62,14 +63,14 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn shell(
     state: ShellState,
-    workspace: (Option<&WorkBreakdownStructure>, &[f32]),
+    workspace: (Option<&WorkBreakdownStructure>, &[f32], bool),
     import_error: Option<String>,
     attribute_editor: Option<AttributeEditor>,
     attribute_error: Option<String>,
     width: f32,
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Message> {
-    let (wbs, column_widths) = workspace;
+    let (wbs, column_widths, can_undo) = workspace;
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     let expanded = state.expanded;
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
@@ -109,7 +110,7 @@ fn shell(
     let mut layers = stack![base].width(Fill).height(Fill);
     if let Some(menu) = state.open_menu {
         layers = layers.push(menu_overlay(
-            state, menu, expanded, menu_width, bar_height, width,
+            state, menu, expanded, menu_width, bar_height, width, can_undo,
         ));
     }
     if state.about_open {
@@ -267,6 +268,7 @@ fn menu_overlay(
     menu_width: f32,
     bar_height: f32,
     width: f32,
+    can_undo: bool,
 ) -> Element<'static, Message> {
     let dismiss = opaque(
         mouse_area(
@@ -281,7 +283,7 @@ fn menu_overlay(
         Space::new().width(
             (menu_start + menu.index() as f32 * (menu_width + 4.0)).min((width - 216.0).max(0.0))
         ),
-        menu_panel(state, menu)
+        menu_panel(state, menu, can_undo)
     ];
     column![
         Space::new().height(bar_height),
@@ -605,7 +607,7 @@ fn workspace_content(
         .into()
 }
 
-fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
+fn menu_panel(state: ShellState, menu: MenuId, can_undo: bool) -> Element<'static, Message> {
     let commands = menu
         .commands()
         .iter()
@@ -631,8 +633,7 @@ fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
                     .padding([10, 12])
                     .style(move |_, status| control_style(status, focused, false))
                     .on_press_maybe(
-                        command
-                            .enabled()
+                        (command.enabled() && (command != CommandId::Undo || can_undo))
                             .then_some(Message::Action(Action::Execute(command))),
                     ),
             )

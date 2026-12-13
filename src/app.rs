@@ -1,5 +1,5 @@
 use crate::import::parse_xls;
-use crate::model::{HierarchyCode, WorkBreakdownStructure};
+use crate::model::{CellEdit, EditHistory, HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
@@ -21,6 +21,11 @@ pub(crate) enum Message {
         code: HierarchyCode,
         name: String,
     },
+    CellInput {
+        code: HierarchyCode,
+        name: String,
+        value: String,
+    },
     AttributeInput(String),
     EditPackage(HierarchyCode),
     PackageInput {
@@ -29,6 +34,7 @@ pub(crate) enum Message {
     },
     SaveAttribute,
     CancelAttribute,
+    Undo,
     StartColumnResize(usize),
     #[cfg(target_os = "windows")]
     WindowControl(WindowControl),
@@ -72,6 +78,8 @@ pub(crate) struct App {
     pub(crate) attribute_editor: Option<AttributeEditor>,
     pub(crate) attribute_error: Option<String>,
     pub(crate) table: wbs_table::State,
+    draft_undo: Vec<String>,
+    undo_history: EditHistory,
     #[cfg(target_os = "windows")]
     window_id: Option<window::Id>,
     #[cfg(target_os = "windows")]
@@ -91,6 +99,8 @@ impl App {
             attribute_editor: None,
             attribute_error: None,
             table: wbs_table::State::default(),
+            draft_undo: Vec::new(),
+            undo_history: EditHistory::default(),
             #[cfg(target_os = "windows")]
             window_id: None,
             #[cfg(target_os = "windows")]
@@ -106,17 +116,23 @@ impl App {
             Message::PackageInput { index, value } => self.update_package_input(index, value),
             Message::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
             Message::OpenAddAttribute => Task::none(),
-            Message::EditAttribute { code, name } if self.attribute_editor.is_none() => {
-                self.edit_attribute(code, name)
+            Message::EditAttribute { code, name } => self.select_attribute(code, name),
+            Message::CellInput { code, name, value } => {
+                let focus = self.select_attribute(code.clone(), name.clone());
+                if self.editing_attribute(&code, &name) {
+                    self.update_attribute_input(value)
+                } else {
+                    focus
+                }
             }
-            Message::EditAttribute { .. } => Task::none(),
             Message::AttributeInput(value) => self.update_attribute_input(value),
             Message::SaveAttribute => self.save_attribute(),
+            Message::Undo => self.undo(),
             Message::CancelAttribute => {
                 self.close_attribute_editor();
                 Task::none()
             }
-            Message::Action(_) if self.attribute_editor.is_some() => Task::none(),
+            Message::Action(_) if self.modal_editor_open() => Task::none(),
             Message::Action(action) => self.handle_action(action),
             #[cfg(target_os = "windows")]
             Message::WindowControl(control) => self.control_window(control),
@@ -192,9 +208,19 @@ impl App {
     }
 
     fn handle_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        if is_undo_shortcut(&key, modifiers) {
+            return self.update(Message::Undo);
+        }
+        if self.shell.open_menu.is_some() && self.inline_editor_open() {
+            return self.menu_key(key, modifiers);
+        }
         if self.attribute_editor.is_some() {
             return self.editor_key(key, modifiers);
         }
+        self.menu_key(key, modifiers)
+    }
+
+    fn menu_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
         if modifiers.control() || modifiers.alt() || modifiers.logo() {
             return Task::none();
         }
@@ -222,6 +248,34 @@ impl App {
     }
 
     fn handle_action(&mut self, action: Action) -> Task<Message> {
+        let action = if action == Action::Activate
+            && let Some(FocusTarget::Command(command)) = self.shell.focused_target
+            && self.shell.open_menu.is_some()
+        {
+            Action::Execute(command)
+        } else {
+            action
+        };
+        if action == Action::Execute(CommandId::Undo) && self.shell.open_menu == Some(MenuId::Edit)
+        {
+            close_menu(&mut self.shell);
+            let editing = self.inline_editor_open();
+            let undo = self.undo();
+            return if editing {
+                undo.chain(iced::widget::operation::focus("attribute-editor"))
+            } else {
+                undo
+            };
+        }
+        if action == Action::Execute(CommandId::ToggleTree)
+            && self.shell.open_menu == Some(MenuId::View)
+            && self.inline_editor_open()
+        {
+            let _ = self.save_attribute();
+            if self.attribute_editor.is_some() {
+                return Task::none();
+            }
+        }
         #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
         let action = if action == Action::Activate
             && self.shell.focused_target == Some(FocusTarget::Command(CommandId::ToggleExpanded))
@@ -319,13 +373,15 @@ impl App {
         };
         let import_poll =
             iced::time::every(Duration::from_millis(100)).map(|_| Message::PollImport);
+        let browser_undo = crate::startup::undo_subscription().map(|_| Message::Undo);
         if self.frame_seen {
-            Subscription::batch([events, import_poll, editor_escape])
+            Subscription::batch([events, import_poll, editor_escape, browser_undo])
         } else {
             Subscription::batch([
                 events,
                 import_poll,
                 editor_escape,
+                browser_undo,
                 window::frames().map(|_| Message::FirstFrame),
             ])
         }
@@ -357,6 +413,8 @@ impl App {
             self.close_attribute_editor();
         }
         self.attribute_error = None;
+        self.undo_history.clear();
+        self.draft_undo.clear();
         self.table.reset(&wbs);
         self.wbs = Some(wbs);
         self.import_status = ImportStatus::Imported;
@@ -416,6 +474,31 @@ impl App {
         })
     }
 
+    fn select_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
+        if let Some(editor) = &self.attribute_editor {
+            match &editor.target {
+                AttributeTarget::Existing {
+                    code: current,
+                    name: field,
+                } if *current == code && *field == name => return Task::none(),
+                AttributeTarget::Existing { .. } => {
+                    let _ = self.save_attribute();
+                    if self.attribute_editor.is_some() {
+                        return iced::widget::operation::focus("attribute-editor");
+                    }
+                }
+                _ => return Task::none(),
+            }
+        }
+        self.edit_attribute(code, name)
+    }
+
+    fn editing_attribute(&self, code: &HierarchyCode, name: &str) -> bool {
+        matches!(&self.attribute_editor, Some(AttributeEditor {
+            target: AttributeTarget::Existing { code: current, name: field }, ..
+        }) if current == code && field == name)
+    }
+
     fn edit_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
         let Some(wbs) = &self.wbs else {
             self.attribute_error =
@@ -428,15 +511,19 @@ impl App {
             ));
             return Task::none();
         };
-        self.open_attribute_editor(AttributeEditor {
+        self.set_attribute_editor(AttributeEditor {
             target: AttributeTarget::Existing { code, name },
             value: value.to_owned(),
-        })
+        });
+        Task::none()
     }
 
     fn update_attribute_input(&mut self, value: String) -> Task<Message> {
         if let Some(editor) = &mut self.attribute_editor {
-            editor.value = value;
+            if editor.value != value {
+                self.draft_undo
+                    .push(std::mem::replace(&mut editor.value, value));
+            }
             self.attribute_error = None;
         } else {
             self.attribute_error = Some("No attribute editor is open.".to_owned());
@@ -453,6 +540,7 @@ impl App {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
+        let changes = editor_changes(editor, wbs);
         let result = match &editor.target {
             AttributeTarget::New => wbs.add_attribute(editor.value.clone()),
             AttributeTarget::Existing { code, name } => {
@@ -462,10 +550,12 @@ impl App {
         };
         match result {
             Ok(()) => {
+                self.undo_history.record(changes);
                 if matches!(editor.target, AttributeTarget::New) {
                     self.table.add_attribute();
                 }
                 self.close_attribute_editor();
+                return iced::widget::operation::focus("no-active-input");
             }
             Err(error) => self.attribute_error = Some(error.to_string()),
         }
@@ -483,6 +573,9 @@ impl App {
         {
             return self.save_attribute();
         } else if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
+            if self.inline_editor_open() {
+                return self.tab_between_cells(modifiers.shift());
+            }
             return if modifiers.shift() {
                 iced::widget::operation::focus_previous()
             } else {
@@ -492,28 +585,171 @@ impl App {
         Task::none()
     }
 
+    fn tab_between_cells(&mut self, reverse: bool) -> Task<Message> {
+        let Some(AttributeEditor {
+            target: AttributeTarget::Existing { code, name },
+            ..
+        }) = &self.attribute_editor
+        else {
+            return Task::none();
+        };
+        let Some(wbs) = &self.wbs else {
+            self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
+            return Task::none();
+        };
+        let cells = wbs
+            .iter()
+            .flat_map(|node| {
+                wbs.attribute_names()
+                    .iter()
+                    .map(move |name| (node.content.hierarchy_code.clone(), name.clone()))
+            })
+            .collect::<Vec<_>>();
+        let Some(index) = cells
+            .iter()
+            .position(|(candidate, field)| candidate == code && field == name)
+        else {
+            self.attribute_error = Some("The edited cell is no longer available.".to_owned());
+            return Task::none();
+        };
+        let next = if reverse {
+            index.checked_sub(1)
+        } else {
+            index.checked_add(1).filter(|next| *next < cells.len())
+        };
+        if let Some((code, name)) = next.map(|index| cells[index].clone()) {
+            let focus = self.select_attribute(code.clone(), name.clone());
+            if self.editing_attribute(&code, &name) {
+                return iced::widget::operation::focus("attribute-editor");
+            }
+            return focus;
+        }
+        let save = self.save_attribute();
+        if self.attribute_editor.is_some() {
+            return save;
+        }
+        if reverse {
+            save.chain(iced::widget::operation::focus_previous())
+        } else {
+            save.chain(iced::widget::operation::focus_next())
+        }
+    }
+
     fn open_attribute_editor(&mut self, editor: AttributeEditor) -> Task<Message> {
+        self.set_attribute_editor(editor);
+        iced::widget::operation::focus("attribute-editor")
+    }
+
+    fn set_attribute_editor(&mut self, editor: AttributeEditor) {
         self.table.stop_resize();
         self.shell.open_menu = None;
         self.shell.focused_target = None;
         self.attribute_error = None;
+        self.draft_undo.clear();
         self.attribute_editor = Some(editor);
         (self.sync_focus)(self.shell);
         crate::startup::sync_attribute_editor(true);
-        iced::widget::operation::focus("attribute-editor")
     }
 
     fn close_attribute_editor(&mut self) {
         self.attribute_editor = None;
+        self.draft_undo.clear();
         self.attribute_error = None;
         crate::startup::sync_attribute_editor(false);
         self.shell.focused_target = Some(FocusTarget::Menu(MenuId::File));
         (self.sync_focus)(self.shell);
     }
+
+    fn inline_editor_open(&self) -> bool {
+        matches!(
+            self.attribute_editor.as_ref().map(|editor| &editor.target),
+            Some(AttributeTarget::Existing { .. })
+        )
+    }
+
+    fn modal_editor_open(&self) -> bool {
+        self.attribute_editor.is_some() && !self.inline_editor_open()
+    }
+
+    pub(crate) fn can_undo(&self) -> bool {
+        if self.attribute_editor.is_some() {
+            self.inline_editor_open() && !self.draft_undo.is_empty()
+        } else {
+            self.undo_history.can_undo()
+        }
+    }
+
+    fn undo(&mut self) -> Task<Message> {
+        if let Some(editor) = &mut self.attribute_editor {
+            if let Some(previous) = self.draft_undo.pop() {
+                editor.value = previous;
+                self.attribute_error = None;
+            }
+            return Task::none();
+        }
+        if !self.undo_history.can_undo() {
+            return Task::none();
+        }
+        let Some(wbs) = &mut self.wbs else {
+            self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
+            return Task::none();
+        };
+        match self.undo_history.undo(wbs) {
+            Ok(_) => self.attribute_error = None,
+            Err(error) => {
+                self.attribute_error = Some(error.to_string());
+            }
+        }
+        Task::none()
+    }
+}
+
+fn editor_changes(editor: &AttributeEditor, wbs: &WorkBreakdownStructure) -> Vec<CellEdit> {
+    let (code, values) = match &editor.target {
+        AttributeTarget::New => return Vec::new(),
+        AttributeTarget::Existing { code, name } => {
+            return wbs
+                .attribute(code, name)
+                .filter(|old| *old != editor.value)
+                .map(|old| {
+                    vec![CellEdit {
+                        code: code.clone(),
+                        name: name.clone(),
+                        before: old.to_owned(),
+                        after: editor.value.clone(),
+                    }]
+                })
+                .unwrap_or_default();
+        }
+        AttributeTarget::Package { code, values } => (code, values),
+    };
+    wbs.attribute_names()
+        .iter()
+        .zip(values)
+        .filter_map(|(name, after)| {
+            wbs.attribute(code, name)
+                .filter(|before| *before != after)
+                .map(|before| CellEdit {
+                    code: code.clone(),
+                    name: name.clone(),
+                    before: before.to_owned(),
+                    after: after.clone(),
+                })
+        })
+        .collect()
+}
+
+fn is_undo_shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
+    modifiers.control()
+        && !modifiers.alt()
+        && !modifiers.logo()
+        && !modifiers.shift()
+        && matches!(key.as_ref(), keyboard::Key::Character(value) if value.eq_ignore_ascii_case("z"))
 }
 
 fn forward_event(event: Event, status: iced::event::Status, id: window::Id) -> Option<Message> {
     if status == iced::event::Status::Ignored
+        || matches!(&event, Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) if is_undo_shortcut(key, *modifiers))
         || matches!(
             event,
             Event::Window(window::Event::Opened { .. } | window::Event::Resized(_))
@@ -886,7 +1122,7 @@ mod tests {
     }
 
     #[test]
-    fn inline_edit_retains_draft_until_saved_or_cancelled() {
+    fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
         let mut app = attribute_app();
         let code = app
             .wbs
@@ -914,32 +1150,257 @@ mod tests {
             code: code.clone(),
             name: "Description".to_owned(),
         });
-        assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Draft");
+        assert_eq!(
+            app.attribute_editor.as_ref().unwrap().value,
+            "Project description"
+        );
         assert_eq!(
             app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
-            Some(original.as_str())
+            Some("Draft")
         );
+        let _ = app.update(Message::AttributeInput("Discard".to_owned()));
         let _ = app.handle_key(
             keyboard::Key::Named(keyboard::key::Named::Escape),
             keyboard::Modifiers::default(),
         );
         assert_eq!(
             app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
-            Some(original.as_str())
+            Some("Draft")
+        );
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Description"),
+            Some("Project description")
         );
         assert!(app.attribute_editor.is_none());
 
         let _ = app.update(edit());
-        let _ = app.update(Message::AttributeInput("Saved".to_owned()));
+        let _ = app.update(Message::AttributeInput(original.clone()));
         let _ = app.handle_key(
             keyboard::Key::Named(keyboard::key::Named::Enter),
             keyboard::Modifiers::default(),
         );
         assert_eq!(
             app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
-            Some("Saved")
+            Some(original.as_str())
         );
         assert!(app.attribute_editor.is_none());
+    }
+
+    #[test]
+    fn undo_distinguishes_draft_from_committed_edits() {
+        let mut app = attribute_app();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let edit = || Message::EditAttribute {
+            code: code.clone(),
+            name: "Abstract".into(),
+        };
+        let undo = |app: &mut App| {
+            let _ = app.handle_key(
+                keyboard::Key::Character("z".into()),
+                keyboard::Modifiers::CTRL,
+            );
+        };
+        let _ = app.update(edit());
+        let _ = app.update(Message::AttributeInput("First".into()));
+        let _ = app.update(Message::SaveAttribute);
+        let _ = app.update(edit());
+        let _ = app.update(Message::AttributeInput("Second".into()));
+        let _ = app.update(Message::AttributeInput("Third".into()));
+        undo(&mut app);
+        assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Second");
+        undo(&mut app);
+        assert_eq!(app.attribute_editor.as_ref().unwrap().value, "First");
+        undo(&mut app);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("First")
+        );
+        let _ = app.update(Message::SaveAttribute);
+        undo(&mut app);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Project")
+        );
+        assert!(!app.can_undo());
+    }
+
+    #[test]
+    fn tab_commits_current_cell_before_selecting_the_next() {
+        let mut app = attribute_app();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Abstract".into(),
+        });
+        let _ = app.update(Message::AttributeInput("Changed".into()));
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Tab),
+            keyboard::Modifiers::empty(),
+        );
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Changed")
+        );
+        assert!(app.editing_attribute(&code, "Description"));
+        let _ = app.update(Message::AttributeInput("Draft".into()));
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Tab),
+            keyboard::Modifiers::SHIFT,
+        );
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Description"),
+            Some("Draft")
+        );
+        assert!(app.editing_attribute(&code, "Abstract"));
+    }
+
+    #[test]
+    fn input_from_another_cell_cannot_overwrite_the_active_cell() {
+        let mut app = attribute_app();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Abstract".into(),
+        });
+        let _ = app.update(Message::AttributeInput("Changed".into()));
+        let _ = app.update(Message::CellInput {
+            code: code.clone(),
+            name: "Description".into(),
+            value: "New description".into(),
+        });
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Changed")
+        );
+        assert!(app.editing_attribute(&code, "Description"));
+        assert_eq!(
+            app.attribute_editor.as_ref().unwrap().value,
+            "New description"
+        );
+    }
+
+    #[test]
+    fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
+        let mut app = attribute_app();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        for value in ["First", "Second"] {
+            let _ = app.update(Message::EditAttribute {
+                code: code.clone(),
+                name: "Abstract".into(),
+            });
+            let _ = app.update(Message::AttributeInput(value.into()));
+            let _ = app.update(Message::SaveAttribute);
+        }
+        app.apply_import_result(Err("Cancelled".into()));
+        for expected in ["First", "Project"] {
+            let _ = app.update(Message::Action(Action::Toggle(MenuId::Edit)));
+            let _ = app.update(Message::Action(Action::Execute(CommandId::Undo)));
+            assert_eq!(
+                app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+                Some(expected)
+            );
+        }
+        assert!(!app.can_undo());
+        let _ = app.update(Message::EditAttribute {
+            code,
+            name: "Abstract".into(),
+        });
+        let _ = app.update(Message::AttributeInput("New".into()));
+        let _ = app.update(Message::SaveAttribute);
+        app.apply_import_result(Ok(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec()));
+        assert!(!app.can_undo());
+    }
+
+    #[test]
+    fn failed_undo_reports_error_and_keeps_history() {
+        let mut app = attribute_app();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Abstract".into(),
+        });
+        let _ = app.update(Message::AttributeInput("Saved".into()));
+        let _ = app.update(Message::SaveAttribute);
+        app.wbs
+            .as_mut()
+            .unwrap()
+            .set_attribute(&code, "Abstract", "Other".into())
+            .unwrap();
+        let _ = app.undo();
+        assert!(
+            app.attribute_error
+                .as_deref()
+                .unwrap()
+                .contains("Cannot undo")
+        );
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Other")
+        );
+        assert!(app.can_undo());
+    }
+
+    #[test]
+    fn package_edit_undo_restores_all_changed_fields_together() {
+        let mut app = attribute_app();
+        let before = app.wbs.clone();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditPackage(code));
+        for index in 0..2 {
+            let _ = app.update(Message::PackageInput {
+                index,
+                value: format!("New {index}"),
+            });
+        }
+        let _ = app.update(Message::SaveAttribute);
+        let _ = app.undo();
+        assert_eq!(app.wbs, before);
     }
 
     #[test]
@@ -1140,7 +1601,7 @@ mod tests {
     }
 
     #[test]
-    fn cancelling_attribute_edits_does_not_change_data_or_activate_menus() {
+    fn cancelling_attribute_edits_does_not_change_data() {
         let mut app = attribute_app();
         let before = app.wbs.clone();
         let code = app
@@ -1158,7 +1619,7 @@ mod tests {
         assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Project");
         let _ = app.update(Message::AttributeInput("Discard this".to_owned()));
         let _ = app.update(Message::Action(Action::Toggle(MenuId::Help)));
-        assert!(app.shell.open_menu.is_none());
+        assert_eq!(app.shell.open_menu, Some(MenuId::Help));
         let _ = app.update(Message::CancelAttribute);
         assert_eq!(app.wbs, before);
         assert!(app.attribute_editor.is_none());

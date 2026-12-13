@@ -157,12 +157,16 @@ discarding the current WBS.
 
 After importing a workbook, select **Add attribute**, enter a unique, non-empty name,
 and select **Save** (or press Enter). Names are trimmed; every work package receives an
-empty value for the new column. Double-click an attribute cell to edit its value in place.
-Press Enter to save or Escape to discard the draft before starting another action.
+empty value for the new column. Click an attribute cell to edit its value in place;
+the caret appears at the clicked position. Click another cell or press Enter to save,
+or press Escape to discard the current draft. Tab and Shift+Tab save and move between cells.
 Empty values are valid, and entered value whitespace is preserved.
 Validation errors keep the editor open.
 In Tree view, click a box to edit all its attributes together. The hierarchy code is
 read-only. Save applies all fields atomically to both views; Cancel/Escape discards them.
+Use **Edit > Undo** or Ctrl+Z to undo committed edits; a saved tree-view package edit is
+undone as one action. While editing a cell, undo applies to its draft instead.
+Successful imports clear undo history; failed imports preserve it.
 
 Edits update the in-memory WBS, not the source workbook; workbook export is not yet available.
 **Save** in the attribute editor applies the change to the loaded WBS only. Closing the

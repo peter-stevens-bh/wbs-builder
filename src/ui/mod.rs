@@ -73,7 +73,7 @@ impl CommandId {
 
     pub(crate) fn enabled(self) -> bool {
         match self {
-            Self::Import | Self::About | Self::ToggleTree => true,
+            Self::Import | Self::About | Self::ToggleTree | Self::Undo => true,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => true,
             _ => false,

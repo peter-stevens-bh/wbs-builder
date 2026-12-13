@@ -1,9 +1,11 @@
 mod c_four;
+mod edit_history;
 mod hierarchy_code;
 mod work_breakdown_structure;
 mod work_package;
 
 pub use c_four::{C4Id, CFour, CFourLevel, CFourPicture};
+pub use edit_history::{CellEdit, EditHistory, UndoError};
 pub use hierarchy_code::{HierarchyCode, HierarchyCodeParseError};
 pub use work_breakdown_structure::{
     AttributeValidationError, InsertionError, InsertionResult, WorkBreakdownStructure,
