@@ -11,8 +11,8 @@ and an org chart on Windows or WebAssembly. No sign-in, project file, or backend
 - Trunk 0.22.2.
 - Node.js 24 LTS for dependency-free startup-controller tests only.
 - An up-to-date desktop Edge, Chrome, or Firefox with WebAssembly and graphics acceleration.
-  Native and browser tree/grid smoke checks have been owner-verified; the additional
-  foundation checks listed below remain unverified.
+  Earlier native and browser tree/grid smoke checks were owner-verified; the updated
+  table still requires native interactive verification.
 - Optional: Python 3 for independent static-file serving.
 
 Install missing Rust prerequisites:
@@ -50,7 +50,8 @@ switching modes preserves imported data and edits. The tree view is a scrollable
 with blue box outlines and white connectors. Parents are centered over their child subtrees.
 The first attribute is centered in each box; the hierarchy code is at the bottom-left.
 With no attributes, only the hierarchy code is shown.
-In Grid view, drag the blue separator at the right of any column header to resize it
+In Grid view, columns have fixed pixel widths. Drag the blue separator at the right of
+any column header to resize it
 (minimum 80 pixels). Header and cells stay aligned. Widths survive view switching and
 attribute additions; successful imports reset them, while failed imports preserve them.
 
@@ -124,9 +125,10 @@ column drag limits, release/focus-loss handling, and width lifecycle across impo
 Chart geometry tests cover single-node, wide, and uneven trees, ordering, non-overlap,
 connector endpoints, deterministic positions, and content bounds.
 
-The owner verified native and browser smoke checks with `test_resources/import_valid.xlsx`:
+The owner verified earlier native and browser smoke checks with `test_resources/import_valid.xlsx`:
 grid/tree switching, blue boxes and white connectors, whole-package Save and Cancel/Escape,
-and draggable column separators all passed. Automated desktop interactions could import
+and draggable column separators all passed. The updated table needs native interactive verification.
+Automated desktop interactions could import
 the browser fixture but could not reliably exercise menus/drags because focus was restored
 between actions; the owner's manual checks supplied this interactive verification.
 
@@ -155,9 +157,10 @@ discarding the current WBS.
 
 After importing a workbook, select **Add attribute**, enter a unique, non-empty name,
 and select **Save** (or press Enter). Names are trimmed; every work package receives an
-empty value for the new column. Click an attribute cell (including **Edit...** in an
-empty cell) to edit its value. Empty values are valid, and entered value whitespace is preserved.
-**Cancel** or Escape discards the edit. Validation errors keep the editor open.
+empty value for the new column. Double-click an attribute cell to edit its value in place.
+Press Enter to save or Escape to discard the draft before starting another action.
+Empty values are valid, and entered value whitespace is preserved.
+Validation errors keep the editor open.
 In Tree view, click a box to edit all its attributes together. The hierarchy code is
 read-only. Save applies all fields atomically to both views; Cancel/Escape discards them.
 

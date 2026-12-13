@@ -111,7 +111,7 @@ pub(super) fn content(
     for node in chart.nodes {
         drawing = drawing.push(chart_node(node));
     }
-    workspace_content(drawing.into(), error)
+    workspace_content(drawing.into(), error, "", true)
 }
 
 fn connector(from: Point, to: Point) -> Element<'static, Message> {

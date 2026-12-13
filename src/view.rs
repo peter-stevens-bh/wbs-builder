@@ -1,8 +1,7 @@
 use crate::app::{App, AttributeEditor, AttributeTarget, Message};
-use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use crate::model::WorkBreakdownStructure;
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::layout::{hierarchy_depth, hierarchy_indentation};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
@@ -11,6 +10,7 @@ use iced::widget::{
 use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
 
 mod org_chart;
+pub(crate) mod wbs_table;
 
 const INK: Color = color!(0xe5e5e5);
 const MUTED: Color = color!(0x9da7b3);
@@ -36,7 +36,7 @@ const RESIZE_BORDER: f32 = 5.0;
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let state = app.shell;
     let wbs = app.wbs.as_ref();
-    let column_widths = &app.column_widths;
+    let column_widths = &app.table.column_widths;
     let import_error = app
         .attribute_error
         .clone()
@@ -94,7 +94,9 @@ fn shell(
     );
     let workspace = match wbs {
         Some(wbs) => match state.view_mode {
-            ViewMode::Grid => hierarchy_content(wbs, import_error, column_widths),
+            ViewMode::Grid => {
+                wbs_table::content(wbs, import_error, column_widths, attribute_editor.as_ref())
+            }
             ViewMode::Tree => org_chart::content(wbs, import_error),
         },
         None => welcome_content(import_error),
@@ -115,7 +117,9 @@ fn shell(
     }
     #[cfg(target_os = "windows")]
     let editing = attribute_editor.is_some();
-    if let Some(editor) = attribute_editor {
+    if let Some(editor) = attribute_editor
+        && !matches!(editor.target, AttributeTarget::Existing { .. })
+    {
         layers = layers.push(attribute_editor_panel(editor, attribute_error, wbs));
     }
     #[cfg(target_os = "windows")]
@@ -561,137 +565,25 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
         .into()
 }
 
-fn hierarchy_content(
-    wbs: &WorkBreakdownStructure,
-    import_error: Option<String>,
-    column_widths: &[f32],
-) -> Element<'static, Message> {
-    let mut tree = column![hierarchy_headers(wbs, column_widths)].spacing(8);
-    for node in wbs.iter() {
-        tree = tree.push(hierarchy_row(
-            &node.content,
-            hierarchy_depth(node),
-            wbs.attribute_names(),
-            column_widths,
-        ));
-    }
-    workspace_content(tree.into(), import_error)
-}
-
-fn hierarchy_headers(
-    wbs: &WorkBreakdownStructure,
-    column_widths: &[f32],
-) -> iced::widget::Row<'static, Message> {
-    let mut headers = row![column_header("Hierarchy Code", column_widths[0], 0)];
-    for (index, name) in wbs.attribute_names().iter().enumerate() {
-        headers = headers.push(column_header(name, column_widths[index + 1], index + 1));
-    }
-    headers
-}
-
-fn hierarchy_row(
-    package: &WorkPackageData,
-    depth: usize,
-    attribute_names: &[String],
-    column_widths: &[f32],
-) -> Element<'static, Message> {
-    let mut cells = row![hierarchy_code_cell(package, depth, column_widths[0])];
-    for (index, (name, value)) in attribute_names.iter().zip(package.attributes()).enumerate() {
-        cells = cells.push(attribute_cell(
-            package,
-            name,
-            value,
-            column_widths[index + 1],
-        ));
-    }
-    container(cells).style(panel_style).into()
-}
-
-fn hierarchy_code_cell(
-    package: &WorkPackageData,
-    depth: usize,
-    width: f32,
-) -> Element<'static, Message> {
-    container(
-        row![
-            Space::new().width(hierarchy_indentation(depth)),
-            hierarchy_connector(depth),
-            text(package.hierarchy_code.to_string())
-                .size(14)
-                .color(ACCENT),
-        ]
-        .align_y(iced::Center)
-        .spacing(8),
-    )
-    .width(width)
-    .clip(true)
-    .padding([12, 16])
-    .into()
-}
-
-fn attribute_cell(
-    package: &WorkPackageData,
-    name: &str,
-    value: &str,
-    width: f32,
-) -> Element<'static, Message> {
-    container(
-        button(
-            text(if value.is_empty() { "Edit..." } else { value }.to_owned())
-                .size(14)
-                .color(if value.is_empty() { MUTED } else { INK }),
-        )
-        .padding(0)
-        .width(Fill)
-        .style(|_, status| control_style(status, false, false))
-        .on_press(Message::EditAttribute {
-            code: package.hierarchy_code.clone(),
-            name: name.to_owned(),
-        }),
-    )
-    .width(width)
-    .clip(true)
-    .padding([12, 16])
-    .into()
-}
-
-fn column_header(name: &str, width: f32, index: usize) -> Element<'static, Message> {
-    let separator = mouse_area(
-        container(
-            container(Space::new().width(1).height(20))
-                .style(|_| container::Style::default().background(ACCENT)),
-        )
-        .center_x(8),
-    )
-    .interaction(iced::mouse::Interaction::ResizingHorizontally)
-    .on_press(Message::StartColumnResize(index));
-    container(
-        row![
-            container(text(name.to_owned()).size(14).color(ACCENT))
-                .padding([0, 16])
-                .width(Fill),
-            separator,
-        ]
-        .align_y(iced::Center),
-    )
-    .width(width)
-    .padding([12, 0])
-    .clip(true)
-    .into()
-}
-
 fn workspace_content(
     body: Element<'static, Message>,
     error: Option<String>,
+    hint: &str,
+    add_attribute_enabled: bool,
 ) -> Element<'static, Message> {
+    let mut add_attribute = button(text("Add attribute").size(15))
+        .padding([8, 12])
+        .style(|_, status| control_style(status, false, true));
+    if add_attribute_enabled {
+        add_attribute = add_attribute.on_press(Message::OpenAddAttribute);
+    }
     let mut content = column![
         row![
             text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),
             Space::new().width(Fill),
-            button(text("Add attribute").size(15))
-                .padding([8, 12])
-                .style(|_, status| control_style(status, false, true))
-                .on_press(Message::OpenAddAttribute),
+            text(hint.to_owned()).size(12).color(MUTED),
+            Space::new().width(16),
+            add_attribute,
         ]
         .align_y(iced::Center),
         scrollable(body)
@@ -711,21 +603,6 @@ fn workspace_content(
         .width(Fill)
         .height(Fill)
         .into()
-}
-
-fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
-    let line = |width, height| {
-        container(Space::new().width(width).height(height))
-            .style(|_| container::Style::default().background(ACCENT))
-    };
-    let mut connector = row![].height(17);
-    for _ in 0..depth.saturating_sub(1) {
-        connector = connector.push(container(line(1, 17)).center_x(16));
-    }
-    if depth > 0 {
-        connector = connector.push(column![line(1, 8), line(12, 1), Space::new().height(8)]);
-    }
-    connector
 }
 
 fn menu_panel(state: ShellState, menu: MenuId) -> Element<'static, Message> {
@@ -896,38 +773,5 @@ mod tests {
         assert!(hover.background.is_some());
         assert_eq!(hover.background, open.background);
         assert_eq!(open.border.color, ACCENT);
-    }
-
-    #[test]
-    fn hierarchy_connectors_draw_one_segment_per_level() {
-        for (depth, segments) in [(0, 0), (1, 1), (3, 3)] {
-            let connector: Element<'_, Message> = hierarchy_connector(depth).into();
-            assert_eq!(connector.as_widget().children().len(), segments);
-        }
-    }
-
-    #[test]
-    fn hierarchy_depth_uses_tree_links_not_code_length() {
-        use crate::model::HierarchyCode;
-        use tree_struct::NodeBuilder;
-
-        let package = |code: &str| {
-            WorkPackageData::new(
-                HierarchyCode::parse(code).unwrap(),
-                vec![code.to_owned(), String::new()],
-            )
-        };
-        let wbs = WorkBreakdownStructure::new(
-            NodeBuilder::new(package("1.2"))
-                .child(NodeBuilder::new(package("9")).child(NodeBuilder::new(package("3.4.5.6"))))
-                .child(NodeBuilder::new(package("2")))
-                .build(),
-            vec!["Abstract".to_owned(), "Description".to_owned()],
-        )
-        .unwrap();
-        assert_eq!(
-            wbs.iter().map(hierarchy_depth).collect::<Vec<_>>(),
-            [0, 1, 2, 1]
-        );
     }
 }
