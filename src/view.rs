@@ -1,7 +1,5 @@
 use crate::app::{App, AttributeEditor, AttributeTarget, Message};
-use crate::model::WorkBreakdownStructure;
-#[cfg(test)]
-use crate::model::WorkPackageData;
+use crate::model::{WorkBreakdownStructure, WorkPackageData};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::layout::{hierarchy_depth, hierarchy_indentation};
@@ -77,19 +75,6 @@ fn shell(
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
     let expanded = false;
     let menu_width = if expanded { 64.0 } else { MENU_WIDTH };
-    let menus = MenuId::ALL
-        .into_iter()
-        .fold(row![].spacing(4), |bar, menu| {
-            let focused = state.focused_target == Some(FocusTarget::Menu(menu));
-            let open = state.open_menu == Some(menu);
-            bar.push(
-                button(text(menu.label()).size(15))
-                    .width(menu_width)
-                    .padding([9, 12])
-                    .style(move |_, status| menu_bar_style(status, focused, open))
-                    .on_press(Message::Action(Action::Toggle(menu))),
-            )
-        });
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     let bar_height = if expanded {
         CUSTOM_BAR_HEIGHT
@@ -98,55 +83,74 @@ fn shell(
     };
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
     let bar_height = ORIGINAL_BAR_HEIGHT;
+    let bar = menu_bar(
+        state,
+        expanded,
+        menu_width,
+        bar_height,
+        width,
+        #[cfg(target_os = "windows")]
+        maximized,
+    );
+    let workspace = match wbs {
+        Some(wbs) => match state.view_mode {
+            ViewMode::Grid => hierarchy_content(wbs, import_error, column_widths),
+            ViewMode::Tree => org_chart::content(wbs, import_error),
+        },
+        None => welcome_content(import_error),
+    };
+    let base = container(column![bar, workspace, footer()])
+        .width(Fill)
+        .height(Fill)
+        .style(|_| container::Style::default().background(PAGE));
+
+    let mut layers = stack![base].width(Fill).height(Fill);
+    if let Some(menu) = state.open_menu {
+        layers = layers.push(menu_overlay(
+            state, menu, expanded, menu_width, bar_height, width,
+        ));
+    }
+    if state.about_open {
+        layers = layers.push(about_panel(state));
+    }
+    #[cfg(target_os = "windows")]
+    let editing = attribute_editor.is_some();
+    if let Some(editor) = attribute_editor {
+        layers = layers.push(attribute_editor_panel(editor, attribute_error, wbs));
+    }
+    #[cfg(target_os = "windows")]
+    if expanded && !maximized && !state.about_open && !editing {
+        layers = layers.push(resize_edges());
+    }
+    layers.into()
+}
+
+fn menu_bar(
+    state: ShellState,
+    expanded: bool,
+    menu_width: f32,
+    bar_height: f32,
+    width: f32,
+    #[cfg(target_os = "windows")] maximized: bool,
+) -> Element<'static, Message> {
+    let menus = menu_buttons(state, menu_width);
     #[cfg(target_os = "windows")]
     let bar_content = if expanded {
-        let drag_area = mouse_area(
-            container(text("WBS Builder").size(13).color(MUTED))
-                .center_x(Fill)
-                .center_y(Fill),
-        )
-        .on_press(Message::DragWindow)
-        .on_double_click(Message::WindowControl(WindowControl::Maximize));
-        row![
-            Space::new().width(8),
-            crate::icon::image(24.0),
-            Space::new().width(8),
-            menus,
-            drag_area,
-            window_control(WindowControl::Minimize, state, maximized),
-            window_control(WindowControl::Maximize, state, maximized),
-            window_control(WindowControl::Close, state, maximized),
-        ]
-        .height(Fill)
-        .align_y(iced::Center)
+        windows_expanded_bar(menus, state, maximized)
     } else {
         original_bar(menus)
     };
     #[cfg(target_arch = "wasm32")]
     let bar_content = if expanded {
-        let bar = row![
-            Space::new().width(8),
-            crate::icon::image(24.0),
-            Space::new().width(8),
-            menus
-        ]
-        .height(Fill)
-        .align_y(iced::Center);
-        if width >= 440.0 {
-            bar.push(
-                container(text("WBS Builder").size(13).color(MUTED))
-                    .center_x(Fill)
-                    .center_y(Fill),
-            )
-        } else {
-            bar
-        }
+        browser_expanded_bar(menus, width)
     } else {
         original_bar(menus)
     };
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
     let bar_content = original_bar(menus);
-    let bar = container(bar_content)
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (expanded, width);
+    container(bar_content)
         .width(Fill)
         .height(bar_height)
         .style(|_| container::Style {
@@ -158,15 +162,79 @@ fn shell(
                 ..Border::default()
             },
             ..container::Style::default()
-        });
-    let workspace = match wbs {
-        Some(wbs) => match state.view_mode {
-            ViewMode::Grid => hierarchy_content(wbs, import_error, column_widths),
-            ViewMode::Tree => org_chart::content(wbs, import_error),
-        },
-        None => welcome_content(import_error),
-    };
-    let footer = container(row![
+        })
+        .into()
+}
+
+fn menu_buttons(state: ShellState, menu_width: f32) -> iced::widget::Row<'static, Message> {
+    MenuId::ALL
+        .into_iter()
+        .fold(row![].spacing(4), |bar, menu| {
+            let focused = state.focused_target == Some(FocusTarget::Menu(menu));
+            let open = state.open_menu == Some(menu);
+            bar.push(
+                button(text(menu.label()).size(15))
+                    .width(menu_width)
+                    .padding([9, 12])
+                    .style(move |_, status| menu_bar_style(status, focused, open))
+                    .on_press(Message::Action(Action::Toggle(menu))),
+            )
+        })
+}
+
+#[cfg(target_os = "windows")]
+fn windows_expanded_bar(
+    menus: iced::widget::Row<'static, Message>,
+    state: ShellState,
+    maximized: bool,
+) -> iced::widget::Row<'static, Message> {
+    let drag_area = mouse_area(
+        container(text("WBS Builder").size(13).color(MUTED))
+            .center_x(Fill)
+            .center_y(Fill),
+    )
+    .on_press(Message::DragWindow)
+    .on_double_click(Message::WindowControl(WindowControl::Maximize));
+    row![
+        Space::new().width(8),
+        crate::icon::image(24.0),
+        Space::new().width(8),
+        menus,
+        drag_area,
+        window_control(WindowControl::Minimize, state, maximized),
+        window_control(WindowControl::Maximize, state, maximized),
+        window_control(WindowControl::Close, state, maximized),
+    ]
+    .height(Fill)
+    .align_y(iced::Center)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_expanded_bar(
+    menus: iced::widget::Row<'static, Message>,
+    width: f32,
+) -> iced::widget::Row<'static, Message> {
+    let bar = row![
+        Space::new().width(8),
+        crate::icon::image(24.0),
+        Space::new().width(8),
+        menus
+    ]
+    .height(Fill)
+    .align_y(iced::Center);
+    if width >= 440.0 {
+        bar.push(
+            container(text("WBS Builder").size(13).color(MUTED))
+                .center_x(Fill)
+                .center_y(Fill),
+        )
+    } else {
+        bar
+    }
+}
+
+fn footer() -> Element<'static, Message> {
+    container(row![
         text("Foundation").size(12).color(MUTED),
         Space::new().width(Fill),
         text("A space to build your next plan")
@@ -184,82 +252,77 @@ fn shell(
             ..Border::default()
         },
         ..container::Style::default()
-    });
-    let base = container(column![bar, workspace, footer])
-        .width(Fill)
-        .height(Fill)
-        .style(|_| container::Style::default().background(PAGE));
+    })
+    .into()
+}
 
-    let mut layers = stack![base].width(Fill).height(Fill);
-    if let Some(menu) = state.open_menu {
-        let dismiss = opaque(
-            mouse_area(
-                container(Space::new().width(Fill).height(Fill))
-                    .width(Fill)
-                    .height(Fill),
-            )
-            .on_press(Message::Action(Action::Outside)),
-        );
-        let panel = menu_panel(state, menu);
-        let menu_start = if expanded { 40.0 } else { 24.0 + BRAND_WIDTH };
-        let positioned = row![
-            Space::new().width(
-                (menu_start + menu.index() as f32 * (menu_width + 4.0))
-                    .min((width - 216.0).max(0.0))
-            ),
-            panel
-        ];
-        layers = layers.push(
-            column![
-                Space::new().height(bar_height),
-                stack![dismiss, positioned].width(Fill).height(Fill),
-            ]
-            .height(Fill),
-        );
-    }
-    if state.about_open {
-        let close_focused = state.focused_target == Some(FocusTarget::AboutClose);
-        let close = button(text("Close").size(15))
-            .padding([10, 24])
-            .style(move |_, status| control_style(status, close_focused, true))
-            .on_press(Message::Action(Action::CloseAbout));
-        let panel = container(
-            column![
-                text("About WBS Builder").size(25).color(INK),
-                text("A foundation for thoughtful project planning.")
-                    .size(16)
-                    .color(MUTED),
-                text("Import a work breakdown to manage custom attributes.")
-                    .size(15)
-                    .color(MUTED),
-                row![Space::new().width(Fill), close],
-            ]
-            .spacing(24),
+fn menu_overlay(
+    state: ShellState,
+    menu: MenuId,
+    expanded: bool,
+    menu_width: f32,
+    bar_height: f32,
+    width: f32,
+) -> Element<'static, Message> {
+    let dismiss = opaque(
+        mouse_area(
+            container(Space::new().width(Fill).height(Fill))
+                .width(Fill)
+                .height(Fill),
         )
-        .padding(32)
-        .width(460)
-        .style(panel_style);
-        layers = layers.push(opaque(
-            container(opaque(panel))
-                .center_x(Fill)
-                .center_y(Fill)
-                .padding(24)
-                .style(|_| {
-                    container::Style::default()
-                        .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
-                }),
-        ));
-    }
-    #[cfg(target_os = "windows")]
-    let editing = attribute_editor.is_some();
-    if let Some(editor) = attribute_editor {
-        layers = layers.push(attribute_editor_panel(editor, attribute_error, wbs));
-    }
-    #[cfg(target_os = "windows")]
-    if expanded && !maximized && !state.about_open && !editing {
-        layers = layers.push(resize_edges());
-    }
-    layers.into()
+        .on_press(Message::Action(Action::Outside)),
+    );
+    let menu_start = if expanded { 40.0 } else { 24.0 + BRAND_WIDTH };
+    let positioned = row![
+        Space::new().width(
+            (menu_start + menu.index() as f32 * (menu_width + 4.0)).min((width - 216.0).max(0.0))
+        ),
+        menu_panel(state, menu)
+    ];
+    column![
+        Space::new().height(bar_height),
+        stack![dismiss, positioned].width(Fill).height(Fill),
+    ]
+    .height(Fill)
+    .into()
+}
+
+fn about_panel(state: ShellState) -> Element<'static, Message> {
+    let close_focused = state.focused_target == Some(FocusTarget::AboutClose);
+    let close = button(text("Close").size(15))
+        .padding([10, 24])
+        .style(move |_, status| control_style(status, close_focused, true))
+        .on_press(Message::Action(Action::CloseAbout));
+    let panel = container(
+        column![
+            text("About WBS Builder").size(25).color(INK),
+            text("A foundation for thoughtful project planning.")
+                .size(16)
+                .color(MUTED),
+            text("Import a work breakdown to manage custom attributes.")
+                .size(15)
+                .color(MUTED),
+            row![Space::new().width(Fill), close],
+        ]
+        .spacing(24),
+    )
+    .padding(32)
+    .width(460)
+    .style(panel_style);
+    modal_overlay(panel)
+}
+
+fn modal_overlay(panel: impl Into<Element<'static, Message>>) -> Element<'static, Message> {
+    opaque(
+        container(opaque(panel))
+            .center_x(Fill)
+            .center_y(Fill)
+            .padding(24)
+            .style(|_| {
+                container::Style::default()
+                    .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
+            }),
+    )
 }
 
 fn attribute_editor_panel(
@@ -272,18 +335,6 @@ fn attribute_editor_panel(
         AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
         AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
     };
-    let placeholder = match editor.target {
-        AttributeTarget::New => "Attribute name",
-        AttributeTarget::Existing { .. } => "Attribute value",
-        AttributeTarget::Package { .. } => "Attribute value",
-    };
-    let input = text_input(placeholder, &editor.value)
-        .id("attribute-editor")
-        .on_input(Message::AttributeInput)
-        .on_submit(Message::SaveAttribute)
-        .padding(12)
-        .size(16)
-        .style(attribute_input_style);
     let mut content = column![text(title).size(22).color(INK)].spacing(16);
     if let AttributeTarget::Package { values, code } = editor.target {
         content = content.push(
@@ -291,68 +342,82 @@ fn attribute_editor_panel(
                 .size(14)
                 .color(MUTED),
         );
-        let mut fields = column![].spacing(12);
-        if let Some(wbs) = wbs {
-            for (index, (name, value)) in wbs.attribute_names().iter().zip(&values).enumerate() {
-                fields = fields.push(
-                    column![
-                        text(name.clone()).size(14).color(INK),
-                        text_input("Attribute value", value)
-                            .id(if index == 0 {
-                                "attribute-editor".to_owned()
-                            } else {
-                                format!("package-attribute-{index}")
-                            })
-                            .on_input(move |value| Message::PackageInput { index, value })
-                            .on_submit(Message::SaveAttribute)
-                            .padding(12)
-                            .size(16)
-                            .style(attribute_input_style),
-                    ]
-                    .spacing(4),
-                );
-            }
-        }
-        if values.is_empty() {
-            fields =
-                fields.push(text("No attributes. Use Add attribute to create one.").color(MUTED));
-        }
-        content = content.push(scrollable(fields).height(300));
+        content = content.push(package_editor_fields(wbs, &values));
     } else {
-        content = content.push(input);
+        let placeholder = match editor.target {
+            AttributeTarget::New => "Attribute name",
+            _ => "Attribute value",
+        };
+        content = content.push(
+            text_input(placeholder, &editor.value)
+                .id("attribute-editor")
+                .on_input(Message::AttributeInput)
+                .on_submit(Message::SaveAttribute)
+                .padding(12)
+                .size(16)
+                .style(attribute_input_style),
+        );
     }
     if let Some(error) = error {
         content = content.push(text(error).size(14).color(color!(0xf14c4c)));
     }
-    content = content.push(
-        row![
-            Space::new().width(Fill),
-            button(text("Cancel").size(15))
-                .padding([10, 16])
-                .style(|_, status| control_style(status, false, false))
-                .on_press(Message::CancelAttribute),
-            button(text("Save").size(15))
-                .padding([10, 16])
-                .style(|_, status| control_style(status, false, true))
-                .on_press(Message::SaveAttribute),
-        ]
-        .spacing(8),
-    );
-    opaque(
-        container(opaque(
-            container(scrollable(content))
-                .padding(24)
-                .width(480)
-                .style(panel_style),
-        ))
-        .center_x(Fill)
-        .center_y(Fill)
-        .padding(24)
-        .style(|_| {
-            container::Style::default()
-                .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
-        }),
+    content = content.push(attribute_editor_actions());
+    modal_overlay(
+        container(scrollable(content))
+            .padding(24)
+            .width(480)
+            .style(panel_style),
     )
+}
+
+fn package_editor_fields(
+    wbs: Option<&WorkBreakdownStructure>,
+    values: &[String],
+) -> Element<'static, Message> {
+    let mut fields = column![].spacing(12);
+    if let Some(wbs) = wbs {
+        for (index, (name, value)) in wbs.attribute_names().iter().zip(values).enumerate() {
+            fields = fields.push(package_attribute_field(index, name, value));
+        }
+    }
+    if values.is_empty() {
+        fields = fields.push(text("No attributes. Use Add attribute to create one.").color(MUTED));
+    }
+    scrollable(fields).height(300).into()
+}
+
+fn package_attribute_field(index: usize, name: &str, value: &str) -> Element<'static, Message> {
+    column![
+        text(name.to_owned()).size(14).color(INK),
+        text_input("Attribute value", value)
+            .id(if index == 0 {
+                "attribute-editor".to_owned()
+            } else {
+                format!("package-attribute-{index}")
+            })
+            .on_input(move |value| Message::PackageInput { index, value })
+            .on_submit(Message::SaveAttribute)
+            .padding(12)
+            .size(16)
+            .style(attribute_input_style),
+    ]
+    .spacing(4)
+    .into()
+}
+
+fn attribute_editor_actions() -> iced::widget::Row<'static, Message> {
+    row![
+        Space::new().width(Fill),
+        button(text("Cancel").size(15))
+            .padding([10, 16])
+            .style(|_, status| control_style(status, false, false))
+            .on_press(Message::CancelAttribute),
+        button(text("Save").size(15))
+            .padding([10, 16])
+            .style(|_, status| control_style(status, false, true))
+            .on_press(Message::SaveAttribute),
+    ]
+    .spacing(8)
 }
 
 fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
@@ -501,66 +566,93 @@ fn hierarchy_content(
     import_error: Option<String>,
     column_widths: &[f32],
 ) -> Element<'static, Message> {
-    let hierarchy_width = column_widths[0];
-    let mut headers = row![column_header("Hierarchy Code", hierarchy_width, 0)];
+    let mut tree = column![hierarchy_headers(wbs, column_widths)].spacing(8);
+    for node in wbs.iter() {
+        tree = tree.push(hierarchy_row(
+            &node.content,
+            hierarchy_depth(node),
+            wbs.attribute_names(),
+            column_widths,
+        ));
+    }
+    workspace_content(tree.into(), import_error)
+}
+
+fn hierarchy_headers(
+    wbs: &WorkBreakdownStructure,
+    column_widths: &[f32],
+) -> iced::widget::Row<'static, Message> {
+    let mut headers = row![column_header("Hierarchy Code", column_widths[0], 0)];
     for (index, name) in wbs.attribute_names().iter().enumerate() {
         headers = headers.push(column_header(name, column_widths[index + 1], index + 1));
     }
-    let mut tree = column![headers].spacing(8);
-    for node in wbs.iter() {
-        let package = &node.content;
-        let depth = hierarchy_depth(node);
-        let connector = hierarchy_connector(depth);
-        let mut cells = row![
-            container(
-                row![
-                    Space::new().width(hierarchy_indentation(depth)),
-                    connector,
-                    text(package.hierarchy_code.to_string())
-                        .size(14)
-                        .color(ACCENT),
-                ]
-                .align_y(iced::Center)
-                .spacing(8),
-            )
-            .width(hierarchy_width)
-            .clip(true)
-            .padding([12, 16])
-        ];
-        for (index, (name, value)) in wbs
-            .attribute_names()
-            .iter()
-            .zip(package.attributes())
-            .enumerate()
-        {
-            cells = cells.push(
-                container(
-                    button(
-                        text(if value.is_empty() {
-                            "Edit...".to_owned()
-                        } else {
-                            value.clone()
-                        })
-                        .size(14)
-                        .color(if value.is_empty() { MUTED } else { INK }),
-                    )
-                    .padding(0)
-                    .width(Fill)
-                    .style(|_, status| control_style(status, false, false))
-                    .on_press(Message::EditAttribute {
-                        code: package.hierarchy_code.clone(),
-                        name: name.clone(),
-                    }),
-                )
-                .width(column_widths[index + 1])
-                .clip(true)
-                .padding([12, 16]),
-            );
-        }
-        tree = tree.push(container(cells).style(panel_style));
-    }
+    headers
+}
 
-    workspace_content(tree.into(), import_error)
+fn hierarchy_row(
+    package: &WorkPackageData,
+    depth: usize,
+    attribute_names: &[String],
+    column_widths: &[f32],
+) -> Element<'static, Message> {
+    let mut cells = row![hierarchy_code_cell(package, depth, column_widths[0])];
+    for (index, (name, value)) in attribute_names.iter().zip(package.attributes()).enumerate() {
+        cells = cells.push(attribute_cell(
+            package,
+            name,
+            value,
+            column_widths[index + 1],
+        ));
+    }
+    container(cells).style(panel_style).into()
+}
+
+fn hierarchy_code_cell(
+    package: &WorkPackageData,
+    depth: usize,
+    width: f32,
+) -> Element<'static, Message> {
+    container(
+        row![
+            Space::new().width(hierarchy_indentation(depth)),
+            hierarchy_connector(depth),
+            text(package.hierarchy_code.to_string())
+                .size(14)
+                .color(ACCENT),
+        ]
+        .align_y(iced::Center)
+        .spacing(8),
+    )
+    .width(width)
+    .clip(true)
+    .padding([12, 16])
+    .into()
+}
+
+fn attribute_cell(
+    package: &WorkPackageData,
+    name: &str,
+    value: &str,
+    width: f32,
+) -> Element<'static, Message> {
+    container(
+        button(
+            text(if value.is_empty() { "Edit..." } else { value }.to_owned())
+                .size(14)
+                .color(if value.is_empty() { MUTED } else { INK }),
+        )
+        .padding(0)
+        .width(Fill)
+        .style(|_, status| control_style(status, false, false))
+        .on_press(Message::EditAttribute {
+            code: package.hierarchy_code.clone(),
+            name: name.to_owned(),
+        }),
+    )
+    .width(width)
+    .clip(true)
+    .padding([12, 16])
+    .into()
 }
 
 fn column_header(name: &str, width: f32, index: usize) -> Element<'static, Message> {
