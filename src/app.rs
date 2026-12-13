@@ -102,184 +102,33 @@ impl App {
     }
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        if let Message::Event(_, id) = &message {
-            #[cfg(target_os = "windows")]
-            {
-                self.window_id = Some(*id);
-            }
-            #[cfg(not(target_os = "windows"))]
-            let _ = id;
-        }
-        let action = match message {
-            Message::StartColumnResize(index) => {
-                if self.shell.view_mode == ViewMode::Grid
-                    && self.shell.open_menu.is_none()
-                    && !self.shell.about_open
-                    && self.attribute_editor.is_none()
-                {
-                    if let (Some(width), Some(position)) =
-                        (self.column_widths.get(index), self.cursor_position)
-                    {
-                        self.column_drag = Some((index, position.x, *width));
-                    } else {
-                        self.attribute_error =
-                            Some("The column separator is not available.".to_owned());
-                    }
-                }
-                return Task::none();
-            }
-            Message::Event(Event::Mouse(mouse::Event::CursorMoved { position }), _) => {
-                self.cursor_position = Some(position);
-                if let Some((index, start, width)) = self.column_drag {
-                    self.column_widths[index] = (width + position.x - start).max(80.0);
-                }
-                return Task::none();
-            }
-            Message::Event(
-                Event::Mouse(
-                    mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
-                ),
-                _,
-            ) => {
-                self.column_drag = None;
-                return Task::none();
-            }
-            Message::EditPackage(code) => {
-                let Some(node) = self.wbs.as_ref().and_then(|wbs| wbs.node(&code)) else {
-                    self.attribute_error = Some(format!("Work package '{code}' does not exist."));
-                    return Task::none();
-                };
-                return self.open_attribute_editor(AttributeEditor {
-                    target: AttributeTarget::Package {
-                        code,
-                        values: node.content.attributes().to_vec(),
-                    },
-                    value: String::new(),
-                });
-            }
-            Message::PackageInput { index, value } => {
-                if let Some(AttributeEditor {
-                    target: AttributeTarget::Package { values, .. },
-                    ..
-                }) = &mut self.attribute_editor
-                    && let Some(field) = values.get_mut(index)
-                {
-                    *field = value;
-                    self.attribute_error = None;
-                } else {
-                    self.attribute_error =
-                        Some("The package attribute field is not available.".to_owned());
-                }
-                return Task::none();
-            }
-            Message::OpenAddAttribute => {
-                if self.wbs.is_none() {
-                    self.attribute_error =
-                        Some("Import a work breakdown before adding attributes.".to_owned());
-                    return Task::none();
-                }
-                return self.open_attribute_editor(AttributeEditor {
-                    target: AttributeTarget::New,
-                    value: String::new(),
-                });
-            }
-            Message::EditAttribute { code, name } => {
-                let Some(wbs) = &self.wbs else {
-                    self.attribute_error =
-                        Some("Import a work breakdown before editing attributes.".to_owned());
-                    return Task::none();
-                };
-                let Some(value) = wbs.attribute(&code, &name) else {
-                    self.attribute_error = Some(format!(
-                        "Attribute '{name}' for work package '{code}' does not exist."
-                    ));
-                    return Task::none();
-                };
-                return self.open_attribute_editor(AttributeEditor {
-                    target: AttributeTarget::Existing { code, name },
-                    value: value.to_owned(),
-                });
-            }
-            Message::AttributeInput(value) => {
-                if let Some(editor) = &mut self.attribute_editor {
-                    editor.value = value;
-                    self.attribute_error = None;
-                } else {
-                    self.attribute_error = Some("No attribute editor is open.".to_owned());
-                }
-                return Task::none();
-            }
-            Message::SaveAttribute => {
-                let Some(editor) = &self.attribute_editor else {
-                    self.attribute_error = Some("No attribute editor is open.".to_owned());
-                    return Task::none();
-                };
-                let Some(wbs) = &mut self.wbs else {
-                    self.attribute_error =
-                        Some("The work breakdown is no longer available.".to_owned());
-                    return Task::none();
-                };
-                let result = match &editor.target {
-                    AttributeTarget::New => wbs.add_attribute(editor.value.clone()),
-                    AttributeTarget::Existing { code, name } => {
-                        wbs.set_attribute(code, name, editor.value.clone())
-                    }
-                    AttributeTarget::Package { code, values } => {
-                        wbs.set_attributes(code, values.clone())
-                    }
-                };
-                match result {
-                    Ok(()) => {
-                        if matches!(editor.target, AttributeTarget::New) {
-                            self.column_widths.push(crate::view::ATTRIBUTE_COLUMN_WIDTH);
-                        }
-                        self.close_attribute_editor();
-                    }
-                    Err(error) => self.attribute_error = Some(error.to_string()),
-                }
-                return Task::none();
-            }
+        match message {
+            Message::Event(event, id) => self.handle_event(event, id),
+            Message::StartColumnResize(index) => self.start_column_resize(index),
+            Message::EditPackage(code) => self.edit_package(code),
+            Message::PackageInput { index, value } => self.update_package_input(index, value),
+            Message::OpenAddAttribute => self.add_attribute(),
+            Message::EditAttribute { code, name } => self.edit_attribute(code, name),
+            Message::AttributeInput(value) => self.update_attribute_input(value),
+            Message::SaveAttribute => self.save_attribute(),
             Message::CancelAttribute => {
                 self.close_attribute_editor();
-                return Task::none();
+                Task::none()
             }
-            Message::Event(
-                Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
-                _,
-            ) if self.attribute_editor.is_some() => {
-                if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
-                    self.close_attribute_editor();
-                } else if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
-                    return if modifiers.shift() {
-                        iced::widget::operation::focus_previous()
-                    } else {
-                        iced::widget::operation::focus_next()
-                    };
-                }
-                return Task::none();
-            }
-            Message::Action(_) if self.attribute_editor.is_some() => return Task::none(),
-            Message::Action(action) => Some(action),
+            Message::Action(_) if self.attribute_editor.is_some() => Task::none(),
+            Message::Action(action) => self.handle_action(action),
             #[cfg(target_os = "windows")]
-            Message::WindowControl(control) => {
-                self.shell.open_menu = None;
-                self.shell.focused_target = Some(FocusTarget::Window(control));
-                return self.window_action(|id| match control {
-                    WindowControl::Minimize => window::minimize(id, true),
-                    WindowControl::Maximize => window::toggle_maximize(id),
-                    WindowControl::Close => window::close(id),
-                });
-            }
+            Message::WindowControl(control) => self.control_window(control),
             #[cfg(target_os = "windows")]
-            Message::DragWindow => return self.window_action(window::drag),
+            Message::DragWindow => self.window_action(window::drag),
             #[cfg(target_os = "windows")]
             Message::ResizeWindow(direction) => {
-                return self.window_action(|id| window::drag_resize(id, direction));
+                self.window_action(|id| window::drag_resize(id, direction))
             }
             #[cfg(target_os = "windows")]
             Message::MaximizedChanged(maximized) => {
                 self.maximized = maximized;
-                None
+                Task::none()
             }
             #[cfg(target_os = "windows")]
             Message::WindowIdentified(id) => {
@@ -287,161 +136,186 @@ impl App {
                     eprintln!("Cannot identify the application window.");
                 }
                 self.window_id = id;
-                None
+                Task::none()
             }
-            Message::OpenImport => {
-                if self.import_status == ImportStatus::Reading {
-                    return Task::none();
-                }
-                self.shell.open_menu = None;
-                self.import_status = ImportStatus::Reading;
-                #[cfg(target_arch = "wasm32")]
-                {
-                    crate::startup::open_file_picker();
-                    None
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                return Task::perform(crate::startup::pick_workbook(), Message::ImportSelected);
-            }
+            Message::OpenImport => self.open_import(),
             #[cfg(not(target_arch = "wasm32"))]
             Message::ImportSelected(result) => {
                 self.apply_import_result(result);
-                None
+                Task::none()
             }
             Message::PollImport => {
                 if let Some(result) = crate::startup::take_import_result() {
                     self.apply_import_result(result);
                 }
-                None
+                Task::none()
             }
-            Message::FirstFrame => {
-                if !self.frame_seen {
-                    self.frame_seen = true;
-                    (self.on_ready)();
-                    #[cfg(target_os = "windows")]
-                    return window::oldest().map(Message::WindowIdentified);
+            Message::FirstFrame => self.first_frame(),
+        }
+    }
+
+    fn handle_event(&mut self, event: Event, id: window::Id) -> Task<Message> {
+        #[cfg(target_os = "windows")]
+        {
+            self.window_id = Some(id);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = id;
+        match event {
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                self.cursor_position = Some(position);
+                if let Some((index, start, width)) = self.column_drag {
+                    self.column_widths[index] = (width + position.x - start).max(80.0);
                 }
-                None
+                Task::none()
+            }
+            Event::Mouse(
+                mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
+            ) => {
+                self.column_drag = None;
+                Task::none()
             }
             #[cfg(target_os = "windows")]
-            Message::Event(
-                Event::Window(window::Event::Opened { .. } | window::Event::Resized(_)),
-                id,
-            ) => {
-                return window::is_maximized(id).map(Message::MaximizedChanged);
+            Event::Window(window::Event::Opened { .. } | window::Event::Resized(_)) => {
+                window::is_maximized(id).map(Message::MaximizedChanged)
             }
-            Message::Event(Event::Window(window::Event::Focused), _) => {
-                Some(Action::FocusEntered(crate::startup::entry_reverse()))
+            Event::Window(window::Event::Focused) => {
+                self.handle_action(Action::FocusEntered(crate::startup::entry_reverse()))
             }
-            Message::Event(Event::Window(window::Event::Unfocused), _) => {
+            Event::Window(window::Event::Unfocused) => {
                 self.column_drag = None;
-                Some(Action::FocusLeft)
+                self.handle_action(Action::FocusLeft)
             }
-            Message::Event(
-                Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
-                _,
-            ) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => {
-                use keyboard::{Key, key::Named};
-                match key.as_ref() {
-                    Key::Named(Named::Tab) => Some(Action::Tab(modifiers.shift())),
-                    Key::Named(Named::ArrowLeft) => Some(Action::MoveMenu(true)),
-                    Key::Named(Named::ArrowRight) => Some(Action::MoveMenu(false)),
-                    Key::Named(Named::ArrowUp) => Some(Action::MoveCommand(true)),
-                    Key::Named(Named::ArrowDown) => Some(Action::MoveCommand(false)),
-                    Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
-                        #[cfg(target_os = "windows")]
-                        if let Some(FocusTarget::Window(control)) = self.shell.focused_target {
-                            return self.update(Message::WindowControl(control));
-                        }
-                        Some(Action::Activate)
-                    }
-                    Key::Named(Named::Escape) => Some(Action::Escape),
-                    _ => None,
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                self.handle_key(key, modifiers)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn handle_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        if self.attribute_editor.is_some() {
+            return self.editor_key(key, modifiers);
+        }
+        if modifiers.control() || modifiers.alt() || modifiers.logo() {
+            return Task::none();
+        }
+        use keyboard::{Key, key::Named};
+        let action = match key.as_ref() {
+            Key::Named(Named::Tab) => Some(Action::Tab(modifiers.shift())),
+            Key::Named(Named::ArrowLeft) => Some(Action::MoveMenu(true)),
+            Key::Named(Named::ArrowRight) => Some(Action::MoveMenu(false)),
+            Key::Named(Named::ArrowUp) => Some(Action::MoveCommand(true)),
+            Key::Named(Named::ArrowDown) => Some(Action::MoveCommand(false)),
+            Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
+                #[cfg(target_os = "windows")]
+                if let Some(FocusTarget::Window(control)) = self.shell.focused_target {
+                    return self.control_window(control);
                 }
+                Some(Action::Activate)
             }
+            Key::Named(Named::Escape) => Some(Action::Escape),
             _ => None,
         };
-        if let Some(action) = action {
-            #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
-            let action = if action == Action::Activate
-                && self.shell.focused_target
-                    == Some(FocusTarget::Command(CommandId::ToggleExpanded))
-                && self.shell.open_menu == Some(MenuId::View)
-            {
-                Action::Execute(CommandId::ToggleExpanded)
-            } else {
-                action
-            };
-            if action == Action::Execute(CommandId::Import) {
-                return Task::done(Message::OpenImport);
-            }
-            #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
-            if action == Action::Execute(CommandId::ToggleExpanded)
-                && self.shell.open_menu == Some(MenuId::View)
-                && !self.shell.about_open
-            {
-                #[cfg(target_os = "windows")]
-                let Some(id) = self.window_id else {
-                    eprintln!("Cannot change title bar: the window is not available.");
-                    return Task::none();
-                };
-                self.shell.expanded = !self.shell.expanded;
-                self.shell.open_menu = None;
-                self.shell.focused_target = Some(FocusTarget::Menu(MenuId::View));
-                (self.sync_focus)(self.shell);
-                #[cfg(target_os = "windows")]
-                {
-                    let min_size = self.shell.expanded.then_some(iced::Size::new(520.0, 320.0));
-                    return window::toggle_decorations(id)
-                        .chain(window::set_min_size(id, min_size));
-                }
-                #[cfg(target_arch = "wasm32")]
-                return Task::none();
-            }
-            reduce(&mut self.shell, action);
-            if self.shell.view_mode != ViewMode::Grid {
-                self.column_drag = None;
-            }
-            (self.sync_focus)(self.shell);
+        match action {
+            Some(action) => self.handle_action(action),
+            None => Task::none(),
+        }
+    }
+
+    fn handle_action(&mut self, action: Action) -> Task<Message> {
+        #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+        let action = if action == Action::Activate
+            && self.shell.focused_target == Some(FocusTarget::Command(CommandId::ToggleExpanded))
+            && self.shell.open_menu == Some(MenuId::View)
+        {
+            Action::Execute(CommandId::ToggleExpanded)
+        } else {
+            action
+        };
+        if action == Action::Execute(CommandId::Import) {
+            return Task::done(Message::OpenImport);
+        }
+        #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+        if action == Action::Execute(CommandId::ToggleExpanded)
+            && self.shell.open_menu == Some(MenuId::View)
+            && !self.shell.about_open
+        {
+            return self.toggle_expanded();
+        }
+        reduce(&mut self.shell, action);
+        if self.shell.view_mode != ViewMode::Grid {
+            self.column_drag = None;
+        }
+        (self.sync_focus)(self.shell);
+        Task::none()
+    }
+
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    fn toggle_expanded(&mut self) -> Task<Message> {
+        #[cfg(target_os = "windows")]
+        let Some(id) = self.window_id else {
+            eprintln!("Cannot change title bar: the window is not available.");
+            return Task::none();
+        };
+        self.shell.expanded = !self.shell.expanded;
+        self.shell.open_menu = None;
+        self.shell.focused_target = Some(FocusTarget::Menu(MenuId::View));
+        (self.sync_focus)(self.shell);
+        #[cfg(target_os = "windows")]
+        {
+            let min_size = self.shell.expanded.then_some(iced::Size::new(520.0, 320.0));
+            window::toggle_decorations(id).chain(window::set_min_size(id, min_size))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Task::none()
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn control_window(&mut self, control: WindowControl) -> Task<Message> {
+        self.shell.open_menu = None;
+        self.shell.focused_target = Some(FocusTarget::Window(control));
+        self.window_action(|id| match control {
+            WindowControl::Minimize => window::minimize(id, true),
+            WindowControl::Maximize => window::toggle_maximize(id),
+            WindowControl::Close => window::close(id),
+        })
+    }
+
+    fn open_import(&mut self) -> Task<Message> {
+        if self.import_status == ImportStatus::Reading {
+            return Task::none();
+        }
+        self.shell.open_menu = None;
+        self.import_status = ImportStatus::Reading;
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::startup::open_file_picker();
+            Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Task::perform(crate::startup::pick_workbook(), Message::ImportSelected)
+        }
+    }
+
+    fn first_frame(&mut self) -> Task<Message> {
+        if !self.frame_seen {
+            self.frame_seen = true;
+            (self.on_ready)();
+            #[cfg(target_os = "windows")]
+            return window::oldest().map(Message::WindowIdentified);
         }
         Task::none()
     }
 
     pub(crate) fn subscription(&self) -> Subscription<Message> {
-        let events = iced::event::listen_with(|event, status, id| {
-            if status == iced::event::Status::Ignored
-                || matches!(
-                    event,
-                    Event::Window(window::Event::Opened { .. } | window::Event::Resized(_))
-                        | Event::Mouse(
-                            mouse::Event::CursorMoved { .. }
-                                | mouse::Event::ButtonReleased(mouse::Button::Left)
-                                | mouse::Event::CursorLeft
-                        )
-                )
-            {
-                Some(Message::Event(event, id))
-            } else {
-                None
-            }
-        });
+        let events = iced::event::listen_with(forward_event);
         // TextInput captures Escape to unfocus, but the modal must also close.
         let editor_escape = if self.attribute_editor.is_some() {
-            iced::event::listen_with(|event, status, id| {
-                if status == iced::event::Status::Captured
-                    && matches!(
-                        event,
-                        Event::Keyboard(keyboard::Event::KeyPressed {
-                            key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                            ..
-                        })
-                    )
-                {
-                    Some(Message::Event(event, id))
-                } else {
-                    None
-                }
-            })
+            iced::event::listen_with(forward_editor_escape)
         } else {
             Subscription::none()
         };
@@ -471,29 +345,153 @@ impl App {
     }
 
     pub(crate) fn apply_import_result(&mut self, result: Result<Vec<u8>, String>) {
-        match result {
-            Ok(bytes) => match parse_xls(&bytes) {
-                Ok(imported) => {
-                    if self.attribute_editor.is_some() {
-                        self.close_attribute_editor();
-                    }
-                    self.attribute_error = None;
-                    self.column_widths = crate::view::default_column_widths(&imported.wbs);
-                    self.column_drag = None;
-                    self.wbs = Some(imported.wbs);
-                    self.import_status = ImportStatus::Imported;
-                    self.import_error = None;
-                }
-                Err(error) => {
-                    self.import_status = ImportStatus::Error;
-                    self.import_error = Some(error.to_string());
-                }
-            },
+        match result.and_then(|bytes| parse_xls(&bytes).map_err(|error| error.to_string())) {
+            Ok(imported) => self.apply_imported_wbs(imported.wbs),
             Err(error) => {
                 self.import_status = ImportStatus::Error;
                 self.import_error = Some(error);
             }
         }
+    }
+
+    fn apply_imported_wbs(&mut self, wbs: WorkBreakdownStructure) {
+        if self.attribute_editor.is_some() {
+            self.close_attribute_editor();
+        }
+        self.attribute_error = None;
+        self.column_widths = crate::ui::layout::default_column_widths(&wbs);
+        self.column_drag = None;
+        self.wbs = Some(wbs);
+        self.import_status = ImportStatus::Imported;
+        self.import_error = None;
+    }
+
+    fn start_column_resize(&mut self, index: usize) -> Task<Message> {
+        if self.shell.view_mode == ViewMode::Grid
+            && self.shell.open_menu.is_none()
+            && !self.shell.about_open
+            && self.attribute_editor.is_none()
+        {
+            if let (Some(width), Some(position)) =
+                (self.column_widths.get(index), self.cursor_position)
+            {
+                self.column_drag = Some((index, position.x, *width));
+            } else {
+                self.attribute_error = Some("The column separator is not available.".to_owned());
+            }
+        }
+        Task::none()
+    }
+
+    fn edit_package(&mut self, code: HierarchyCode) -> Task<Message> {
+        let Some(node) = self.wbs.as_ref().and_then(|wbs| wbs.node(&code)) else {
+            self.attribute_error = Some(format!("Work package '{code}' does not exist."));
+            return Task::none();
+        };
+        self.open_attribute_editor(AttributeEditor {
+            target: AttributeTarget::Package {
+                code,
+                values: node.content.attributes().to_vec(),
+            },
+            value: String::new(),
+        })
+    }
+
+    fn update_package_input(&mut self, index: usize, value: String) -> Task<Message> {
+        if let Some(AttributeEditor {
+            target: AttributeTarget::Package { values, .. },
+            ..
+        }) = &mut self.attribute_editor
+            && let Some(field) = values.get_mut(index)
+        {
+            *field = value;
+            self.attribute_error = None;
+        } else {
+            self.attribute_error = Some("The package attribute field is not available.".to_owned());
+        }
+        Task::none()
+    }
+
+    fn add_attribute(&mut self) -> Task<Message> {
+        if self.wbs.is_none() {
+            self.attribute_error =
+                Some("Import a work breakdown before adding attributes.".to_owned());
+            return Task::none();
+        }
+        self.open_attribute_editor(AttributeEditor {
+            target: AttributeTarget::New,
+            value: String::new(),
+        })
+    }
+
+    fn edit_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
+        let Some(wbs) = &self.wbs else {
+            self.attribute_error =
+                Some("Import a work breakdown before editing attributes.".to_owned());
+            return Task::none();
+        };
+        let Some(value) = wbs.attribute(&code, &name) else {
+            self.attribute_error = Some(format!(
+                "Attribute '{name}' for work package '{code}' does not exist."
+            ));
+            return Task::none();
+        };
+        self.open_attribute_editor(AttributeEditor {
+            target: AttributeTarget::Existing { code, name },
+            value: value.to_owned(),
+        })
+    }
+
+    fn update_attribute_input(&mut self, value: String) -> Task<Message> {
+        if let Some(editor) = &mut self.attribute_editor {
+            editor.value = value;
+            self.attribute_error = None;
+        } else {
+            self.attribute_error = Some("No attribute editor is open.".to_owned());
+        }
+        Task::none()
+    }
+
+    fn save_attribute(&mut self) -> Task<Message> {
+        let Some(editor) = &self.attribute_editor else {
+            self.attribute_error = Some("No attribute editor is open.".to_owned());
+            return Task::none();
+        };
+        let Some(wbs) = &mut self.wbs else {
+            self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
+            return Task::none();
+        };
+        let result = match &editor.target {
+            AttributeTarget::New => wbs.add_attribute(editor.value.clone()),
+            AttributeTarget::Existing { code, name } => {
+                wbs.set_attribute(code, name, editor.value.clone())
+            }
+            AttributeTarget::Package { code, values } => wbs.set_attributes(code, values.clone()),
+        };
+        match result {
+            Ok(()) => {
+                if matches!(editor.target, AttributeTarget::New) {
+                    self.column_widths
+                        .push(crate::ui::layout::ATTRIBUTE_COLUMN_WIDTH);
+                }
+                self.close_attribute_editor();
+            }
+            Err(error) => self.attribute_error = Some(error.to_string()),
+        }
+        Task::none()
+    }
+
+    fn editor_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
+            self.close_attribute_editor();
+        } else if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
+            return if modifiers.shift() {
+                iced::widget::operation::focus_previous()
+            } else {
+                iced::widget::operation::focus_next()
+            };
+        }
+        Task::none()
     }
 
     fn open_attribute_editor(&mut self, editor: AttributeEditor) -> Task<Message> {
@@ -516,117 +514,61 @@ impl App {
     }
 }
 
+fn forward_event(event: Event, status: iced::event::Status, id: window::Id) -> Option<Message> {
+    if status == iced::event::Status::Ignored
+        || matches!(
+            event,
+            Event::Window(window::Event::Opened { .. } | window::Event::Resized(_))
+                | Event::Mouse(
+                    mouse::Event::CursorMoved { .. }
+                        | mouse::Event::ButtonReleased(mouse::Button::Left)
+                        | mouse::Event::CursorLeft
+                )
+        )
+    {
+        Some(Message::Event(event, id))
+    } else {
+        None
+    }
+}
+
+fn forward_editor_escape(
+    event: Event,
+    status: iced::event::Status,
+    id: window::Id,
+) -> Option<Message> {
+    if status == iced::event::Status::Captured
+        && matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            })
+        )
+    {
+        Some(Message::Event(event, id))
+    } else {
+        None
+    }
+}
+
 pub(crate) fn reduce(state: &mut ShellState, action: Action) {
     if state.about_open {
-        match action {
-            Action::Escape | Action::CloseAbout | Action::Activate => {
-                state.about_open = false;
-                state.focused_target = Some(FocusTarget::Menu(MenuId::Help));
-            }
-            Action::FocusLeft => state.focused_target = None,
-            Action::FocusEntered(_) | Action::Tab(_) => {
-                state.focused_target = Some(FocusTarget::AboutClose)
-            }
-            _ => {}
-        }
+        reduce_about(state, action);
         return;
     }
-
     match action {
-        Action::Toggle(menu) => {
-            if state.open_menu == Some(menu) {
-                close_menu(state);
-            } else {
-                state.open_menu = Some(menu);
-                state.focused_target = Some(
-                    menu.commands()
-                        .first()
-                        .copied()
-                        .map(FocusTarget::Command)
-                        .unwrap_or(FocusTarget::Menu(menu)),
-                );
-            }
-        }
-        Action::MoveMenu(reverse) => {
-            let current = active_menu(state).unwrap_or(MenuId::File);
-            let next = MenuId::ALL[step(current.index(), 4, reverse)];
-            if state.open_menu.is_some() {
-                state.open_menu = Some(next);
-                state.focused_target = Some(
-                    next.commands()
-                        .first()
-                        .copied()
-                        .map(FocusTarget::Command)
-                        .unwrap_or(FocusTarget::Menu(next)),
-                );
-            } else {
-                state.focused_target = Some(FocusTarget::Menu(next));
-            }
-        }
-        Action::MoveCommand(reverse) => {
-            if let Some(menu) = state.open_menu {
-                let commands = menu.commands();
-                if commands.is_empty() {
-                    return;
-                }
-                let current = commands
-                    .iter()
-                    .position(|&command| {
-                        state.focused_target == Some(FocusTarget::Command(command))
-                    })
-                    .unwrap_or(0);
-                state.focused_target = Some(FocusTarget::Command(
-                    commands[step(current, commands.len(), reverse)],
-                ));
-            } else {
-                let menu = active_menu(state).unwrap_or(MenuId::File);
-                reduce(state, Action::Toggle(menu));
-            }
-        }
+        Action::Toggle(menu) => toggle_menu(state, menu),
+        Action::MoveMenu(reverse) => move_menu(state, reverse),
+        Action::MoveCommand(reverse) => move_command(state, reverse),
         Action::Activate => match state.focused_target {
             Some(FocusTarget::Menu(menu)) => reduce(state, Action::Toggle(menu)),
             Some(FocusTarget::Command(command)) => reduce(state, Action::Execute(command)),
             _ => {}
         },
-        Action::Execute(command) => {
-            if command == CommandId::ToggleTree && state.open_menu == Some(MenuId::View) {
-                state.view_mode = match state.view_mode {
-                    ViewMode::Grid => ViewMode::Tree,
-                    ViewMode::Tree => ViewMode::Grid,
-                };
-                close_menu(state);
-            } else if command.enabled()
-                && state.open_menu == Some(MenuId::Help)
-                && command == CommandId::About
-            {
-                state.open_menu = None;
-                state.about_open = true;
-                state.focused_target = Some(FocusTarget::AboutClose);
-            } else if command == CommandId::Import {
-                state.open_menu = None;
-                state.focused_target = Some(FocusTarget::Menu(MenuId::File));
-            }
-        }
+        Action::Execute(command) => execute_command(state, command),
         Action::Escape | Action::Outside => close_menu(state),
-        Action::Tab(reverse) => {
-            #[cfg(target_os = "windows")]
-            if let Some(target) = native_tab_target(state, reverse) {
-                state.open_menu = None;
-                state.focused_target = Some(target);
-                return;
-            }
-            let menu = active_menu(state);
-            state.open_menu = None;
-            state.focused_target = menu.and_then(|menu| {
-                let next = if reverse {
-                    menu.index().checked_sub(1)
-                } else {
-                    menu.index().checked_add(1)
-                };
-                next.and_then(|index| MenuId::ALL.get(index).copied())
-                    .map(FocusTarget::Menu)
-            });
-        }
+        Action::Tab(reverse) => tab(state, reverse),
         Action::FocusEntered(reverse) => {
             state.open_menu = None;
             state.focused_target = Some(FocusTarget::Menu(if reverse {
@@ -641,6 +583,107 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
         }
         Action::CloseAbout => {}
     }
+}
+
+fn reduce_about(state: &mut ShellState, action: Action) {
+    match action {
+        Action::Escape | Action::CloseAbout | Action::Activate => {
+            state.about_open = false;
+            state.focused_target = Some(FocusTarget::Menu(MenuId::Help));
+        }
+        Action::FocusLeft => state.focused_target = None,
+        Action::FocusEntered(_) | Action::Tab(_) => {
+            state.focused_target = Some(FocusTarget::AboutClose)
+        }
+        _ => {}
+    }
+}
+
+fn first_menu_target(menu: MenuId) -> FocusTarget {
+    menu.commands()
+        .first()
+        .copied()
+        .map(FocusTarget::Command)
+        .unwrap_or(FocusTarget::Menu(menu))
+}
+
+fn toggle_menu(state: &mut ShellState, menu: MenuId) {
+    if state.open_menu == Some(menu) {
+        close_menu(state);
+    } else {
+        state.open_menu = Some(menu);
+        state.focused_target = Some(first_menu_target(menu));
+    }
+}
+
+fn move_menu(state: &mut ShellState, reverse: bool) {
+    let current = active_menu(state).unwrap_or(MenuId::File);
+    let next = MenuId::ALL[step(current.index(), 4, reverse)];
+    if state.open_menu.is_some() {
+        state.open_menu = Some(next);
+        state.focused_target = Some(first_menu_target(next));
+    } else {
+        state.focused_target = Some(FocusTarget::Menu(next));
+    }
+}
+
+fn move_command(state: &mut ShellState, reverse: bool) {
+    if let Some(menu) = state.open_menu {
+        let commands = menu.commands();
+        if commands.is_empty() {
+            return;
+        }
+        let current = commands
+            .iter()
+            .position(|&command| state.focused_target == Some(FocusTarget::Command(command)))
+            .unwrap_or(0);
+        state.focused_target = Some(FocusTarget::Command(
+            commands[step(current, commands.len(), reverse)],
+        ));
+    } else {
+        let menu = active_menu(state).unwrap_or(MenuId::File);
+        reduce(state, Action::Toggle(menu));
+    }
+}
+
+fn execute_command(state: &mut ShellState, command: CommandId) {
+    if command == CommandId::ToggleTree && state.open_menu == Some(MenuId::View) {
+        state.view_mode = match state.view_mode {
+            ViewMode::Grid => ViewMode::Tree,
+            ViewMode::Tree => ViewMode::Grid,
+        };
+        close_menu(state);
+    } else if command.enabled()
+        && state.open_menu == Some(MenuId::Help)
+        && command == CommandId::About
+    {
+        state.open_menu = None;
+        state.about_open = true;
+        state.focused_target = Some(FocusTarget::AboutClose);
+    } else if command == CommandId::Import {
+        state.open_menu = None;
+        state.focused_target = Some(FocusTarget::Menu(MenuId::File));
+    }
+}
+
+fn tab(state: &mut ShellState, reverse: bool) {
+    #[cfg(target_os = "windows")]
+    if let Some(target) = native_tab_target(state, reverse) {
+        state.open_menu = None;
+        state.focused_target = Some(target);
+        return;
+    }
+    let menu = active_menu(state);
+    state.open_menu = None;
+    state.focused_target = menu.and_then(|menu| {
+        let next = if reverse {
+            menu.index().checked_sub(1)
+        } else {
+            menu.index().checked_add(1)
+        };
+        next.and_then(|index| MenuId::ALL.get(index).copied())
+            .map(FocusTarget::Menu)
+    });
 }
 
 #[cfg(target_os = "windows")]

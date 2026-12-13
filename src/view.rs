@@ -1,7 +1,10 @@
 use crate::app::{App, AttributeEditor, AttributeTarget, Message};
-use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use crate::model::WorkBreakdownStructure;
+#[cfg(test)]
+use crate::model::WorkPackageData;
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
+use crate::ui::layout::{hierarchy_depth, hierarchy_indentation};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
@@ -28,8 +31,6 @@ const ORIGINAL_BAR_HEIGHT: f32 = 64.0;
 const CUSTOM_BAR_HEIGHT: f32 = 40.0;
 const BRAND_WIDTH: f32 = 196.0;
 const MENU_WIDTH: f32 = 72.0;
-const HIERARCHY_COLUMN_WIDTH: f32 = 320.0;
-pub(crate) const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
 const CHECKMARK: &str = "\u{f00c}";
 #[cfg(target_os = "windows")]
 const RESIZE_BORDER: f32 = 5.0;
@@ -562,20 +563,6 @@ fn hierarchy_content(
     workspace_content(tree.into(), import_error)
 }
 
-pub(crate) fn default_column_widths(wbs: &WorkBreakdownStructure) -> Vec<f32> {
-    let hierarchy_width = HIERARCHY_COLUMN_WIDTH
-        + wbs
-            .iter()
-            .map(|node| hierarchy_indentation(hierarchy_depth(node)))
-            .fold(0.0, f32::max);
-    std::iter::once(hierarchy_width)
-        .chain(std::iter::repeat_n(
-            ATTRIBUTE_COLUMN_WIDTH,
-            wbs.attribute_names().len(),
-        ))
-        .collect()
-}
-
 fn column_header(name: &str, width: f32, index: usize) -> Element<'static, Message> {
     let separator = mouse_area(
         container(
@@ -632,20 +619,6 @@ fn workspace_content(
         .width(Fill)
         .height(Fill)
         .into()
-}
-
-fn hierarchy_indentation(depth: usize) -> f32 {
-    (depth as f32 * 24.0).min(480.0)
-}
-
-fn hierarchy_depth(node: &tree_struct::Node<WorkPackageData>) -> usize {
-    let mut depth = 0;
-    let mut parent = node.parent();
-    while let Some(node) = parent {
-        depth += 1;
-        parent = node.parent();
-    }
-    depth
 }
 
 fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {

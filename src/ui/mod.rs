@@ -1,3 +1,5 @@
+pub(crate) mod layout;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuId {
     File,
