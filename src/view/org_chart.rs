@@ -2,7 +2,7 @@ use super::{ACCENT, INK, PANEL, workspace_content};
 use crate::app::Message;
 use crate::model::{WorkBreakdownStructure, WorkPackageData};
 use iced::widget::{Space, button, container, stack, text};
-use iced::{Border, Color, Element, Fill, Padding};
+use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
 use tree_struct::Node;
 
@@ -58,22 +58,28 @@ impl<'a> Subtree<'a> {
         });
         layout.size.height = layout.size.height.max(top + BOX_HEIGHT + MARGIN);
         let mut child_left = left;
+        let parent_bottom = Point::new(bounds.center_x(), bounds.y + BOX_HEIGHT);
         for child in &self.children {
-            let parent_bottom = Point::new(bounds.center_x(), bounds.y + BOX_HEIGHT);
             let child_top =
                 Point::new(child_left + child.width / 2.0, top + BOX_HEIGHT + LEVEL_GAP);
-            let junction_y = parent_bottom.y + LEVEL_GAP / 2.0;
-            let junction = Point::new(parent_bottom.x, junction_y);
-            let branch = Point::new(child_top.x, junction_y);
-            layout.connectors.extend([
-                (parent_bottom, junction),
-                (junction, branch),
-                (branch, child_top),
-            ]);
+            layout
+                .connectors
+                .extend(connector_segments(parent_bottom, child_top));
             child.place(child_left, child_top.y, layout);
             child_left += child.width + SIBLING_GAP;
         }
     }
+}
+
+fn connector_segments(parent_bottom: Point, child_top: Point) -> [(Point, Point); 3] {
+    let junction_y = parent_bottom.y + LEVEL_GAP / 2.0;
+    let junction = Point::new(parent_bottom.x, junction_y);
+    let branch = Point::new(child_top.x, junction_y);
+    [
+        (parent_bottom, junction),
+        (junction, branch),
+        (branch, child_top),
+    ]
 }
 
 fn layout(wbs: &WorkBreakdownStructure) -> ChartLayout {
@@ -100,56 +106,65 @@ pub(super) fn content(
     .width(chart.size.width)
     .height(chart.size.height);
     for (from, to) in chart.connectors {
-        let line = container(
-            Space::new()
-                .width((to.x - from.x).abs().max(1.0))
-                .height((to.y - from.y).abs().max(1.0)),
-        )
-        .style(|_| container::Style::default().background(Color::WHITE));
-        drawing = drawing.push(positioned(
-            line,
-            Point::new(from.x.min(to.x), from.y.min(to.y)),
-        ));
+        drawing = drawing.push(connector(from, to));
     }
     for node in chart.nodes {
-        let label = node
-            .package
-            .attributes()
-            .first()
-            .cloned()
-            .unwrap_or_default();
-        let label = container(text(label).size(14).color(INK))
-            .center_x(Fill)
-            .center_y(Fill)
-            .clip(true);
-        let code = container(
-            text(node.package.hierarchy_code.to_string())
-                .size(12)
-                .color(INK),
-        )
-        .align_bottom(Fill)
-        .width(Fill);
-        let body = container(stack![label, code,])
-            .padding(12)
-            .width(BOX_WIDTH)
-            .height(BOX_HEIGHT)
-            .clip(true)
-            .style(|_| container::Style {
-                background: Some(PANEL.into()),
-                border: Border {
-                    color: ACCENT,
-                    width: 1.0,
-                    radius: 4.0.into(),
-                },
-                ..container::Style::default()
-            });
-        let body = button(body)
-            .padding(0)
-            .style(|_, status| super::control_style(status, false, false))
-            .on_press(Message::EditPackage(node.package.hierarchy_code));
-        drawing = drawing.push(positioned(body, node.bounds.position()));
+        drawing = drawing.push(chart_node(node));
     }
     workspace_content(drawing.into(), error)
+}
+
+fn connector(from: Point, to: Point) -> Element<'static, Message> {
+    let line = container(
+        Space::new()
+            .width((to.x - from.x).abs().max(1.0))
+            .height((to.y - from.y).abs().max(1.0)),
+    )
+    .style(|_| container::Style::default().background(Color::WHITE));
+    positioned(line, Point::new(from.x.min(to.x), from.y.min(to.y)))
+}
+
+fn chart_node(node: ChartNode) -> Element<'static, Message> {
+    let label = package_label(&node.package);
+    let code = container(
+        text(node.package.hierarchy_code.to_string())
+            .size(12)
+            .color(INK),
+    )
+    .align_bottom(Fill)
+    .width(Fill);
+    let body = container(stack![label, code,])
+        .padding(12)
+        .width(BOX_WIDTH)
+        .height(BOX_HEIGHT)
+        .clip(true)
+        .style(node_style);
+    let body = button(body)
+        .padding(0)
+        .style(|_, status| super::control_style(status, false, false))
+        .on_press(Message::EditPackage(node.package.hierarchy_code));
+    positioned(body, node.bounds.position())
+}
+
+fn package_label(package: &WorkPackageData) -> Element<'static, Message> {
+    let label = package.attributes().first().cloned().unwrap_or_default();
+    container(text(label).size(14).color(INK))
+        .center_x(Fill)
+        .center_y(Fill)
+        .clip(true)
+        .into()
+}
+
+fn node_style(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(PANEL.into()),
+        border: Border {
+            color: ACCENT,
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        ..container::Style::default()
+    }
 }
 
 fn positioned(
