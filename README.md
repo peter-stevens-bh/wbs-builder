@@ -50,9 +50,9 @@ switching modes preserves imported data and edits. The tree view is a scrollable
 with blue box outlines and white connectors. Parents are centered over their child subtrees.
 The first attribute is centered in each box; the hierarchy code is at the bottom-left.
 With no attributes, only the hierarchy code is shown.
-In Grid view, columns have fixed pixel widths. Drag the blue separator at the right of
-any column header to resize it
-(minimum 80 pixels). Header and cells stay aligned. Widths survive view switching and
+In Grid view, columns have fixed pixel widths. Drag a column separator, or the right
+border of the last column, to resize it (minimum 80 pixels). Header and cells stay
+aligned. Widths survive view switching and
 attribute additions; successful imports reset them, while failed imports preserve them.
 
 ## Import a Work Breakdown
