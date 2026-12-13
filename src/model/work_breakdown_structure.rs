@@ -1,5 +1,5 @@
 use super::{HierarchyCode, WorkPackageData};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use tree_struct::{IterDFS, Node, NodeBuilder, Tree};
 
@@ -39,6 +39,40 @@ impl fmt::Display for AttributeValidationError {
             ),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsertionError {
+    UnknownCode(HierarchyCode),
+    InvalidHierarchy(HierarchyCode),
+    CodeOverflow(HierarchyCode),
+}
+
+impl fmt::Display for InsertionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownCode(code) => write!(formatter, "Work package '{code}' does not exist."),
+            Self::InvalidHierarchy(code) => write!(formatter, "Invalid hierarchy at '{code}'."),
+            Self::CodeOverflow(code) => {
+                write!(
+                    formatter,
+                    "Cannot assign another child code under '{code}'."
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for InsertionError {}
+
+/// The inserted node's code and mappings for existing nodes whose codes changed.
+///
+/// Apply each mapping once to a pre-insertion code; an absent code is unchanged.
+/// A new code may also be another mapping's old code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InsertionResult {
+    pub inserted_code: HierarchyCode,
+    pub changed_codes: HashMap<HierarchyCode, HierarchyCode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +143,48 @@ impl WorkBreakdownStructure {
         self.update_packages(|package| package.attributes.push(String::new()));
         self.attribute_names.push(name);
         Ok(())
+    }
+
+    /// Insert a new parent around the selected node, preserving its subtree and siblings.
+    pub fn insert_parent(
+        &mut self,
+        code: &HierarchyCode,
+    ) -> Result<InsertionResult, InsertionError> {
+        self.insert(code, InsertionKind::Parent)
+    }
+
+    /// Insert a new first child, shifting existing child codes only where necessary.
+    pub fn insert_first_child(
+        &mut self,
+        code: &HierarchyCode,
+    ) -> Result<InsertionResult, InsertionError> {
+        self.insert(code, InsertionKind::FirstChild)
+    }
+
+    fn insert(
+        &mut self,
+        code: &HierarchyCode,
+        kind: InsertionKind,
+    ) -> Result<InsertionResult, InsertionError> {
+        validate_hierarchy(self.root())?;
+        if self.node(code).is_none() {
+            return Err(InsertionError::UnknownCode(code.clone()));
+        }
+        let mut candidate = copy_builder(self.root());
+        let target = find_builder(&mut candidate, code)
+            .expect("validated target must be present in copied tree");
+        let mut result = InsertionResult {
+            inserted_code: code.clone(),
+            changed_codes: HashMap::new(),
+        };
+        match kind {
+            InsertionKind::Parent => insert_parent(target, self.attribute_names.len(), &mut result),
+            InsertionKind::FirstChild => {
+                insert_first_child(target, self.attribute_names.len(), &mut result)?
+            }
+        }
+        self.tree = candidate.build();
+        Ok(result)
     }
 
     pub fn set_attribute(
@@ -227,6 +303,131 @@ impl WorkBreakdownStructure {
     }
 }
 
+enum InsertionKind {
+    Parent,
+    FirstChild,
+}
+
+fn validate_hierarchy(node: &Node<WorkPackageData>) -> Result<(), InsertionError> {
+    let code = &node.content.hierarchy_code;
+    if code.is_empty() {
+        return Err(InsertionError::InvalidHierarchy(code.clone()));
+    }
+    let mut previous = 0;
+    for child in node.children().iter() {
+        let child_code = &child.content.hierarchy_code;
+        let segment = child_code.segments().last().copied().unwrap_or(0);
+        if child_code.parent().as_ref() != Some(code) || segment <= previous {
+            return Err(InsertionError::InvalidHierarchy(child_code.clone()));
+        }
+        previous = segment;
+        validate_hierarchy(child)?;
+    }
+    Ok(())
+}
+
+fn copy_builder(node: &Node<WorkPackageData>) -> NodeBuilder<WorkPackageData> {
+    NodeBuilder {
+        content: node.content.clone(),
+        children: node
+            .children()
+            .iter()
+            .map(|child| copy_builder(child))
+            .collect(),
+    }
+}
+
+fn find_builder<'a>(
+    node: &'a mut NodeBuilder<WorkPackageData>,
+    code: &HierarchyCode,
+) -> Option<&'a mut NodeBuilder<WorkPackageData>> {
+    if &node.content.hierarchy_code == code {
+        return Some(node);
+    }
+    node.children
+        .iter_mut()
+        .find_map(|child| find_builder(child, code))
+}
+
+fn empty_package(code: HierarchyCode, attribute_count: usize) -> WorkPackageData {
+    WorkPackageData::new(code, vec![String::new(); attribute_count])
+}
+
+fn insert_parent(
+    target: &mut NodeBuilder<WorkPackageData>,
+    attribute_count: usize,
+    result: &mut InsertionResult,
+) {
+    let parent = NodeBuilder::new(empty_package(result.inserted_code.clone(), attribute_count));
+    let mut child = std::mem::replace(target, parent);
+    let child_code = result.inserted_code.child(1);
+    rebase_subtree(&mut child, child_code, &mut result.changed_codes);
+    target.children.push(child);
+}
+
+fn insert_first_child(
+    target: &mut NodeBuilder<WorkPackageData>,
+    attribute_count: usize,
+    result: &mut InsertionResult,
+) -> Result<(), InsertionError> {
+    let parent_code = target.content.hierarchy_code.clone();
+    let mut previous = 1;
+    for child in &mut target.children {
+        let segment = *child
+            .content
+            .hierarchy_code
+            .segments()
+            .last()
+            .expect("validated child code is not empty");
+        previous = next_segment(segment, previous, &parent_code)?;
+        rebase_subtree(
+            child,
+            parent_code.child(previous),
+            &mut result.changed_codes,
+        );
+    }
+    result.inserted_code = parent_code.child(1);
+    target.children.insert(
+        0,
+        NodeBuilder::new(empty_package(result.inserted_code.clone(), attribute_count)),
+    );
+    Ok(())
+}
+
+fn next_segment(
+    segment: u32,
+    previous: u32,
+    parent: &HierarchyCode,
+) -> Result<u32, InsertionError> {
+    if segment > previous {
+        Ok(segment)
+    } else {
+        previous
+            .checked_add(1)
+            .ok_or_else(|| InsertionError::CodeOverflow(parent.clone()))
+    }
+}
+
+fn rebase_subtree(
+    node: &mut NodeBuilder<WorkPackageData>,
+    new_code: HierarchyCode,
+    changed_codes: &mut HashMap<HierarchyCode, HierarchyCode>,
+) {
+    let old_code = std::mem::replace(&mut node.content.hierarchy_code, new_code.clone());
+    if old_code != new_code {
+        changed_codes.insert(old_code, new_code.clone());
+    }
+    for child in &mut node.children {
+        let segment = *child
+            .content
+            .hierarchy_code
+            .segments()
+            .last()
+            .expect("validated child code is not empty");
+        rebase_subtree(child, new_code.child(segment), changed_codes);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +438,144 @@ mod tests {
             HierarchyCode::parse(code).unwrap(),
             vec![format!("Package {code}"), String::new()],
         )
+    }
+
+    fn code(value: &str) -> HierarchyCode {
+        HierarchyCode::parse(value).unwrap()
+    }
+
+    fn sample_wbs() -> WorkBreakdownStructure {
+        let tree = NodeBuilder::new(package("1"))
+            .child(NodeBuilder::new(package("1.1")))
+            .child(NodeBuilder::new(package("1.2")).child(NodeBuilder::new(package("1.2.3"))))
+            .child(NodeBuilder::new(package("1.4")))
+            .build();
+        WorkBreakdownStructure::new(tree, vec!["Name".to_owned(), "Details".to_owned()]).unwrap()
+    }
+
+    fn codes(wbs: &WorkBreakdownStructure) -> Vec<String> {
+        wbs.iter()
+            .map(|node| node.content.hierarchy_code.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn inserting_parent_preserves_siblings_and_moves_selected_subtree() {
+        let mut wbs = sample_wbs();
+        let result = wbs.insert_parent(&code("1.2")).unwrap();
+        assert_eq!(result.inserted_code, code("1.2"));
+        assert_eq!(
+            result.changed_codes,
+            HashMap::from([
+                (code("1.2"), code("1.2.1")),
+                (code("1.2.3"), code("1.2.1.3"))
+            ])
+        );
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.2.1", "1.2.1.3", "1.4"]);
+        assert_eq!(
+            wbs.node(&code("1.2")).unwrap().content.attributes(),
+            ["", ""]
+        );
+        assert_eq!(wbs.attribute(&code("1.2.1"), "Name"), Some("Package 1.2"));
+        assert_eq!(
+            wbs.attribute(&code("1.2.1.3"), "Name"),
+            Some("Package 1.2.3")
+        );
+        assert_eq!(wbs.parent_code(&code("1.2.1")), Some(&code("1.2")));
+        assert_eq!(wbs.parent_code(&code("1.4")), Some(&code("1")));
+    }
+
+    #[test]
+    fn inserting_parent_above_multisegment_root_preserves_tree() {
+        let tree = NodeBuilder::new(package("4.8"))
+            .child(NodeBuilder::new(package("4.8.2")))
+            .build();
+        let mut wbs =
+            WorkBreakdownStructure::new(tree, vec!["Name".into(), "Details".into()]).unwrap();
+        let result = wbs.insert_parent(&code("4.8")).unwrap();
+        assert_eq!(result.inserted_code, code("4.8"));
+        assert_eq!(result.changed_codes.get(&code("4.8")), Some(&code("4.8.1")));
+        assert_eq!(
+            result.changed_codes.get(&code("4.8.2")),
+            Some(&code("4.8.1.2"))
+        );
+        assert_eq!(codes(&wbs), ["4.8", "4.8.1", "4.8.1.2"]);
+        assert_eq!(wbs.attribute(&code("4.8.1"), "Name"), Some("Package 4.8"));
+        assert_eq!(wbs.parent_code(&code("4.8")), None);
+    }
+
+    #[test]
+    fn inserting_first_child_resolves_collisions_and_preserves_gaps() {
+        let mut wbs = sample_wbs();
+        let result = wbs.insert_first_child(&code("1")).unwrap();
+        assert_eq!(result.inserted_code, code("1.1"));
+        assert_eq!(
+            result.changed_codes,
+            HashMap::from([
+                (code("1.1"), code("1.2")),
+                (code("1.2"), code("1.3")),
+                (code("1.2.3"), code("1.3.3")),
+            ])
+        );
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.3", "1.3.3", "1.4"]);
+        assert_eq!(
+            wbs.node(&code("1.1")).unwrap().content.attributes(),
+            ["", ""]
+        );
+        assert_eq!(wbs.attribute(&code("1.2"), "Name"), Some("Package 1.1"));
+        assert_eq!(wbs.attribute(&code("1.3.3"), "Name"), Some("Package 1.2.3"));
+        assert_eq!(wbs.attribute(&code("1.4"), "Name"), Some("Package 1.4"));
+    }
+
+    #[test]
+    fn inserting_first_child_handles_leaf_and_sparse_maximum_code() {
+        let tree = NodeBuilder::new(package("1"))
+            .child(NodeBuilder::new(package("1.4294967295")))
+            .build();
+        let mut wbs =
+            WorkBreakdownStructure::new(tree, vec!["Name".into(), "Details".into()]).unwrap();
+        let result = wbs.insert_first_child(&code("1")).unwrap();
+        assert!(result.changed_codes.is_empty());
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.4294967295"]);
+        let result = wbs.insert_first_child(&code("1.4294967295")).unwrap();
+        assert_eq!(result.inserted_code, code("1.4294967295.1"));
+        assert!(result.changed_codes.is_empty());
+    }
+
+    #[test]
+    fn insertion_errors_leave_tree_unchanged() {
+        let mut wbs = sample_wbs();
+        let before = wbs.clone();
+        for insert in [
+            WorkBreakdownStructure::insert_parent,
+            WorkBreakdownStructure::insert_first_child,
+        ] {
+            assert_eq!(
+                insert(&mut wbs, &code("9")),
+                Err(InsertionError::UnknownCode(code("9")))
+            );
+            assert_eq!(wbs, before);
+        }
+        let invalid = NodeBuilder::new(package("1"))
+            .child(NodeBuilder::new(package("1.1")))
+            .child(NodeBuilder::new(package("1.1")))
+            .build();
+        let mut wbs =
+            WorkBreakdownStructure::new(invalid, vec!["Name".into(), "Details".into()]).unwrap();
+        let before = wbs.clone();
+        assert_eq!(
+            wbs.insert_first_child(&code("1")),
+            Err(InsertionError::InvalidHierarchy(code("1.1")))
+        );
+        assert_eq!(wbs, before);
+    }
+
+    #[test]
+    fn child_segment_overflow_is_reported() {
+        assert_eq!(
+            next_segment(u32::MAX, u32::MAX, &code("1")),
+            Err(InsertionError::CodeOverflow(code("1")))
+        );
     }
 
     #[test]

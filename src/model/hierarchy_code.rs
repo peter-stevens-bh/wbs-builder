@@ -68,6 +68,13 @@ impl HierarchyCode {
             })
         }
     }
+
+    pub(super) fn child(&self, segment: u32) -> Self {
+        debug_assert!(!self.is_empty() && segment > 0);
+        let mut segments = self.segments.clone();
+        segments.push(segment);
+        Self { segments }
+    }
 }
 
 impl fmt::Display for HierarchyCode {
