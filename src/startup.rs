@@ -27,44 +27,7 @@ mod browser {
     pub(super) fn install() -> Result<(), String> {
         std::panic::set_hook(Box::new(|info| host_failed(&info.to_string())));
         let window = web_sys::window().ok_or("Browser window is unavailable")?;
-        let listener =
-            Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(|event: web_sys::KeyboardEvent| {
-                if event.key() == "Tab" {
-                    ENTRY_REVERSE.set(event.shift_key());
-                }
-                let is_canvas = event
-                    .target()
-                    .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-                    .is_some_and(|target| target.tag_name() == "CANVAS");
-                if !is_canvas {
-                    return;
-                }
-                if ATTRIBUTE_EDITOR_OPEN.get() {
-                    return;
-                }
-
-                let reserved = event.ctrl_key() || event.alt_key() || event.meta_key();
-                let handled = matches!(
-                    event.key().as_str(),
-                    "Tab"
-                        | "ArrowLeft"
-                        | "ArrowRight"
-                        | "ArrowUp"
-                        | "ArrowDown"
-                        | "Enter"
-                        | " "
-                        | "Escape"
-                );
-                let exits = event.key() == "Tab"
-                    && TAB_EXITS.with(|policy| {
-                        let (backward, forward) = policy.get();
-                        if event.shift_key() { backward } else { forward }
-                    });
-                // Winit otherwise prevents every key's browser default, including Tab at boundaries.
-                if reserved || !handled || exits {
-                    event.stop_immediate_propagation();
-                }
-            });
+        let listener = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(handle_keydown);
         window
             .add_event_listener_with_callback_and_bool(
                 "keydown",
@@ -74,6 +37,37 @@ mod browser {
             .map_err(|error| format!("Cannot install browser keyboard adapter: {error:?}"))?;
         listener.forget();
         Ok(())
+    }
+
+    fn handle_keydown(event: web_sys::KeyboardEvent) {
+        if event.key() == "Tab" {
+            ENTRY_REVERSE.set(event.shift_key());
+        }
+        let is_canvas = event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|target| target.tag_name() == "CANVAS");
+        if !is_canvas || ATTRIBUTE_EDITOR_OPEN.get() {
+            return;
+        }
+        if browser_handles_key(&event) {
+            // Winit otherwise prevents every key's browser default, including Tab at boundaries.
+            event.stop_immediate_propagation();
+        }
+    }
+
+    fn browser_handles_key(event: &web_sys::KeyboardEvent) -> bool {
+        let reserved = event.ctrl_key() || event.alt_key() || event.meta_key();
+        let handled = matches!(
+            event.key().as_str(),
+            "Tab" | "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Enter" | " " | "Escape"
+        );
+        let exits = event.key() == "Tab"
+            && TAB_EXITS.with(|policy| {
+                let (backward, forward) = policy.get();
+                if event.shift_key() { backward } else { forward }
+            });
+        reserved || !handled || exits
     }
 
     pub(super) fn ready() {

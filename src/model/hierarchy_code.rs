@@ -30,21 +30,25 @@ impl HierarchyCode {
         }
         let mut segments = Vec::new();
         for segment in value.split('.') {
-            if segment.is_empty() {
-                return Err(HierarchyCodeParseError(value.to_owned()));
-            }
-            let number = segment
-                .parse::<u32>()
-                .map_err(|_| HierarchyCodeParseError(value.to_owned()))?;
-            if number == 0 {
-                return Err(HierarchyCodeParseError(value.to_owned()));
-            }
-            segments.push(number);
+            segments.push(Self::parse_segment(segment, value)?);
         }
         if segments.is_empty() {
             return Err(HierarchyCodeParseError(value.to_owned()));
         }
         Ok(Self { segments })
+    }
+
+    fn parse_segment(segment: &str, value: &str) -> Result<u32, HierarchyCodeParseError> {
+        if segment.is_empty() {
+            return Err(HierarchyCodeParseError(value.to_owned()));
+        }
+        let number = segment
+            .parse::<u32>()
+            .map_err(|_| HierarchyCodeParseError(value.to_owned()))?;
+        if number == 0 {
+            return Err(HierarchyCodeParseError(value.to_owned()));
+        }
+        Ok(number)
     }
 
     pub fn segments(&self) -> &[u32] {
@@ -111,10 +115,14 @@ mod tests {
 
     #[test]
     fn hierarchy_code_rejects_malformed_values() {
-        for value in ["", "0", "1.", "1..2", "1.-2", "a.1", " 1.2 "] {
+        for value in ["", "0", "1.", "1..2", "1.-2", "a.1", " 1.2 ", "4294967296"] {
             assert!(HierarchyCode::parse(value).is_err());
         }
         assert_eq!(HierarchyCode::parse("1..2").unwrap_err().value(), "1..2");
+        assert_eq!(
+            HierarchyCode::parse("+01.4294967295").unwrap().segments(),
+            &[1, u32::MAX]
+        );
         assert!(HierarchyCode::default().is_empty());
         assert_eq!(HierarchyCode::default().parent(), None);
     }

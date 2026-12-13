@@ -52,8 +52,19 @@ impl WorkBreakdownStructure {
         tree: Tree<WorkPackageData>,
         attribute_names: Vec<String>,
     ) -> Result<Self, AttributeValidationError> {
+        Self::validate_attribute_names(&attribute_names)?;
+        Self::validate_attribute_counts(&tree, attribute_names.len())?;
+        Ok(Self {
+            attribute_names,
+            tree,
+        })
+    }
+
+    fn validate_attribute_names(
+        names_to_validate: &[String],
+    ) -> Result<(), AttributeValidationError> {
         let mut names = HashSet::new();
-        for (index, name) in attribute_names.iter().enumerate() {
+        for (index, name) in names_to_validate.iter().enumerate() {
             if name.trim().is_empty() {
                 return Err(AttributeValidationError::EmptyName { index });
             }
@@ -61,20 +72,24 @@ impl WorkBreakdownStructure {
                 return Err(AttributeValidationError::DuplicateName(name.clone()));
             }
         }
+        Ok(())
+    }
+
+    fn validate_attribute_counts(
+        tree: &Tree<WorkPackageData>,
+        expected: usize,
+    ) -> Result<(), AttributeValidationError> {
         for node in tree.iter_dfs() {
             let actual = node.content.attributes().len();
-            if actual != attribute_names.len() {
+            if actual != expected {
                 return Err(AttributeValidationError::ValueCount {
                     code: node.content.hierarchy_code.clone(),
-                    expected: attribute_names.len(),
+                    expected,
                     actual,
                 });
             }
         }
-        Ok(Self {
-            attribute_names,
-            tree,
-        })
+        Ok(())
     }
 
     pub fn attribute_names(&self) -> &[String] {
@@ -513,6 +528,13 @@ mod tests {
                 Err(error)
             );
         }
+        assert_eq!(
+            WorkBreakdownStructure::new(
+                NodeBuilder::new(root.clone()).build(),
+                vec!["Owner".to_owned(), "Owner".to_owned(), String::new()],
+            ),
+            Err(AttributeValidationError::DuplicateName("Owner".to_owned()))
+        );
         let child = WorkPackageData::new(HierarchyCode::parse("1.1").unwrap(), vec![]);
         assert_eq!(
             WorkBreakdownStructure::new(
