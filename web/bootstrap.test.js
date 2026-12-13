@@ -1,6 +1,17 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createController } = require("./bootstrap.js");
+const { createController, suppressCanvasContextMenu } = require("./bootstrap.js");
+
+test("the browser context menu is suppressed only on the app canvas", () => {
+  for (const tagName of ["CANVAS", "BUTTON"]) {
+    let prevented = false;
+    suppressCanvasContextMenu({
+      target: { tagName },
+      preventDefault: () => { prevented = true; },
+    });
+    assert.equal(prevented, tagName === "CANVAS");
+  }
+});
 
 function harness() {
   let deadline;

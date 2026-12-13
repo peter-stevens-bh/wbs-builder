@@ -1,10 +1,15 @@
-use super::{ACCENT, INK, PANEL, attribute_input_style, workspace_content};
+use super::{
+    ACCENT, ACCENT_HOVER, INK, PANEL, attribute_input_style, control_style, panel_style,
+    workspace_content,
+};
 use crate::app::{AttributeEditor, AttributeTarget, Message};
-use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData};
 use iced::advanced::Renderer as _;
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
-use iced::widget::{Space, column, container, row, table, text, text_input};
+use iced::widget::{
+    Space, button, column, container, mouse_area, opaque, row, stack, table, text, text_input,
+};
 use iced::{Border, Element, Event, Fill, Length, Point, Rectangle, Size, Theme, Vector};
 use tree_struct::Node;
 
@@ -16,6 +21,8 @@ const RESIZE_HIT_MARGIN: f32 = 4.0;
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) column_widths: Vec<f32>,
+    pub(crate) selected: Option<HierarchyCode>,
+    pub(crate) context_menu: Option<Point>,
     cursor_position: Option<Point>,
     column_drag: Option<(usize, f32, f32)>,
 }
@@ -34,6 +41,8 @@ impl State {
             ))
             .collect();
         self.column_drag = None;
+        self.selected = None;
+        self.context_menu = None;
     }
 
     pub(crate) fn add_attribute(&mut self) {
@@ -49,6 +58,10 @@ impl State {
 
     pub(crate) fn stop_resize(&mut self) {
         self.column_drag = None;
+    }
+
+    pub(crate) fn cursor_position(&self) -> Option<Point> {
+        self.cursor_position
     }
 
     pub(crate) fn start_resize(&mut self, index: usize) -> Result<(), &'static str> {
@@ -80,26 +93,31 @@ pub(super) fn content(
     import_error: Option<String>,
     column_widths: &[f32],
     editor: Option<&AttributeEditor>,
+    selected: Option<&HierarchyCode>,
 ) -> Element<'static, Message> {
     let rows = wbs
         .iter()
         .map(|node| (node.content.clone(), hierarchy_depth(node)))
         .collect::<Vec<_>>();
+    let hierarchy_selection = selected.cloned();
     let mut columns = vec![
         table::column(
             column_header("Hierarchy Code", column_widths[0]),
-            |(package, depth): (WorkPackageData, usize)| hierarchy_code_cell(&package, depth),
+            move |(package, depth): (WorkPackageData, usize)| {
+                hierarchy_code_cell(&package, depth, hierarchy_selection.as_ref())
+            },
         )
         .width(column_widths[0]),
     ];
     for (index, name) in wbs.attribute_names().iter().enumerate() {
         let name = name.clone();
         let editor = editor.cloned();
+        let selected = selected.cloned();
         columns.push(
             table::column(
                 column_header(&name, column_widths[index + 1]),
                 move |(package, _): (WorkPackageData, usize)| {
-                    attribute_cell(&package, &name, index, editor.as_ref())
+                    attribute_cell(&package, &name, index, editor.as_ref(), selected.as_ref())
                 },
             )
             .width(column_widths[index + 1]),
@@ -308,8 +326,13 @@ impl Widget<Message, Theme, iced::Renderer> for ResizableTable {
     }
 }
 
-fn hierarchy_code_cell(package: &WorkPackageData, depth: usize) -> Element<'static, Message> {
-    container(
+fn hierarchy_code_cell(
+    package: &WorkPackageData,
+    depth: usize,
+    selected: Option<&HierarchyCode>,
+) -> Element<'static, Message> {
+    let selected = selected == Some(&package.hierarchy_code);
+    let cell = container(
         row![
             Space::new().width(hierarchy_indentation(depth)),
             hierarchy_connector(depth),
@@ -323,7 +346,10 @@ fn hierarchy_code_cell(package: &WorkPackageData, depth: usize) -> Element<'stat
     .width(Fill)
     .clip(true)
     .padding([8, 12])
-    .into()
+    .style(move |_| row_style(selected));
+    mouse_area(cell)
+        .on_right_press(Message::OpenRowMenu(package.hierarchy_code.clone()))
+        .into()
 }
 
 fn attribute_cell(
@@ -331,6 +357,7 @@ fn attribute_cell(
     name: &str,
     index: usize,
     editor: Option<&AttributeEditor>,
+    selected: Option<&HierarchyCode>,
 ) -> Element<'static, Message> {
     let active = editor.is_some_and(|editor| {
         matches!(
@@ -358,7 +385,7 @@ fn attribute_cell(
     if active {
         input = input.id("attribute-editor");
     }
-    Element::new(CellInput {
+    let input = Element::new(CellInput {
         content: input.into(),
         focusable: editor
             .is_none_or(|editor| matches!(editor.target, AttributeTarget::Existing { .. })),
@@ -366,7 +393,59 @@ fn attribute_cell(
             code: package.hierarchy_code.clone(),
             name: name.to_owned(),
         },
-    })
+    });
+    let selected = selected == Some(&package.hierarchy_code);
+    let cell = container(input)
+        .width(Fill)
+        .style(move |_| row_style(selected));
+    mouse_area(cell)
+        .on_right_press(Message::OpenRowMenu(package.hierarchy_code.clone()))
+        .into()
+}
+
+fn row_style(selected: bool) -> container::Style {
+    if selected {
+        container::Style::default().background(ACCENT_HOVER)
+    } else {
+        container::Style::default()
+    }
+}
+
+pub(super) fn context_menu(position: Point, size: Size) -> Element<'static, Message> {
+    let dismiss = opaque(
+        mouse_area(
+            container(Space::new().width(Fill).height(Fill))
+                .width(Fill)
+                .height(Fill),
+        )
+        .on_press(Message::DismissRowMenu)
+        .on_right_press(Message::DismissRowMenu),
+    );
+    let item = |label, message| {
+        button(text(label).size(15))
+            .width(Fill)
+            .padding([10, 12])
+            .style(|_, status| control_style(status, false, false))
+            .on_press(message)
+    };
+    let panel = opaque(
+        container(column![
+            item("New parent", Message::InsertParent),
+            item("Add child", Message::InsertChild),
+        ])
+        .padding(8)
+        .width(180)
+        .style(panel_style),
+    );
+    let x = position.x.clamp(0.0, (size.width - 180.0).max(0.0));
+    let y = position.y.clamp(0.0, (size.height - 98.0).max(0.0));
+    stack![
+        dismiss,
+        column![Space::new().height(y), row![Space::new().width(x), panel]]
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
 
 fn table_input_style(theme: &Theme, status: text_input::Status, active: bool) -> text_input::Style {

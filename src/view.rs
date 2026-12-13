@@ -44,16 +44,19 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let attribute_editor = app.attribute_editor.clone();
     let attribute_error = app.attribute_error.clone();
     let can_undo = app.can_undo();
+    let selected = app.table.selected.clone();
+    let context_menu = app.table.context_menu;
     #[cfg(target_os = "windows")]
     let maximized = app.maximized;
     responsive(move |size| {
         shell(
             state,
-            (wbs, column_widths, can_undo),
+            (wbs, column_widths, can_undo, selected.as_ref()),
             import_error.clone(),
             attribute_editor.clone(),
             attribute_error.clone(),
-            size.width,
+            size,
+            context_menu,
             #[cfg(target_os = "windows")]
             maximized,
         )
@@ -63,14 +66,21 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
 
 fn shell(
     state: ShellState,
-    workspace: (Option<&WorkBreakdownStructure>, &[f32], bool),
+    workspace: (
+        Option<&WorkBreakdownStructure>,
+        &[f32],
+        bool,
+        Option<&crate::model::HierarchyCode>,
+    ),
     import_error: Option<String>,
     attribute_editor: Option<AttributeEditor>,
     attribute_error: Option<String>,
-    width: f32,
+    size: iced::Size,
+    context_menu: Option<iced::Point>,
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Message> {
-    let (wbs, column_widths, can_undo) = workspace;
+    let (wbs, column_widths, can_undo, selected) = workspace;
+    let width = size.width;
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     let expanded = state.expanded;
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
@@ -95,9 +105,13 @@ fn shell(
     );
     let workspace = match wbs {
         Some(wbs) => match state.view_mode {
-            ViewMode::Grid => {
-                wbs_table::content(wbs, import_error, column_widths, attribute_editor.as_ref())
-            }
+            ViewMode::Grid => wbs_table::content(
+                wbs,
+                import_error,
+                column_widths,
+                attribute_editor.as_ref(),
+                selected,
+            ),
             ViewMode::Tree => org_chart::content(wbs, import_error),
         },
         None => welcome_content(import_error),
@@ -108,6 +122,9 @@ fn shell(
         .style(|_| container::Style::default().background(PAGE));
 
     let mut layers = stack![base].width(Fill).height(Fill);
+    if let Some(position) = context_menu {
+        layers = layers.push(wbs_table::context_menu(position, size));
+    }
     if let Some(menu) = state.open_menu {
         layers = layers.push(menu_overlay(
             state, menu, expanded, menu_width, bar_height, width, can_undo,

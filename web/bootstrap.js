@@ -34,11 +34,17 @@
     };
   }
 
+  function suppressCanvasContextMenu(event) {
+    if (event.target && event.target.tagName === "CANVAS") event.preventDefault();
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { createController };
+    module.exports = { createController, suppressCanvasContextMenu };
   }
 
   if (typeof window === "undefined") return;
+
+  window.addEventListener("contextmenu", suppressCanvasContextMenu);
 
   window.wbsSelectFile = (onBytes, onError) => {
     const input = document.getElementById("wbs-file-input");

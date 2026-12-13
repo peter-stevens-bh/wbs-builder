@@ -36,6 +36,10 @@ pub(crate) enum Message {
     CancelAttribute,
     Undo,
     StartColumnResize(usize),
+    OpenRowMenu(HierarchyCode),
+    DismissRowMenu,
+    InsertParent,
+    InsertChild,
     #[cfg(target_os = "windows")]
     WindowControl(WindowControl),
     #[cfg(target_os = "windows")]
@@ -112,6 +116,13 @@ impl App {
         match message {
             Message::Event(event, id) => self.handle_event(event, id),
             Message::StartColumnResize(index) => self.start_column_resize(index),
+            Message::OpenRowMenu(code) => self.open_row_menu(code),
+            Message::DismissRowMenu => {
+                self.table.context_menu = None;
+                Task::none()
+            }
+            Message::InsertParent => self.insert_row(true),
+            Message::InsertChild => self.insert_row(false),
             Message::EditPackage(code) => self.edit_package(code),
             Message::PackageInput { index, value } => self.update_package_input(index, value),
             Message::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
@@ -208,6 +219,12 @@ impl App {
     }
 
     fn handle_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        if self.table.context_menu.is_some()
+            && key == keyboard::Key::Named(keyboard::key::Named::Escape)
+        {
+            self.table.context_menu = None;
+            return Task::none();
+        }
         if is_undo_shortcut(&key, modifiers) {
             return self.update(Message::Undo);
         }
@@ -433,6 +450,81 @@ impl App {
         Task::none()
     }
 
+    fn open_row_menu(&mut self, code: HierarchyCode) -> Task<Message> {
+        if self.modal_editor_open() || self.shell.about_open {
+            return Task::none();
+        }
+        if self.wbs.as_ref().and_then(|wbs| wbs.node(&code)).is_none() {
+            self.attribute_error = Some(format!("Work package '{code}' does not exist."));
+            return Task::none();
+        }
+        let Some(position) = self.table.cursor_position() else {
+            self.attribute_error = Some("The pointer position is not available.".to_owned());
+            return Task::none();
+        };
+        self.table.stop_resize();
+        self.table.selected = Some(code);
+        self.table.context_menu = Some(position);
+        self.shell.open_menu = None;
+        self.attribute_error = None;
+        Task::none()
+    }
+
+    fn insert_row(&mut self, parent: bool) -> Task<Message> {
+        self.table.context_menu = None;
+        let Some(code) = self.table.selected.clone() else {
+            self.attribute_error = Some("No work package is selected.".to_owned());
+            return Task::none();
+        };
+        let Some(mut candidate) = self.wbs.clone() else {
+            self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
+            return Task::none();
+        };
+        let changes = match self.apply_pending_edit(&mut candidate) {
+            Ok(changes) => changes,
+            Err(error) => {
+                self.attribute_error = Some(error);
+                return Task::none();
+            }
+        };
+        let insertion = if parent {
+            candidate.insert_parent(&code)
+        } else {
+            candidate.insert_first_child(&code)
+        };
+        match insertion {
+            Ok(result) => {
+                self.wbs = Some(candidate);
+                self.undo_history.record(changes);
+                self.undo_history.remap_codes(&result.changed_codes);
+                self.table.selected = Some(result.inserted_code);
+                if self.inline_editor_open() {
+                    self.close_attribute_editor();
+                }
+                self.attribute_error = None;
+            }
+            Err(error) => self.attribute_error = Some(error.to_string()),
+        }
+        Task::none()
+    }
+
+    fn apply_pending_edit(
+        &self,
+        candidate: &mut WorkBreakdownStructure,
+    ) -> Result<Vec<CellEdit>, String> {
+        let Some(editor) = &self.attribute_editor else {
+            return Ok(Vec::new());
+        };
+        let AttributeTarget::Existing { code, name } = &editor.target else {
+            return Err("Finish the current editor before inserting a row.".to_owned());
+        };
+        let changes = editor_changes(editor, candidate);
+        candidate
+            .set_attribute(code, name, editor.value.clone())
+            .map_err(|error| error.to_string())?;
+        Ok(changes)
+    }
+
     fn edit_package(&mut self, code: HierarchyCode) -> Task<Message> {
         let Some(node) = self.wbs.as_ref().and_then(|wbs| wbs.node(&code)) else {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
@@ -642,6 +734,10 @@ impl App {
 
     fn set_attribute_editor(&mut self, editor: AttributeEditor) {
         self.table.stop_resize();
+        self.table.context_menu = None;
+        if let AttributeTarget::Existing { code, .. } = &editor.target {
+            self.table.selected = Some(code.clone());
+        }
         self.shell.open_menu = None;
         self.shell.focused_target = None;
         self.attribute_error = None;
@@ -1061,6 +1157,122 @@ mod tests {
         .to_vec()));
         assert!(app.wbs.is_some());
         app
+    }
+
+    #[test]
+    fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
+        let mut app = attribute_app();
+        let root = HierarchyCode::parse("1.2").unwrap();
+        let child = HierarchyCode::parse("1.2.1").unwrap();
+        let moved = HierarchyCode::parse("1.2.1.1").unwrap();
+        let widths = app.table.column_widths.clone();
+        let _ = app.update(Message::EditAttribute {
+            code: child,
+            name: "Abstract".to_owned(),
+        });
+        let _ = app.update(Message::AttributeInput("Updated".to_owned()));
+        app.table.move_cursor(Point::new(220.0, 170.0));
+        let _ = app.update(Message::OpenRowMenu(root.clone()));
+        assert_eq!(app.table.selected.as_ref(), Some(&root));
+        let _ = app.update(Message::InsertParent);
+        assert!(app.attribute_editor.is_none());
+        assert!(app.table.context_menu.is_none());
+        assert_eq!(app.table.selected.as_ref(), Some(&root));
+        assert_eq!(app.table.column_widths, widths);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&moved, "Abstract"),
+            Some("Updated")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&moved, "Abstract"),
+            Some("Analysis")
+        );
+    }
+
+    #[test]
+    fn adding_first_child_selects_it_and_remaps_previous_undo() {
+        let mut app = attribute_app();
+        let root = HierarchyCode::parse("1.2").unwrap();
+        let old_child = HierarchyCode::parse("1.2.1").unwrap();
+        let moved_child = HierarchyCode::parse("1.2.2").unwrap();
+        let _ = app.update(Message::EditAttribute {
+            code: old_child.clone(),
+            name: "Abstract".to_owned(),
+        });
+        let _ = app.update(Message::AttributeInput("Changed".to_owned()));
+        let _ = app.update(Message::SaveAttribute);
+        app.table.move_cursor(Point::new(100.0, 180.0));
+        let _ = app.update(Message::OpenRowMenu(root));
+        let _ = app.update(Message::InsertChild);
+        assert_eq!(app.table.selected.as_ref(), Some(&old_child));
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&old_child, "Abstract"),
+            Some("")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&moved_child, "Abstract"),
+            Some("Analysis")
+        );
+    }
+
+    #[test]
+    fn failed_insertion_preserves_pending_draft_tree_and_history() {
+        let mut app = attribute_app();
+        let root = HierarchyCode::parse("1.2").unwrap();
+        let child = HierarchyCode::parse("1.2.1").unwrap();
+        let _ = app.update(Message::EditAttribute {
+            code: child,
+            name: "Abstract".to_owned(),
+        });
+        let _ = app.update(Message::AttributeInput("Draft".to_owned()));
+        app.table.move_cursor(Point::new(100.0, 180.0));
+        let _ = app.update(Message::OpenRowMenu(root));
+        app.table.selected = Some(HierarchyCode::parse("9").unwrap());
+        let before = app.wbs.clone();
+        let _ = app.update(Message::InsertChild);
+        assert_eq!(app.wbs, before);
+        assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Draft");
+        assert!(
+            app.attribute_error
+                .as_deref()
+                .unwrap()
+                .contains("does not exist")
+        );
+        assert!(!app.undo_history.can_undo());
+    }
+
+    #[test]
+    fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
+        let mut app = attribute_app();
+        let root = HierarchyCode::parse("1.2").unwrap();
+        let _ = app.update(Message::EditAttribute {
+            code: root.clone(),
+            name: "Abstract".to_owned(),
+        });
+        let _ = app.update(Message::AttributeInput("Draft".to_owned()));
+        app.table.move_cursor(Point::new(100.0, 180.0));
+        let _ = app.update(Message::OpenRowMenu(root.clone()));
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Escape),
+            keyboard::Modifiers::default(),
+        );
+        assert!(app.table.context_menu.is_none());
+        assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Draft");
+        let _ = app.update(Message::OpenRowMenu(root));
+        let _ = app.update(Message::DismissRowMenu);
+        assert!(app.table.context_menu.is_none());
+        assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Draft");
+        let replacement = app.wbs.clone().unwrap();
+        app.apply_import_result(Err("cancelled".to_owned()));
+        assert!(app.table.selected.is_some());
+        app.apply_imported_wbs(replacement);
+        assert!(app.table.selected.is_none());
+        assert!(app.table.context_menu.is_none());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
