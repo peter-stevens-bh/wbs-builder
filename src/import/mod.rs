@@ -1,12 +1,13 @@
-use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData};
+use crate::model::{HierarchyCode, WorkBreakdownStructure};
 use calamine::{Data, Range, Reader, Sheets, open_workbook_auto_from_rs};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::io::Cursor;
-use tree_struct::{NodeBuilder, Tree};
 
+mod hierarchy_builder;
 mod import_error;
 
+use hierarchy_builder::build_work_packages;
 pub use import_error::ImportError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,26 +94,40 @@ fn parse_worksheet(range: &Range<Data>) -> Result<WorkBreakdownStructure, Import
     let mut rows = range.rows();
     let header = rows.next().ok_or(ImportError::MissingRequiredColumn)?;
     let (start_row, start_column) = range.start().ok_or(ImportError::MissingRequiredColumn)?;
+    let columns = parse_header(header, start_row as usize, start_column as usize)?;
+    let candidates = rows
+        .enumerate()
+        .map(|(index, row)| {
+            parse_candidate(
+                row,
+                start_row as usize + index + 2,
+                start_column as usize,
+                &columns,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let tree = build_work_packages(candidates).map_err(ImportError::InvalidHierarchy)?;
+    WorkBreakdownStructure::new(tree, columns.attribute_names)
+        .map_err(ImportError::InvalidAttributes)
+}
+
+struct WorksheetColumns {
+    code: usize,
+    attributes: Vec<usize>,
+    attribute_names: Vec<String>,
+}
+
+fn parse_header(
+    header: &[Data],
+    start_row: usize,
+    start_column: usize,
+) -> Result<WorksheetColumns, ImportError> {
     let mut seen = HashSet::new();
     let mut code_column = None;
     let mut attribute_columns = Vec::new();
     let mut attribute_names = Vec::new();
     for (index, cell) in header.iter().enumerate() {
-        let name = checked_cell_text(
-            cell,
-            start_row as usize + 1,
-            start_column as usize + index + 1,
-        )?
-        .trim()
-        .to_owned();
-        if name.is_empty() {
-            return Err(ImportError::BlankColumnHeader {
-                column: start_column as usize + index + 1,
-            });
-        }
-        if !seen.insert(name.clone()) {
-            return Err(ImportError::DuplicateColumnHeader(name));
-        }
+        let name = checked_header(cell, start_row + 1, start_column + index + 1, &mut seen)?;
         if matches!(name.as_str(), "Hierarchy Code" | "Code") {
             if code_column.replace(index).is_some() {
                 return Err(ImportError::DuplicateColumnHeader(
@@ -124,47 +139,81 @@ fn parse_worksheet(range: &Range<Data>) -> Result<WorkBreakdownStructure, Import
             attribute_names.push(name);
         }
     }
-    let code_column = code_column.ok_or(ImportError::MissingRequiredColumn)?;
-    let mut candidates = Vec::new();
-    for (row_index, row) in rows.enumerate() {
-        let row_number = start_row as usize + row_index + 2;
-        let code_cell = &row[code_column];
-        let code_text = match code_cell {
-            Data::Float(value) if value.is_finite() => {
-                let rounded = format!("{value:.14}");
-                rounded
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-                    .to_owned()
-            }
-            cell => checked_cell_text(cell, row_number, start_column as usize + code_column + 1)?
-                .trim()
-                .to_owned(),
-        };
-        if code_text.is_empty() {
-            return Err(ImportError::EmptyRequiredCell(format!(
-                "Hierarchy Code at row {}",
-                row_number
-            )));
-        }
-        let hierarchy_code = HierarchyCode::parse(&code_text)
-            .map_err(|error| ImportError::MalformedHierarchyCode(error.value().to_owned()))?;
+    Ok(WorksheetColumns {
+        code: code_column.ok_or(ImportError::MissingRequiredColumn)?,
+        attributes: attribute_columns,
+        attribute_names,
+    })
+}
 
-        let attributes = attribute_columns
-            .iter()
-            .map(|&column| {
-                checked_cell_text(&row[column], row_number, start_column as usize + column + 1)
-                    .map(|text| text.trim().to_owned())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        candidates.push(WorkPackageCandidate {
-            hierarchy_code,
-            attributes,
-        });
+fn checked_header(
+    cell: &Data,
+    row: usize,
+    column: usize,
+    seen: &mut HashSet<String>,
+) -> Result<String, ImportError> {
+    let name = checked_cell_text(cell, row, column)?.trim().to_owned();
+    if name.is_empty() {
+        return Err(ImportError::BlankColumnHeader { column });
     }
+    if !seen.insert(name.clone()) {
+        return Err(ImportError::DuplicateColumnHeader(name));
+    }
+    Ok(name)
+}
 
-    let tree = build_work_packages(candidates).map_err(ImportError::InvalidHierarchy)?;
-    WorkBreakdownStructure::new(tree, attribute_names).map_err(ImportError::InvalidAttributes)
+fn parse_candidate(
+    row: &[Data],
+    row_number: usize,
+    start_column: usize,
+    columns: &WorksheetColumns,
+) -> Result<WorkPackageCandidate, ImportError> {
+    let hierarchy_code = parse_hierarchy_code(
+        &row[columns.code],
+        row_number,
+        start_column + columns.code + 1,
+    )?;
+    let attributes = columns
+        .attributes
+        .iter()
+        .map(|&column| {
+            checked_cell_text(&row[column], row_number, start_column + column + 1)
+                .map(|text| text.trim().to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(WorkPackageCandidate {
+        hierarchy_code,
+        attributes,
+    })
+}
+
+fn parse_hierarchy_code(
+    cell: &Data,
+    row: usize,
+    column: usize,
+) -> Result<HierarchyCode, ImportError> {
+    let code_text = hierarchy_code_text(cell, row, column)?;
+    if code_text.is_empty() {
+        return Err(ImportError::EmptyRequiredCell(format!(
+            "Hierarchy Code at row {}",
+            row
+        )));
+    }
+    HierarchyCode::parse(&code_text)
+        .map_err(|error| ImportError::MalformedHierarchyCode(error.value().to_owned()))
+}
+
+fn hierarchy_code_text(cell: &Data, row: usize, column: usize) -> Result<String, ImportError> {
+    match cell {
+        Data::Float(value) if value.is_finite() => {
+            let rounded = format!("{value:.14}");
+            Ok(rounded
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned())
+        }
+        cell => Ok(checked_cell_text(cell, row, column)?.trim().to_owned()),
+    }
 }
 
 fn checked_cell_text(cell: &Data, row: usize, column: usize) -> Result<String, ImportError> {
@@ -184,92 +233,6 @@ fn checked_cell_text(cell: &Data, row: usize, column: usize) -> Result<String, I
         Data::DateTime(value) => value.to_string(),
         Data::DurationIso(value) => value.clone(),
     })
-}
-fn build_work_packages(
-    candidates: Vec<WorkPackageCandidate>,
-) -> Result<Tree<WorkPackageData>, Vec<HierarchyValidationError>> {
-    if candidates.is_empty() {
-        return Err(vec![HierarchyValidationError::EmptyList]);
-    }
-
-    let mut candidates: Vec<_> = candidates.into_iter().enumerate().collect();
-    candidates.sort_by(|(_, left), (_, right)| left.hierarchy_code.cmp(&right.hierarchy_code));
-    let mut builders = Vec::with_capacity(candidates.len());
-    let mut child_indices: Vec<Vec<usize>> = Vec::with_capacity(candidates.len());
-    let mut by_code: HashMap<HierarchyCode, usize> = HashMap::new();
-    let mut orphans = Vec::new();
-    let mut errors = Vec::new();
-
-    for (input_index, candidate) in candidates {
-        let code = candidate.hierarchy_code;
-        if code.is_empty() {
-            errors.push(HierarchyValidationError::InvalidHierarchyCode { index: input_index });
-            continue;
-        }
-        if by_code.contains_key(&code) {
-            errors.push(HierarchyValidationError::DuplicateHierarchyCode(code));
-            continue;
-        }
-
-        let parent = code.parent();
-        let parent_index = parent
-            .as_ref()
-            .and_then(|parent_code| by_code.get(parent_code))
-            .copied();
-        if let Some(parent_index) = parent_index {
-            child_indices[parent_index].push(builders.len());
-        } else {
-            orphans.push((code.clone(), parent));
-        }
-        by_code.insert(code.clone(), builders.len());
-        builders.push(Some(NodeBuilder::new(WorkPackageData::new(
-            code,
-            candidate.attributes,
-        ))));
-        child_indices.push(Vec::new());
-    }
-
-    if orphans.len() > 1 {
-        let root_depth = orphans
-            .iter()
-            .map(|(code, _)| code.segments().len())
-            .min()
-            .expect("multiple orphans have a minimum depth");
-        let shortest_count = orphans
-            .iter()
-            .filter(|(code, _)| code.segments().len() == root_depth)
-            .count();
-        for (code, parent) in orphans {
-            if code.segments().len() == root_depth {
-                if shortest_count > 1 {
-                    errors.push(HierarchyValidationError::DuplicateRoot(code));
-                }
-            } else {
-                errors.push(HierarchyValidationError::MissingParent {
-                    code,
-                    parent: parent.expect("a longer orphan has a parent code"),
-                });
-            }
-        }
-    }
-
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-
-    // Children follow their parents in numeric preorder, so assemble builders bottom-up.
-    for index in (0..builders.len()).rev() {
-        let children = child_indices[index]
-            .iter()
-            .map(|&child| builders[child].take().expect("each child has one parent"))
-            .collect();
-        builders[index]
-            .as_mut()
-            .expect("parent builder is not yet attached")
-            .children = children;
-    }
-    let root = builders[0].take().expect("a valid hierarchy has one root");
-    Ok(root.build())
 }
 
 #[cfg(test)]
