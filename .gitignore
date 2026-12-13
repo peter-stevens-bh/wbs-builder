@@ -1,6 +1,9 @@
 spec/
 target/
 dist/
-.specify
+/.specify/*
+!/.specify/memory/
+/.specify/memory/*
+!/.specify/memory/constitution.md
 .github/
 specs
