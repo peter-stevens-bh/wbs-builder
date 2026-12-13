@@ -11,6 +11,7 @@ use tree_struct::Node;
 const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
 const SEPARATOR_WIDTH: f32 = 1.0;
 const TABLE_BORDER_WIDTH: f32 = 2.0;
+const RESIZE_HIT_MARGIN: f32 = 4.0;
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -148,7 +149,9 @@ fn separator_at(
         } else {
             (x, SEPARATOR_WIDTH)
         };
-        if position.x >= line_start && position.x < line_start + line_width {
+        if position.x >= line_start - RESIZE_HIT_MARGIN
+            && position.x < line_start + line_width + RESIZE_HIT_MARGIN
+        {
             return Some(index);
         }
         x += SEPARATOR_WIDTH;
@@ -538,7 +541,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn separator_hit_testing_excludes_cells_and_respects_the_viewport() {
+    fn separator_hit_testing_includes_nearby_pixels_and_respects_the_viewport() {
         let bounds = Rectangle {
             x: 100.0,
             y: 10.0,
@@ -546,20 +549,21 @@ mod tests {
             height: 100.0,
         };
         let viewport = Rectangle {
-            x: 180.0,
+            x: 178.0,
             y: 20.0,
-            width: 120.0,
+            width: 122.0,
             height: 70.0,
         };
         let widths = [80.0, 80.0, 80.0];
         for (x, expected) in [
-            (179.9, None),
-            (180.0, Some(0)),
-            (180.9, Some(0)),
-            (181.0, None),
-            (260.9, None),
-            (261.0, Some(1)),
-            (262.0, None),
+            (177.9, None),
+            (178.0, Some(0)),
+            (184.9, Some(0)),
+            (185.0, None),
+            (256.9, None),
+            (257.0, Some(1)),
+            (265.9, Some(1)),
+            (266.0, None),
             (340.0, None),
         ] {
             assert_eq!(
@@ -572,7 +576,19 @@ mod tests {
             None
         );
         assert_eq!(
-            separator_at(Point::new(340.0, 50.0), bounds, bounds, &widths),
+            separator_at(Point::new(175.9, 50.0), bounds, bounds, &widths),
+            None
+        );
+        assert_eq!(
+            separator_at(Point::new(176.0, 50.0), bounds, bounds, &widths),
+            Some(0)
+        );
+        assert_eq!(
+            separator_at(Point::new(335.9, 50.0), bounds, bounds, &widths),
+            None
+        );
+        assert_eq!(
+            separator_at(Point::new(336.0, 50.0), bounds, bounds, &widths),
             Some(2)
         );
         assert_eq!(
