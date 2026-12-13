@@ -26,6 +26,6 @@ mod tests {
         for (x, y) in [(0, 0), (10, 10), (32, 5), (10, 32)] {
             assert_eq!(RGBA[((y * SIZE + x) * 4 + 3) as usize], 0);
         }
-        assert!(RGBA.chunks_exact(4).any(|pixel| pixel[3] == 255));
+        assert!(RGBA.as_chunks::<4>().0.iter().any(|pixel| pixel[3] == 255));
     }
 }

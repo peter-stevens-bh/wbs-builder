@@ -177,6 +177,32 @@ The WBS owns schema and value updates. Because `tree_struct` has no safe mutable
 API for its pinned nodes, Save rebuilds the tree without changing hierarchy codes,
 preorder, or parent/child relationships.
 
+## Editing and Inserting Rows
+
+In Grid view, click an attribute cell to begin editing it in place. The text caret follows
+the clicked character position, including after horizontal or vertical scrolling. Click
+another cell or press Enter to commit the draft; Escape cancels it. Tab and Shift+Tab save
+and move between cells. The hierarchy-code column is read-only. Use **Edit > Undo** or
+Ctrl+Z to undo the most recent committed cell edit. Undoing while a draft is active operates
+on that draft instead.
+
+Drag an actual column separator to resize Grid view; the cursor changes to a horizontal
+resize indicator over the separator. The outer table border has the same column-separator
+color and a slightly thicker line. Column widths remain in place when switching views or
+adding attributes; a successful import resets them and a failed import preserves them.
+
+Right-click a row to open **New parent** or **Add child**. **New parent** replaces the
+selected row's position with a new empty node and makes the selected row and its
+descendants children of that node; siblings remain in place. **Add child** inserts a
+new empty node as the first child of the selected row. These commands are available on
+the root and on non-root rows. After either action, the table and tree refresh and the
+new node is selected.
+
+New and edited values are retained in memory for the current application session. Reloading
+the browser, closing the native application, or successfully importing another workbook
+discards them. Failed imports leave the current workbook and edit history unchanged.
+Workbook export and persistence to disk are not yet available.
+
 ## Menu Controls
 
 These are the implemented controls; actual browser focus behavior remains unverified:

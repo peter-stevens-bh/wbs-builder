@@ -64,6 +64,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     .into()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shell(
     state: ShellState,
     workspace: (

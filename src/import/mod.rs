@@ -387,7 +387,7 @@ mod tests {
                 2,
             ),
             (
-                worksheet(&[&[text("Hierarchy Code")], &[error_cell.clone()]]),
+                worksheet(&[&[text("Hierarchy Code")], std::slice::from_ref(&error_cell)]),
                 2,
                 1,
             ),

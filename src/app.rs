@@ -2008,8 +2008,10 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn window_controls_are_keyboard_accessible_in_both_directions() {
-        let mut state = ShellState::default();
-        state.expanded = true;
+        let mut state = ShellState {
+            expanded: true,
+            ..ShellState::default()
+        };
         reduce(&mut state, Action::Toggle(MenuId::Help));
         reduce(&mut state, Action::Tab(false));
         assert_eq!(state.open_menu, None);
