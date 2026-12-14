@@ -14,13 +14,13 @@ pub(crate) mod wbs_table;
 
 const INK: Color = color!(0xe5e5e5);
 const MUTED: Color = color!(0x9da7b3);
-const ACCENT: Color = color!(0x0078d4);
+pub(crate) const ACCENT: Color = color!(0x0078d4);
 const ACCENT_HOVER: Color = color!(0x094771);
 const ACCENT_FOCUS: Color = color!(0x3794ff);
 const PAGE: Color = color!(0x1e1e1e);
 const BAR: Color = color!(0x181818);
 const MENU_BAR_HIGHLIGHT: Color = color!(0x303030);
-const PANEL: Color = color!(0x252526);
+pub(crate) const PANEL: Color = color!(0x252526);
 const LINE: Color = color!(0x454545);
 const DISABLED: Color = color!(0x858585);
 const OVERLAY: Color = color!(0x000000);

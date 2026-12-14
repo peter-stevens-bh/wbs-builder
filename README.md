@@ -177,6 +177,10 @@ The WBS owns schema and value updates. Because `tree_struct` has no safe mutable
 API for its pinned nodes, Save rebuilds the tree without changing hierarchy codes,
 preorder, or parent/child relationships.
 
+The reusable Iced table implementation is kept in `src/ui/components/stdwidget_table.rs`.
+WBS-specific cells and row actions are adapters in `src/view/wbs_table.rs`; new Iced
+components should follow the same module and port/adapter convention.
+
 ## Editing and Inserting Rows
 
 In Grid view, click an attribute cell to begin editing it in place. The text caret follows

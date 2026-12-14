@@ -1,22 +1,20 @@
 use super::{
-    ACCENT, ACCENT_HOVER, INK, PANEL, attribute_input_style, control_style, panel_style,
-    workspace_content,
+    ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style, workspace_content,
 };
 use crate::app::{AttributeEditor, AttributeTarget, Message};
 use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData};
-use iced::advanced::Renderer as _;
-use iced::advanced::widget::{Operation, Tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
-use iced::widget::{
-    Space, button, column, container, mouse_area, opaque, row, stack, table, text, text_input,
+use crate::ui::components::stdwidget_table::{
+    TableColumn, TableOptions, column_header as component_column_header, stdwidget_table,
 };
-use iced::{Border, Element, Event, Fill, Length, Point, Rectangle, Size, Theme, Vector};
+use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
+use iced::widget::{
+    Space, button, column, container, mouse_area, opaque, row, stack, text, text_input,
+};
+use iced::{Element, Event, Fill, Length, Point, Rectangle, Size, Theme};
 use tree_struct::Node;
 
 const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
-const SEPARATOR_WIDTH: f32 = 1.0;
-const TABLE_BORDER_WIDTH: f32 = 2.0;
-const RESIZE_HIT_MARGIN: f32 = 4.0;
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -100,230 +98,36 @@ pub(super) fn content(
         .map(|node| (node.content.clone(), hierarchy_depth(node)))
         .collect::<Vec<_>>();
     let hierarchy_selection = selected.cloned();
-    let mut columns = vec![
-        table::column(
-            column_header("Hierarchy Code", column_widths[0]),
-            move |(package, depth): (WorkPackageData, usize)| {
-                hierarchy_code_cell(&package, depth, hierarchy_selection.as_ref())
-            },
-        )
-        .width(column_widths[0]),
-    ];
+    let mut columns = vec![TableColumn::new(
+        component_column_header("Hierarchy Code", column_widths[0]),
+        column_widths[0],
+        move |(package, depth): (WorkPackageData, usize)| {
+            hierarchy_code_cell(&package, depth, hierarchy_selection.as_ref())
+        },
+    )];
     for (index, name) in wbs.attribute_names().iter().enumerate() {
         let name = name.clone();
         let editor = editor.cloned();
         let selected = selected.cloned();
-        columns.push(
-            table::column(
-                column_header(&name, column_widths[index + 1]),
-                move |(package, _): (WorkPackageData, usize)| {
-                    attribute_cell(&package, &name, index, editor.as_ref(), selected.as_ref())
-                },
-            )
-            .width(column_widths[index + 1]),
-        );
+        columns.push(TableColumn::new(
+            component_column_header(&name, column_widths[index + 1]),
+            column_widths[index + 1],
+            move |(package, _): (WorkPackageData, usize)| {
+                attribute_cell(&package, &name, index, editor.as_ref(), selected.as_ref())
+            },
+        ));
     }
-    let table_width = column_widths.iter().sum::<f32>()
-        + column_widths.len().saturating_sub(1) as f32 * SEPARATOR_WIDTH;
-    let table = table::table(columns, rows)
-        .width(table_width)
-        .padding(0)
-        .separator(SEPARATOR_WIDTH);
-    let table = Element::new(ResizableTable {
-        content: table.into(),
-        column_widths: column_widths.to_vec(),
-        enabled: editor.is_none(),
-    });
+    let table = stdwidget_table(
+        columns,
+        rows,
+        TableOptions::new(editor.is_none(), Message::StartColumnResize),
+    );
     let hint = if editor.is_some() {
         "Enter to save · Esc to cancel"
     } else {
         "Click a cell to edit"
     };
     workspace_content(table, import_error, hint, editor.is_none())
-}
-
-fn table_border(theme: &Theme) -> Border {
-    Border {
-        color: theme.extended_palette().background.strong.color,
-        width: TABLE_BORDER_WIDTH,
-        ..Border::default()
-    }
-}
-
-fn separator_at(
-    position: Point,
-    bounds: Rectangle,
-    viewport: Rectangle,
-    widths: &[f32],
-) -> Option<usize> {
-    if !bounds.contains(position) || !viewport.contains(position) {
-        return None;
-    }
-    let mut x = bounds.x;
-    for (index, width) in widths.iter().enumerate() {
-        x += width;
-        let (line_start, line_width) = if index + 1 == widths.len() {
-            (x - TABLE_BORDER_WIDTH, TABLE_BORDER_WIDTH)
-        } else {
-            (x, SEPARATOR_WIDTH)
-        };
-        if position.x >= line_start - RESIZE_HIT_MARGIN
-            && position.x < line_start + line_width + RESIZE_HIT_MARGIN
-        {
-            return Some(index);
-        }
-        x += SEPARATOR_WIDTH;
-    }
-    None
-}
-
-struct ResizableTable {
-    content: Element<'static, Message>,
-    column_widths: Vec<f32>,
-    enabled: bool,
-}
-
-impl Widget<Message, Theme, iced::Renderer> for ResizableTable {
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &iced::Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut Tree,
-        layout: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
-    }
-
-    fn update(
-        &mut self,
-        tree: &mut Tree,
-        event: &Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        if self.enabled
-            && matches!(
-                event,
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-            )
-            && let Some(index) = cursor.position().and_then(|position| {
-                separator_at(position, layout.bounds(), *viewport, &self.column_widths)
-            })
-        {
-            shell.publish(Message::StartColumnResize(index));
-            shell.capture_event();
-            return;
-        }
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        if self.enabled
-            && cursor.position().is_some_and(|position| {
-                separator_at(position, layout.bounds(), *viewport, &self.column_widths).is_some()
-            })
-        {
-            return mouse::Interaction::ResizingHorizontally;
-        }
-        self.content.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
-    }
-
-    fn draw(
-        &self,
-        tree: &Tree,
-        renderer: &mut iced::Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: layout.bounds(),
-                border: table_border(theme),
-                ..renderer::Quad::default()
-            },
-            iced::Color::TRANSPARENT,
-        );
-    }
-
-    fn overlay<'a>(
-        &'a mut self,
-        tree: &'a mut Tree,
-        layout: Layout<'a>,
-        renderer: &iced::Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'a, Message, Theme, iced::Renderer>> {
-        self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-        )
-    }
 }
 
 fn hierarchy_code_cell(
@@ -587,19 +391,6 @@ fn translated_mouse_move(event: &Event, cursor: mouse::Cursor) -> Option<Event> 
     }
 }
 
-fn column_header(name: &str, width: f32) -> Element<'static, Message> {
-    container(
-        container(text(name.to_owned()).size(14).color(ACCENT))
-            .padding([0, 16])
-            .width(Fill),
-    )
-    .width(width)
-    .padding([8, 0])
-    .style(|_| container::Style::default().background(PANEL))
-    .clip(true)
-    .into()
-}
-
 fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
     let line = |width, height| {
         container(Space::new().width(width).height(height))
@@ -618,78 +409,6 @@ fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn separator_hit_testing_includes_nearby_pixels_and_respects_the_viewport() {
-        let bounds = Rectangle {
-            x: 100.0,
-            y: 10.0,
-            width: 242.0,
-            height: 100.0,
-        };
-        let viewport = Rectangle {
-            x: 178.0,
-            y: 20.0,
-            width: 122.0,
-            height: 70.0,
-        };
-        let widths = [80.0, 80.0, 80.0];
-        for (x, expected) in [
-            (177.9, None),
-            (178.0, Some(0)),
-            (184.9, Some(0)),
-            (185.0, None),
-            (256.9, None),
-            (257.0, Some(1)),
-            (265.9, Some(1)),
-            (266.0, None),
-            (340.0, None),
-        ] {
-            assert_eq!(
-                separator_at(Point::new(x, 50.0), bounds, viewport, &widths),
-                expected
-            );
-        }
-        assert_eq!(
-            separator_at(Point::new(180.0, 15.0), bounds, viewport, &widths),
-            None
-        );
-        assert_eq!(
-            separator_at(Point::new(175.9, 50.0), bounds, bounds, &widths),
-            None
-        );
-        assert_eq!(
-            separator_at(Point::new(176.0, 50.0), bounds, bounds, &widths),
-            Some(0)
-        );
-        assert_eq!(
-            separator_at(Point::new(335.9, 50.0), bounds, bounds, &widths),
-            None
-        );
-        assert_eq!(
-            separator_at(Point::new(336.0, 50.0), bounds, bounds, &widths),
-            Some(2)
-        );
-        assert_eq!(
-            separator_at(Point::new(341.9, 50.0), bounds, bounds, &widths),
-            Some(2)
-        );
-        assert_eq!(
-            separator_at(Point::new(342.0, 50.0), bounds, bounds, &widths),
-            None
-        );
-    }
-
-    #[test]
-    fn outer_border_matches_the_table_separator_color_and_is_thicker() {
-        let theme = Theme::Dark;
-        let border = table_border(&theme);
-        assert_eq!(
-            border.color,
-            theme.extended_palette().background.strong.color
-        );
-        assert!(border.width > SEPARATOR_WIDTH);
-    }
 
     #[test]
     fn mouse_motion_uses_scrolled_content_coordinates() {
