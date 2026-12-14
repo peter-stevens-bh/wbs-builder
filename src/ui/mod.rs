@@ -31,7 +31,7 @@ impl MenuId {
         use CommandId::*;
         match self {
             Self::File => &[New, Open, Import, Save],
-            Self::Edit => &[Undo, Redo],
+            Self::Edit => &[Undo, Redo, Attributes],
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::View => &[ToggleExpanded, ToggleTree],
             #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
@@ -49,6 +49,7 @@ pub(crate) enum CommandId {
     Save,
     Undo,
     Redo,
+    Attributes,
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     ToggleExpanded,
     ToggleTree,
@@ -64,6 +65,7 @@ impl CommandId {
             Self::Save => "Save",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
+            Self::Attributes => "Attributes",
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => "Expanded",
             Self::ToggleTree => "Tree view",
@@ -73,7 +75,7 @@ impl CommandId {
 
     pub(crate) fn enabled(self) -> bool {
         match self {
-            Self::Import | Self::About | Self::ToggleTree | Self::Undo => true,
+            Self::Import | Self::About | Self::ToggleTree | Self::Undo | Self::Attributes => true,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => true,
             _ => false,
@@ -86,6 +88,7 @@ pub(crate) enum FocusTarget {
     Menu(MenuId),
     Command(CommandId),
     AboutClose,
+    AttributesClose,
     #[cfg(target_os = "windows")]
     Window(WindowControl),
 }
@@ -109,6 +112,7 @@ pub(crate) struct ShellState {
     pub(crate) open_menu: Option<MenuId>,
     pub(crate) focused_target: Option<FocusTarget>,
     pub(crate) about_open: bool,
+    pub(crate) attributes_open: bool,
     pub(crate) view_mode: ViewMode,
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     pub(crate) expanded: bool,
@@ -120,6 +124,7 @@ impl Default for ShellState {
             open_menu: None,
             focused_target: None,
             about_open: false,
+            attributes_open: false,
             view_mode: ViewMode::Grid,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             expanded: false,
@@ -137,6 +142,7 @@ pub(crate) enum Action {
     Escape,
     Outside,
     CloseAbout,
+    CloseAttributes,
     Tab(bool),
     FocusEntered(bool),
     FocusLeft,

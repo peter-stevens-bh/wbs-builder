@@ -156,6 +156,10 @@ discarding the current WBS.
 
 ## Editing Attributes
 
+Select **Edit > Attributes** to inspect the current attribute names in workbook
+order. The read-only dialog is also available before importing a workbook; close
+it with **Close** or Escape.
+
 After importing a workbook, select **Add attribute**, enter a unique, non-empty name,
 and select **Save** (or press Enter). Names are trimmed; every work package receives an
 empty value for the new column. Click an attribute cell to edit its value in place;

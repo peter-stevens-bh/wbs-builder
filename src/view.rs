@@ -2,7 +2,7 @@ use crate::app::{App, AttributeEditor, AttributeTarget, Message};
 use crate::model::WorkBreakdownStructure;
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::components::stdwidget_wbs_table;
+use crate::ui::components::{stdwidget_attribute_editor, stdwidget_wbs_table};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
@@ -151,6 +151,14 @@ fn shell(
     if state.about_open {
         layers = layers.push(about_panel(state));
     }
+    if state.attributes_open {
+        let names = wbs.map_or(&[][..], WorkBreakdownStructure::attribute_names);
+        layers = layers.push(modal_overlay(stdwidget_attribute_editor::panel(
+            names,
+            Message::Action(Action::CloseAttributes),
+            state.focused_target == Some(FocusTarget::AttributesClose),
+        )));
+    }
     #[cfg(target_os = "windows")]
     let editing = attribute_editor.is_some();
     if let Some(editor) = attribute_editor
@@ -159,7 +167,7 @@ fn shell(
         layers = layers.push(attribute_editor_panel(editor, attribute_error, wbs));
     }
     #[cfg(target_os = "windows")]
-    if expanded && !maximized && !state.about_open && !editing {
+    if expanded && !maximized && !state.about_open && !state.attributes_open && !editing {
         layers = layers.push(resize_edges());
     }
     layers.into()

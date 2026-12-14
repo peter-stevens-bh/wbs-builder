@@ -147,6 +147,7 @@ impl App {
             }
             Message::AttributeInput(value) => self.update_attribute_input(value),
             Message::SaveAttribute => self.save_attribute(),
+            Message::Undo if self.shell.attributes_open => Task::none(),
             Message::Undo => self.undo(),
             Message::CancelAttribute => {
                 self.close_attribute_editor();
@@ -231,6 +232,9 @@ impl App {
     }
 
     fn handle_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        if self.shell.attributes_open {
+            return self.menu_key(key, modifiers);
+        }
         if self.table.context_menu.is_some()
             && key == keyboard::Key::Named(keyboard::key::Named::Escape)
         {
@@ -277,6 +281,11 @@ impl App {
     }
 
     fn handle_action(&mut self, action: Action) -> Task<Message> {
+        if self.shell.attributes_open {
+            reduce(&mut self.shell, action);
+            (self.sync_focus)(self.shell);
+            return Task::none();
+        }
         let action = if action == Action::Activate
             && let Some(FocusTarget::Command(command)) = self.shell.focused_target
             && self.shell.open_menu.is_some()
@@ -285,6 +294,16 @@ impl App {
         } else {
             action
         };
+        let mut pending = Task::none();
+        if action == Action::Execute(CommandId::Attributes)
+            && self.shell.open_menu == Some(MenuId::Edit)
+            && self.inline_editor_open()
+        {
+            pending = self.save_attribute();
+            if self.attribute_editor.is_some() {
+                return iced::widget::operation::focus("attribute-editor");
+            }
+        }
         if action == Action::Execute(CommandId::Undo) && self.shell.open_menu == Some(MenuId::Edit)
         {
             close_menu(&mut self.shell);
@@ -325,11 +344,15 @@ impl App {
             return self.toggle_expanded();
         }
         reduce(&mut self.shell, action);
+        if self.shell.attributes_open {
+            self.table.stop_resize();
+            self.table.context_menu = None;
+        }
         if self.shell.view_mode != ViewMode::Grid {
             self.table.stop_resize();
         }
         (self.sync_focus)(self.shell);
-        Task::none()
+        pending
     }
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -454,6 +477,7 @@ impl App {
         if self.shell.view_mode == ViewMode::Grid
             && self.shell.open_menu.is_none()
             && !self.shell.about_open
+            && !self.shell.attributes_open
             && self.attribute_editor.is_none()
             && let Err(error) = self.table.start_resize(index)
         {
@@ -463,7 +487,7 @@ impl App {
     }
 
     fn open_row_menu(&mut self, code: HierarchyCode) -> Task<Message> {
-        if self.modal_editor_open() || self.shell.about_open {
+        if self.modal_editor_open() || self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
         if self.wbs.as_ref().and_then(|wbs| wbs.node(&code)).is_none() {
@@ -895,6 +919,10 @@ fn forward_editor_escape(
 }
 
 pub(crate) fn reduce(state: &mut ShellState, action: Action) {
+    if state.attributes_open {
+        reduce_attributes(state, action);
+        return;
+    }
     if state.about_open {
         reduce_about(state, action);
         return;
@@ -923,7 +951,21 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
             state.open_menu = None;
             state.focused_target = None;
         }
-        Action::CloseAbout => {}
+        Action::CloseAbout | Action::CloseAttributes => {}
+    }
+}
+
+fn reduce_attributes(state: &mut ShellState, action: Action) {
+    match action {
+        Action::Escape | Action::CloseAttributes | Action::Activate => {
+            state.attributes_open = false;
+            state.focused_target = Some(FocusTarget::Menu(MenuId::Edit));
+        }
+        Action::FocusLeft => state.focused_target = None,
+        Action::FocusEntered(_) | Action::Tab(_) => {
+            state.focused_target = Some(FocusTarget::AttributesClose)
+        }
+        _ => {}
     }
 }
 
@@ -989,7 +1031,11 @@ fn move_command(state: &mut ShellState, reverse: bool) {
 }
 
 fn execute_command(state: &mut ShellState, command: CommandId) {
-    if command == CommandId::ToggleTree && state.open_menu == Some(MenuId::View) {
+    if command == CommandId::Attributes && state.open_menu == Some(MenuId::Edit) {
+        state.open_menu = None;
+        state.attributes_open = true;
+        state.focused_target = Some(FocusTarget::AttributesClose);
+    } else if command == CommandId::ToggleTree && state.open_menu == Some(MenuId::View) {
         state.view_mode = match state.view_mode {
             ViewMode::Grid => ViewMode::Tree,
             ViewMode::Tree => ViewMode::Grid,
@@ -1071,6 +1117,7 @@ fn active_menu(state: &ShellState) -> Option<MenuId> {
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn tab_exits(state: ShellState, reverse: bool) -> bool {
     !state.about_open
+        && !state.attributes_open
         && active_menu(&state)
             .is_none_or(|menu| menu == if reverse { MenuId::File } else { MenuId::Help })
 }
@@ -2027,6 +2074,81 @@ mod tests {
             assert!(!state.about_open);
             assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Help)));
         }
+    }
+
+    #[test]
+    fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
+        for mut app in [App::new(|| {}, |_| {}), attribute_app()] {
+            let before = app.wbs.clone();
+            let widths = app.table.column_widths.clone();
+            let _ = app.update(Message::Action(Action::Execute(CommandId::Attributes)));
+            assert!(!app.shell.attributes_open);
+
+            let _ = app.update(Message::Action(Action::Toggle(MenuId::Edit)));
+            let _ = app.update(Message::Action(Action::MoveCommand(true)));
+            let _ = app.update(Message::Action(Action::Activate));
+            assert!(app.shell.attributes_open);
+            assert_eq!(app.shell.open_menu, None);
+            assert_eq!(app.shell.focused_target, Some(FocusTarget::AttributesClose));
+            assert!(!tab_exits(app.shell, false));
+            assert!(!tab_exits(app.shell, true));
+
+            let _ = app.update(Message::Action(Action::Toggle(MenuId::View)));
+            let _ = app.update(Message::Action(Action::Tab(false)));
+            let _ = app.update(Message::Undo);
+            assert!(app.shell.attributes_open);
+            assert_eq!(app.shell.open_menu, None);
+            assert_eq!(app.wbs, before);
+            assert_eq!(app.table.column_widths, widths);
+
+            let _ = app.update(Message::Action(Action::CloseAttributes));
+            assert!(!app.shell.attributes_open);
+            assert_eq!(
+                app.shell.focused_target,
+                Some(FocusTarget::Menu(MenuId::Edit))
+            );
+            assert_eq!(app.wbs, before);
+        }
+    }
+
+    #[test]
+    fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
+        let mut app = attribute_app();
+        let code = HierarchyCode::parse("1.2").unwrap();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Abstract".to_owned(),
+        });
+        let _ = app.update(Message::AttributeInput("Updated".to_owned()));
+        let _ = app.update(Message::Action(Action::Toggle(MenuId::Edit)));
+        let _ = app.update(Message::Action(Action::Execute(CommandId::Attributes)));
+        assert!(app.shell.attributes_open);
+        assert!(app.attribute_editor.is_none());
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Updated")
+        );
+        assert!(app.can_undo());
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Updated")
+        );
+
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Escape),
+            keyboard::Modifiers::default(),
+        );
+        assert!(!app.shell.attributes_open);
+        assert_eq!(
+            app.shell.focused_target,
+            Some(FocusTarget::Menu(MenuId::Edit))
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Project")
+        );
     }
 
     #[test]
