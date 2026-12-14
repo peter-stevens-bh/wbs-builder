@@ -107,13 +107,14 @@ hierarchy checks pass. Workbook import, application storage, and rendering use t
 Rendering follows preorder and calculates indentation from tree depth rather than code length.
 `tree_struct` is the sole owner of parent/child relationships; no parallel shared-node
 representation or stored relationship IDs are maintained.
-Generic attributes store ordered attribute names on the WBS and read-only values on
-each work package. `WorkPackageData` contains only a hierarchy code and attribute values;
+Attribute definitions are ordered and identified by GUID-backed IDs. Each work
+package stores its values in a map keyed by those IDs. `WorkPackageData` contains
+only a hierarchy code and attribute values;
 fixed Abstract/Description fields and work-package UUIDs have been removed.
 `attribute(&code, name)` provides named lookup, and `parent_code` / `child_codes`
 derive relationship codes from tree links. WBS construction validates unique, non-empty
 attribute names and matching value counts on every node. Rendering shows Hierarchy Code
-followed by all attributes in workbook order, with aligned column headers and horizontal
+followed by all attributes in definition order, with aligned column headers and horizontal
 and vertical scrolling. Hierarchy-only workbooks display codes without attribute columns.
 Preorder traversal and tree-link indentation are preserved.
 WebAssembly enables Iced's `web-colors` feature so its palette matches the native
@@ -140,7 +141,8 @@ row contains column headers:
 
 - `Hierarchy Code` is mandatory and may appear in any column. `Code` is accepted
   for compatibility with existing workbooks. Header matching is case-sensitive.
-- Every other column defines an optional attribute, in worksheet order.
+- Every other column supplies an optional attribute; previously unknown names
+  are added in worksheet order.
 - Headers are trimmed and must be non-empty and unique. Supplying both hierarchy
   header aliases is an error.
 - Attribute values are stored as trimmed strings; empty cells are valid, including
@@ -156,13 +158,18 @@ discarding the current WBS.
 
 ## Editing Attributes
 
-Select **Edit > Attributes** to inspect the current attribute names in workbook
-order. The read-only dialog is also available before importing a workbook; close
-it with **Close** or Escape.
+Select **Edit > Attributes** or **Add attribute** to manage Text definitions,
+even before importing a workbook. Select a row and choose **Insert** (also
+available by right-clicking a row) to add a definition below it. With no
+selection, Insert appends. Enter a unique, non-empty name and choose **Save**;
+names are trimmed and every work package receives an empty value. **Cancel** or
+Escape discards the draft. Ctrl+Up/Down selects rows, F2 inserts, and F9
+saves. Renaming, removal, and other types are not yet available.
+Workbook import retains existing definitions and their IDs in order, and appends
+new workbook names as Text definitions; existing names missing from the workbook
+receive empty values.
 
-After importing a workbook, select **Add attribute**, enter a unique, non-empty name,
-and select **Save** (or press Enter). Names are trimmed; every work package receives an
-empty value for the new column. Click an attribute cell to edit its value in place;
+Click an attribute cell to edit its value in place;
 the caret appears at the clicked position. Click another cell or press Enter to save,
 or press Escape to discard the current draft. Tab and Shift+Tab save and move between cells.
 Empty values are valid, and entered value whitespace is preserved.
@@ -174,9 +181,10 @@ undone as one action. While editing a cell, undo applies to its draft instead.
 Successful imports clear undo history; failed imports preserve it.
 
 Edits update the in-memory WBS, not the source workbook; workbook export is not yet available.
-**Save** in the attribute editor applies the change to the loaded WBS only. Closing the
-application, reloading the browser, or successfully importing another workbook discards
-these edits; failed imports preserve the current WBS.
+**Save** in the definitions editor applies changes in memory. Closing the application
+or reloading the browser discards definitions and edits; successfully importing another
+workbook replaces work-package values but retains definitions. Failed imports preserve
+the current WBS and definitions.
 The WBS owns schema and value updates. Because `tree_struct` has no safe mutable-content
 API for its pinned nodes, Save rebuilds the tree without changing hierarchy codes,
 preorder, or parent/child relationships.

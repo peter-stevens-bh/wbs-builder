@@ -16,7 +16,7 @@ fn imports_workbook_fields_and_relationships() {
     assert_eq!(root.content.hierarchy_code.to_string(), "1.2");
     assert_eq!(wbs.attribute_names(), ["Abstract", "Description"]);
     assert_eq!(
-        root.content.attributes(),
+        wbs.ordered_values(&root.content),
         ["Project", "Project description"]
     );
     assert_eq!(

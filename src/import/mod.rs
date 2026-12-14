@@ -284,8 +284,14 @@ mod tests {
         );
         let nodes: Vec<_> = wbs.iter().collect();
         assert_eq!(nodes[0].content.hierarchy_code.to_string(), "1");
-        assert_eq!(nodes[0].content.attributes(), ["Root", "10", "false", ""]);
-        assert_eq!(nodes[1].content.attributes(), ["Child", "2.5", "true", ""]);
+        assert_eq!(
+            wbs.ordered_values(&nodes[0].content),
+            ["Root", "10", "false", ""]
+        );
+        assert_eq!(
+            wbs.ordered_values(&nodes[1].content),
+            ["Child", "2.5", "true", ""]
+        );
         assert_eq!(
             wbs.attribute(&nodes[1].content.hierarchy_code, "Owner"),
             Some("Child")

@@ -88,13 +88,13 @@ fn undo_cell(wbs: &mut WorkBreakdownStructure, edit: &CellEdit) -> Result<(), Un
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::WorkPackageData;
+    use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
 
     #[test]
     fn undo_tracks_original_nodes_through_overlapping_code_remaps() {
         let code = |value| HierarchyCode::parse(value).unwrap();
-        let package = |value| WorkPackageData::new(code(value), vec![value.to_owned()]);
+        let package = |value| WorkPackageSeed::new(code(value), vec![value.to_owned()]);
         let mut wbs = WorkBreakdownStructure::new(
             NodeBuilder::new(package("1"))
                 .child(NodeBuilder::new(package("1.1")))

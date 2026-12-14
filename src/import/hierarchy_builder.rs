@@ -1,11 +1,11 @@
 use super::{HierarchyValidationError, WorkPackageCandidate};
-use crate::model::{HierarchyCode, WorkPackageData};
+use crate::model::{HierarchyCode, WorkPackageSeed};
 use std::collections::HashMap;
 use tree_struct::{NodeBuilder, Tree};
 
 pub(super) fn build_work_packages(
     candidates: Vec<WorkPackageCandidate>,
-) -> Result<Tree<WorkPackageData>, Vec<HierarchyValidationError>> {
+) -> Result<Tree<WorkPackageSeed>, Vec<HierarchyValidationError>> {
     if candidates.is_empty() {
         return Err(vec![HierarchyValidationError::EmptyList]);
     }
@@ -20,7 +20,7 @@ pub(super) fn build_work_packages(
 }
 
 struct HierarchyBuilder {
-    builders: Vec<Option<NodeBuilder<WorkPackageData>>>,
+    builders: Vec<Option<NodeBuilder<WorkPackageSeed>>>,
     child_indices: Vec<Vec<usize>>,
     by_code: HashMap<HierarchyCode, usize>,
     orphans: Vec<(HierarchyCode, Option<HierarchyCode>)>,
@@ -63,14 +63,14 @@ impl HierarchyBuilder {
         }
         self.by_code.insert(code.clone(), self.builders.len());
         self.builders
-            .push(Some(NodeBuilder::new(WorkPackageData::new(
+            .push(Some(NodeBuilder::new(WorkPackageSeed::new(
                 code,
                 candidate.attributes,
             ))));
         self.child_indices.push(Vec::new());
     }
 
-    fn finish(mut self) -> Result<Tree<WorkPackageData>, Vec<HierarchyValidationError>> {
+    fn finish(mut self) -> Result<Tree<WorkPackageSeed>, Vec<HierarchyValidationError>> {
         self.validate_orphans();
         if !self.errors.is_empty() {
             return Err(self.errors);
@@ -100,7 +100,7 @@ impl HierarchyBuilder {
         }
     }
 
-    fn build_tree(mut self) -> Tree<WorkPackageData> {
+    fn build_tree(mut self) -> Tree<WorkPackageSeed> {
         // Children follow their parents in numeric preorder, so assemble builders bottom-up.
         for index in (0..self.builders.len()).rev() {
             self.attach_children(index);

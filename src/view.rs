@@ -43,6 +43,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
         .clone()
         .or_else(|| app.import_error.clone());
     let attribute_editor = app.attribute_editor.clone();
+    let definitions_draft = app.definitions_draft.clone();
     let attribute_error = app.attribute_error.clone();
     let can_undo = app.can_undo();
     let selected = app.table.selected.clone();
@@ -55,6 +56,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
             (wbs, column_widths, can_undo, selected.as_ref()),
             import_error.clone(),
             attribute_editor.clone(),
+            definitions_draft.clone(),
             attribute_error.clone(),
             size,
             context_menu,
@@ -76,6 +78,7 @@ fn shell(
     ),
     import_error: Option<String>,
     attribute_editor: Option<AttributeEditor>,
+    definitions_draft: Option<stdwidget_attribute_editor::State>,
     attribute_error: Option<String>,
     size: iced::Size,
     context_menu: Option<wbs_table::Position>,
@@ -151,13 +154,8 @@ fn shell(
     if state.about_open {
         layers = layers.push(about_panel(state));
     }
-    if state.attributes_open {
-        let names = wbs.map_or(&[][..], WorkBreakdownStructure::attribute_names);
-        layers = layers.push(modal_overlay(stdwidget_attribute_editor::panel(
-            names,
-            Message::Action(Action::CloseAttributes),
-            state.focused_target == Some(FocusTarget::AttributesClose),
-        )));
+    if let Some(draft) = &definitions_draft {
+        layers = layers.push(modal_overlay(stdwidget_attribute_editor::panel(draft)));
     }
     #[cfg(target_os = "windows")]
     let editing = attribute_editor.is_some();
@@ -380,7 +378,6 @@ fn attribute_editor_panel(
     wbs: Option<&WorkBreakdownStructure>,
 ) -> Element<'static, Message> {
     let title = match &editor.target {
-        AttributeTarget::New => "Add attribute".to_owned(),
         AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
         AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
     };
@@ -393,10 +390,7 @@ fn attribute_editor_panel(
         );
         content = content.push(package_editor_fields(wbs, &values));
     } else {
-        let placeholder = match editor.target {
-            AttributeTarget::New => "Attribute name",
-            _ => "Attribute value",
-        };
+        let placeholder = "Attribute value";
         content = content.push(
             text_input(placeholder, &editor.value)
                 .id("attribute-editor")
@@ -593,6 +587,10 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
         text("Import an .xls work breakdown to begin.")
             .size(15)
             .color(MUTED),
+        button(text("Add attribute").size(15))
+            .padding([8, 12])
+            .style(|_, status| control_style(status, false, true))
+            .on_press(Message::OpenAddAttribute),
     ]
     .spacing(16)
     .align_x(iced::Center);

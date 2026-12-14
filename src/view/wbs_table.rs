@@ -1,5 +1,7 @@
 use crate::app::AttributeEditor;
-use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData};
+use crate::model::{
+    AttributeDefinitions, AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
+};
 use tree_struct::Node;
 
 const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
@@ -34,6 +36,7 @@ pub(crate) struct TableRow {
 pub(crate) struct TableColumnModel {
     pub(crate) name: String,
     pub(crate) width: f32,
+    pub(crate) attribute_id: Option<AttributeId>,
 }
 
 pub(crate) struct TableModel<'a> {
@@ -57,12 +60,18 @@ impl<'a> TableModel<'a> {
                 depth: hierarchy_depth(node),
             })
             .collect();
-        let columns = std::iter::once("Hierarchy Code")
-            .chain(wbs.attribute_names().iter().map(String::as_str))
+        let columns = std::iter::once(("Hierarchy Code", None))
+            .chain(
+                wbs.definitions()
+                    .as_slice()
+                    .iter()
+                    .map(|definition| (definition.name.as_str(), Some(definition.id))),
+            )
             .enumerate()
-            .map(|(index, name)| TableColumnModel {
+            .map(|(index, (name, attribute_id))| TableColumnModel {
                 name: name.to_owned(),
                 width: column_widths[index],
+                attribute_id,
             })
             .collect();
         Self {
@@ -101,8 +110,21 @@ impl State {
         self.context_menu = None;
     }
 
-    pub(crate) fn add_attribute(&mut self) {
-        self.column_widths.push(ATTRIBUTE_COLUMN_WIDTH);
+    pub(crate) fn apply_definitions(
+        &mut self,
+        old: &AttributeDefinitions,
+        new: &AttributeDefinitions,
+    ) {
+        let mut widths = vec![self.column_widths[0]];
+        widths.extend(new.as_slice().iter().map(|definition| {
+            old.as_slice()
+                .iter()
+                .position(|old| old.id == definition.id)
+                .map_or(ATTRIBUTE_COLUMN_WIDTH, |index| {
+                    self.column_widths[index + 1]
+                })
+        }));
+        self.column_widths = widths;
     }
 
     pub(crate) fn move_cursor(&mut self, position: Position) {
@@ -148,6 +170,7 @@ fn hierarchy_depth(node: &Node<WorkPackageData>) -> usize {
 mod tests {
     use super::*;
     use crate::app::AttributeTarget;
+    use crate::model::WorkPackageSeed;
 
     #[test]
     fn table_model_preserves_rows_columns_and_editing_state() {
@@ -156,11 +179,11 @@ mod tests {
         let root = HierarchyCode::parse("1.2").unwrap();
         let child = HierarchyCode::parse("1.2.1").unwrap();
         let wbs = WorkBreakdownStructure::new(
-            NodeBuilder::new(WorkPackageData::new(
+            NodeBuilder::new(WorkPackageSeed::new(
                 root.clone(),
                 vec!["Root".into(), "Root detail".into()],
             ))
-            .child(NodeBuilder::new(WorkPackageData::new(
+            .child(NodeBuilder::new(WorkPackageSeed::new(
                 child.clone(),
                 vec!["Child".into(), String::new()],
             )))
@@ -197,14 +220,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(&root, 0), (&child, 1)]
         );
-        assert_eq!(model.rows[1].package.attributes(), ["Child", ""]);
+        assert_eq!(wbs.ordered_values(&model.rows[1].package), ["Child", ""]);
         assert_eq!(model.selected, Some(&child));
         assert_eq!(model.editor.unwrap().value, "Draft");
     }
 
     #[test]
     fn hierarchy_only_table_model_has_one_column() {
-        let root = WorkPackageData::new(HierarchyCode::parse("3.4").unwrap(), vec![]);
+        let root = WorkPackageSeed::new(HierarchyCode::parse("3.4").unwrap(), vec![]);
         let wbs = WorkBreakdownStructure::new(tree_struct::NodeBuilder::new(root).build(), vec![])
             .unwrap();
         let model = TableModel::new(&wbs, &[320.0], None, None);
@@ -221,7 +244,7 @@ mod tests {
         use tree_struct::NodeBuilder;
 
         let package = |code: &str| {
-            WorkPackageData::new(
+            WorkPackageSeed::new(
                 HierarchyCode::parse(code).unwrap(),
                 vec![code.to_owned(), String::new()],
             )

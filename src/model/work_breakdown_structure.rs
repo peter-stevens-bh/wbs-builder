@@ -1,4 +1,7 @@
-use super::{HierarchyCode, WorkPackageData};
+use super::{
+    AttributeDefinitions, AttributeId, DefinitionError, HierarchyCode, WorkPackageData,
+    WorkPackageSeed,
+};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use tree_struct::{IterDFS, Node, NodeBuilder, Tree};
@@ -77,21 +80,56 @@ pub struct InsertionResult {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkBreakdownStructure {
-    attribute_names: Vec<String>,
+    definitions: AttributeDefinitions,
     tree: Tree<WorkPackageData>,
 }
 
 impl WorkBreakdownStructure {
     pub fn new(
-        tree: Tree<WorkPackageData>,
+        tree: Tree<WorkPackageSeed>,
         attribute_names: Vec<String>,
     ) -> Result<Self, AttributeValidationError> {
         Self::validate_attribute_names(&attribute_names)?;
         Self::validate_attribute_counts(&tree, attribute_names.len())?;
-        Ok(Self {
-            attribute_names,
-            tree,
-        })
+        let mut definitions = AttributeDefinitions::default();
+        for name in &attribute_names {
+            definitions
+                .insert_text(definitions.as_slice().len(), name)
+                .map_err(|error| match error {
+                    DefinitionError::EmptyName => AttributeValidationError::EmptyName {
+                        index: definitions.as_slice().len(),
+                    },
+                    DefinitionError::DuplicateName(name) => {
+                        AttributeValidationError::DuplicateName(name)
+                    }
+                    DefinitionError::InvalidIndex(_) => {
+                        unreachable!("appending uses a valid index")
+                    }
+                })?;
+        }
+        fn convert(
+            node: &Node<WorkPackageSeed>,
+            definitions: &AttributeDefinitions,
+        ) -> NodeBuilder<WorkPackageData> {
+            NodeBuilder {
+                content: WorkPackageData::new(
+                    node.content.hierarchy_code.clone(),
+                    definitions
+                        .as_slice()
+                        .iter()
+                        .zip(&node.content.attributes)
+                        .map(|(definition, value)| (definition.id, value.clone()))
+                        .collect(),
+                ),
+                children: node
+                    .children()
+                    .iter()
+                    .map(|child| convert(child, definitions))
+                    .collect(),
+            }
+        }
+        let tree = convert(tree.root(), &definitions).build();
+        Ok(Self { definitions, tree })
     }
 
     fn validate_attribute_names(
@@ -110,11 +148,11 @@ impl WorkBreakdownStructure {
     }
 
     fn validate_attribute_counts(
-        tree: &Tree<WorkPackageData>,
+        tree: &Tree<WorkPackageSeed>,
         expected: usize,
     ) -> Result<(), AttributeValidationError> {
         for node in tree.iter_dfs() {
-            let actual = node.content.attributes().len();
+            let actual = node.content.attributes.len();
             if actual != expected {
                 return Err(AttributeValidationError::ValueCount {
                     code: node.content.hierarchy_code.clone(),
@@ -126,23 +164,70 @@ impl WorkBreakdownStructure {
         Ok(())
     }
 
-    pub fn attribute_names(&self) -> &[String] {
-        &self.attribute_names
+    pub fn attribute_names(&self) -> Vec<String> {
+        self.definitions
+            .as_slice()
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect()
+    }
+
+    pub fn definitions(&self) -> &AttributeDefinitions {
+        &self.definitions
+    }
+
+    pub fn ordered_values(&self, package: &WorkPackageData) -> Vec<String> {
+        self.definitions
+            .as_slice()
+            .iter()
+            .map(|definition| package.attributes[&definition.id].clone())
+            .collect()
+    }
+
+    pub fn apply_definitions(
+        &mut self,
+        definitions: AttributeDefinitions,
+    ) -> Result<(), AttributeValidationError> {
+        let mut mapping = HashMap::new();
+        for old in self.definitions.as_slice() {
+            let new = definitions
+                .as_slice()
+                .iter()
+                .find(|new| new.name == old.name)
+                .ok_or_else(|| AttributeValidationError::UnknownName(old.name.clone()))?;
+            mapping.insert(old.id, new.id);
+        }
+        let ids: Vec<_> = definitions
+            .as_slice()
+            .iter()
+            .map(|definition| definition.id)
+            .collect();
+        self.update_packages(|package| {
+            let mut values: HashMap<_, _> = ids.iter().map(|id| (*id, String::new())).collect();
+            for (old, value) in &package.attributes {
+                values.insert(mapping[old], value.clone());
+            }
+            package.attributes = values;
+        });
+        self.definitions = definitions;
+        Ok(())
     }
 
     pub fn add_attribute(&mut self, name: String) -> Result<(), AttributeValidationError> {
         let name = name.trim().to_owned();
-        if name.is_empty() {
-            return Err(AttributeValidationError::EmptyName {
-                index: self.attribute_names.len(),
-            });
-        }
-        if self.attribute_names.contains(&name) {
-            return Err(AttributeValidationError::DuplicateName(name));
-        }
-        self.update_packages(|package| package.attributes.push(String::new()));
-        self.attribute_names.push(name);
-        Ok(())
+        let mut definitions = self.definitions.clone();
+        definitions
+            .insert_text(definitions.as_slice().len(), &name)
+            .map_err(|error| match error {
+                DefinitionError::EmptyName => AttributeValidationError::EmptyName {
+                    index: definitions.as_slice().len(),
+                },
+                DefinitionError::DuplicateName(name) => {
+                    AttributeValidationError::DuplicateName(name)
+                }
+                DefinitionError::InvalidIndex(_) => unreachable!("appending uses a valid index"),
+            })?;
+        self.apply_definitions(definitions)
     }
 
     /// Insert a new parent around the selected node, preserving its subtree and siblings.
@@ -177,11 +262,15 @@ impl WorkBreakdownStructure {
             inserted_code: code.clone(),
             changed_codes: HashMap::new(),
         };
+        let ids: Vec<_> = self
+            .definitions
+            .as_slice()
+            .iter()
+            .map(|definition| definition.id)
+            .collect();
         match kind {
-            InsertionKind::Parent => insert_parent(target, self.attribute_names.len(), &mut result),
-            InsertionKind::FirstChild => {
-                insert_first_child(target, self.attribute_names.len(), &mut result)?
-            }
+            InsertionKind::Parent => insert_parent(target, &ids, &mut result),
+            InsertionKind::FirstChild => insert_first_child(target, &ids, &mut result)?,
         }
         self.tree = candidate.build();
         Ok(result)
@@ -193,17 +282,19 @@ impl WorkBreakdownStructure {
         name: &str,
         value: String,
     ) -> Result<(), AttributeValidationError> {
-        let index = self
-            .attribute_names
+        let id = self
+            .definitions
+            .as_slice()
             .iter()
-            .position(|attribute| attribute == name)
+            .find(|attribute| attribute.name == name)
+            .map(|attribute| attribute.id)
             .ok_or_else(|| AttributeValidationError::UnknownName(name.to_owned()))?;
         if self.node(code).is_none() {
             return Err(AttributeValidationError::UnknownCode(code.clone()));
         }
         self.update_packages(|package| {
             if &package.hierarchy_code == code {
-                package.attributes[index] = value.clone();
+                package.attributes.insert(id, value.clone());
             }
         });
         Ok(())
@@ -217,13 +308,20 @@ impl WorkBreakdownStructure {
         if self.node(code).is_none() {
             return Err(AttributeValidationError::UnknownCode(code.clone()));
         }
-        if values.len() != self.attribute_names.len() {
+        if values.len() != self.definitions.as_slice().len() {
             return Err(AttributeValidationError::ValueCount {
                 code: code.clone(),
-                expected: self.attribute_names.len(),
+                expected: self.definitions.as_slice().len(),
                 actual: values.len(),
             });
         }
+        let values: HashMap<_, _> = self
+            .definitions
+            .as_slice()
+            .iter()
+            .zip(values)
+            .map(|(definition, value)| (definition.id, value))
+            .collect();
         self.update_packages(|package| {
             if &package.hierarchy_code == code {
                 package.attributes.clone_from(&values);
@@ -253,14 +351,16 @@ impl WorkBreakdownStructure {
     }
 
     pub fn attribute(&self, code: &HierarchyCode, name: &str) -> Option<&str> {
-        let index = self
-            .attribute_names
+        let id = self
+            .definitions
+            .as_slice()
             .iter()
-            .position(|attribute| attribute == name)?;
+            .find(|attribute| attribute.name == name)?
+            .id;
         self.node(code)?
             .content
             .attributes()
-            .get(index)
+            .get(&id)
             .map(String::as_str)
     }
 
@@ -349,16 +449,16 @@ fn find_builder<'a>(
         .find_map(|child| find_builder(child, code))
 }
 
-fn empty_package(code: HierarchyCode, attribute_count: usize) -> WorkPackageData {
-    WorkPackageData::new(code, vec![String::new(); attribute_count])
+fn empty_package(code: HierarchyCode, ids: &[AttributeId]) -> WorkPackageData {
+    WorkPackageData::new(code, ids.iter().map(|id| (*id, String::new())).collect())
 }
 
 fn insert_parent(
     target: &mut NodeBuilder<WorkPackageData>,
-    attribute_count: usize,
+    ids: &[AttributeId],
     result: &mut InsertionResult,
 ) {
-    let parent = NodeBuilder::new(empty_package(result.inserted_code.clone(), attribute_count));
+    let parent = NodeBuilder::new(empty_package(result.inserted_code.clone(), ids));
     let mut child = std::mem::replace(target, parent);
     let child_code = result.inserted_code.child(1);
     rebase_subtree(&mut child, child_code, &mut result.changed_codes);
@@ -367,7 +467,7 @@ fn insert_parent(
 
 fn insert_first_child(
     target: &mut NodeBuilder<WorkPackageData>,
-    attribute_count: usize,
+    ids: &[AttributeId],
     result: &mut InsertionResult,
 ) -> Result<(), InsertionError> {
     let parent_code = target.content.hierarchy_code.clone();
@@ -389,7 +489,7 @@ fn insert_first_child(
     result.inserted_code = parent_code.child(1);
     target.children.insert(
         0,
-        NodeBuilder::new(empty_package(result.inserted_code.clone(), attribute_count)),
+        NodeBuilder::new(empty_package(result.inserted_code.clone(), ids)),
     );
     Ok(())
 }
@@ -431,10 +531,11 @@ fn rebase_subtree(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
 
-    fn package(code: &str) -> WorkPackageData {
-        WorkPackageData::new(
+    fn package(code: &str) -> WorkPackageSeed {
+        WorkPackageSeed::new(
             HierarchyCode::parse(code).unwrap(),
             vec![format!("Package {code}"), String::new()],
         )
@@ -473,7 +574,7 @@ mod tests {
         );
         assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.2.1", "1.2.1.3", "1.4"]);
         assert_eq!(
-            wbs.node(&code("1.2")).unwrap().content.attributes(),
+            wbs.ordered_values(&wbs.node(&code("1.2")).unwrap().content),
             ["", ""]
         );
         assert_eq!(wbs.attribute(&code("1.2.1"), "Name"), Some("Package 1.2"));
@@ -519,7 +620,7 @@ mod tests {
         );
         assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.3", "1.3.3", "1.4"]);
         assert_eq!(
-            wbs.node(&code("1.1")).unwrap().content.attributes(),
+            wbs.ordered_values(&wbs.node(&code("1.1")).unwrap().content),
             ["", ""]
         );
         assert_eq!(wbs.attribute(&code("1.2"), "Name"), Some("Package 1.1"));
@@ -604,7 +705,7 @@ mod tests {
         wbs.set_attributes(&code, vec![String::new(), "  Value  ".to_owned()])
             .unwrap();
         assert_eq!(
-            wbs.node(&code).unwrap().content.attributes(),
+            wbs.ordered_values(&wbs.node(&code).unwrap().content),
             ["", "  Value  "]
         );
         assert_eq!(wbs.root().content, before.root().content);
@@ -625,12 +726,12 @@ mod tests {
         .unwrap();
         wbs.add_attribute(" Owner ".to_owned()).unwrap();
         assert_eq!(wbs.attribute_names(), ["Abstract", "Description", "Owner"]);
-        assert_eq!(wbs.root().content.attributes(), ["Package 1", "", ""]);
         assert_eq!(
-            wbs.node(&child.hierarchy_code)
-                .unwrap()
-                .content
-                .attributes(),
+            wbs.ordered_values(&wbs.root().content),
+            ["Package 1", "", ""]
+        );
+        assert_eq!(
+            wbs.ordered_values(&wbs.node(&child.hierarchy_code).unwrap().content),
             ["Package 1.1", "", ""]
         );
         assert_eq!(
@@ -647,13 +748,16 @@ mod tests {
         );
 
         let mut hierarchy_only = WorkBreakdownStructure::new(
-            NodeBuilder::new(WorkPackageData::new(root.hierarchy_code, vec![])).build(),
+            NodeBuilder::new(WorkPackageSeed::new(root.hierarchy_code, vec![])).build(),
             vec![],
         )
         .unwrap();
         hierarchy_only.add_attribute("Cost".to_owned()).unwrap();
         assert_eq!(hierarchy_only.attribute_names(), ["Cost"]);
-        assert_eq!(hierarchy_only.root().content.attributes(), [""]);
+        assert_eq!(
+            hierarchy_only.ordered_values(&hierarchy_only.root().content),
+            [""]
+        );
     }
 
     #[test]
@@ -674,13 +778,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            wbs.node(&child.hierarchy_code)
-                .unwrap()
-                .content
-                .attributes(),
+            wbs.ordered_values(&wbs.node(&child.hierarchy_code).unwrap().content),
             ["Package 1.1", "  Details  "]
         );
-        assert_eq!(wbs.root().content, root);
+        assert_eq!(wbs.root().content.hierarchy_code, root.hierarchy_code);
+        assert_eq!(wbs.ordered_values(&wbs.root().content), root.attributes);
         assert!(std::ptr::eq(
             wbs.parent(&child.hierarchy_code).unwrap(),
             wbs.root()
@@ -743,7 +845,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(wbs.root().content, root);
+        assert_eq!(wbs.root().content.hierarchy_code, root.hierarchy_code);
+        assert_eq!(wbs.ordered_values(&wbs.root().content), root.attributes);
         assert_eq!(
             wbs.iter()
                 .map(|node| &node.content.hierarchy_code)
@@ -874,7 +977,7 @@ mod tests {
             ),
             Err(AttributeValidationError::DuplicateName("Owner".to_owned()))
         );
-        let child = WorkPackageData::new(HierarchyCode::parse("1.1").unwrap(), vec![]);
+        let child = WorkPackageSeed::new(HierarchyCode::parse("1.1").unwrap(), vec![]);
         assert_eq!(
             WorkBreakdownStructure::new(
                 NodeBuilder::new(root)

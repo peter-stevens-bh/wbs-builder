@@ -1,5 +1,5 @@
 use crate::app::{AttributeEditor, AttributeTarget, Message};
-use crate::model::{HierarchyCode, WorkPackageData};
+use crate::model::{AttributeId, HierarchyCode, WorkPackageData};
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, stdwidget_table,
 };
@@ -22,21 +22,16 @@ pub(crate) fn table(model: TableModel<'_>) -> Element<'static, Message> {
             hierarchy_code_cell(&row.package, row.depth, hierarchy_selection.as_ref())
         },
     )];
-    for (index, column) in model.columns.iter().skip(1).enumerate() {
+    for column in model.columns.iter().skip(1) {
         let name = column.name.clone();
+        let id = column.attribute_id.expect("attribute columns have an ID");
         let editor = model.editor.cloned();
         let selected = model.selected.cloned();
         columns.push(TableColumn::new(
             column_header(&name, column.width),
             column.width,
             move |row: TableRow| {
-                attribute_cell(
-                    &row.package,
-                    &name,
-                    index,
-                    editor.as_ref(),
-                    selected.as_ref(),
-                )
+                attribute_cell(&row.package, &name, id, editor.as_ref(), selected.as_ref())
             },
         ));
     }
@@ -76,7 +71,7 @@ fn hierarchy_code_cell(
 fn attribute_cell(
     package: &WorkPackageData,
     name: &str,
-    index: usize,
+    id: AttributeId,
     editor: Option<&AttributeEditor>,
     selected: Option<&HierarchyCode>,
 ) -> Element<'static, Message> {
@@ -89,7 +84,7 @@ fn attribute_cell(
     });
     let value = editor
         .filter(|_| active)
-        .map_or(&package.attributes()[index], |editor| &editor.value);
+        .map_or(&package.attributes()[&id], |editor| &editor.value);
     let code = package.hierarchy_code.clone();
     let field = name.to_owned();
     let mut input = text_input("", value)
@@ -333,6 +328,7 @@ fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
 mod tests {
     use super::*;
     use crate::model::WorkBreakdownStructure;
+    use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
 
     #[test]
@@ -360,7 +356,7 @@ mod tests {
     #[test]
     fn adapter_builds_cells_for_hierarchy_and_attributes() {
         let package = |code: &str, name: &str| {
-            WorkPackageData::new(HierarchyCode::parse(code).unwrap(), vec![name.into()])
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![name.into()])
         };
         let wbs = WorkBreakdownStructure::new(
             NodeBuilder::new(package("1", "Root"))
@@ -377,7 +373,7 @@ mod tests {
 
     #[test]
     fn adapter_builds_hierarchy_only_table() {
-        let root = WorkPackageData::new(HierarchyCode::parse("1").unwrap(), vec![]);
+        let root = WorkPackageSeed::new(HierarchyCode::parse("1").unwrap(), vec![]);
         let wbs = WorkBreakdownStructure::new(NodeBuilder::new(root).build(), vec![]).unwrap();
         let model = TableModel::new(&wbs, &[320.0], None, None);
         let table = table(model);

@@ -1,7 +1,10 @@
 use crate::import::parse_xls;
-use crate::model::{CellEdit, EditHistory, HierarchyCode, WorkBreakdownStructure};
+use crate::model::{
+    AttributeDefinitions, CellEdit, EditHistory, HierarchyCode, WorkBreakdownStructure,
+};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
+use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
 use crate::view::wbs_table;
 use iced::{Event, Subscription, Task, keyboard, mouse, window};
@@ -17,6 +20,7 @@ pub(crate) enum Message {
     ImportSelected(Result<Vec<u8>, String>),
     PollImport,
     OpenAddAttribute,
+    Definition(definitions_editor::Event),
     EditAttribute {
         code: HierarchyCode,
         name: String,
@@ -63,7 +67,6 @@ impl From<wbs_table::RowMenuAction> for Message {
 
 #[derive(Debug, Clone)]
 pub(crate) enum AttributeTarget {
-    New,
     Existing {
         code: HierarchyCode,
         name: String,
@@ -86,6 +89,8 @@ pub(crate) struct App {
     on_ready: fn(),
     sync_focus: fn(ShellState),
     pub(crate) wbs: Option<WorkBreakdownStructure>,
+    pub(crate) definitions: AttributeDefinitions,
+    pub(crate) definitions_draft: Option<definitions_editor::State>,
     pub(crate) import_status: ImportStatus,
     pub(crate) import_error: Option<String>,
     pub(crate) attribute_editor: Option<AttributeEditor>,
@@ -107,6 +112,8 @@ impl App {
             on_ready,
             sync_focus,
             wbs: None,
+            definitions: AttributeDefinitions::default(),
+            definitions_draft: None,
             import_status: ImportStatus::Idle,
             import_error: None,
             attribute_editor: None,
@@ -122,6 +129,19 @@ impl App {
     }
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        if self.shell.attributes_open
+            && !matches!(
+                &message,
+                Message::Definition(_)
+                    | Message::Event(..)
+                    | Message::Action(_)
+                    | Message::Undo
+                    | Message::PollImport
+                    | Message::FirstFrame
+            )
+        {
+            return Task::none();
+        }
         match message {
             Message::Event(event, id) => self.handle_event(event, id),
             Message::StartColumnResize(index) => self.start_column_resize(index),
@@ -136,6 +156,7 @@ impl App {
             Message::PackageInput { index, value } => self.update_package_input(index, value),
             Message::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
             Message::OpenAddAttribute => Task::none(),
+            Message::Definition(event) => self.update_definitions(event),
             Message::EditAttribute { code, name } => self.select_attribute(code, name),
             Message::CellInput { code, name, value } => {
                 let focus = self.select_attribute(code.clone(), name.clone());
@@ -233,7 +254,33 @@ impl App {
 
     fn handle_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
         if self.shell.attributes_open {
-            return self.menu_key(key, modifiers);
+            return match key.as_ref() {
+                keyboard::Key::Named(keyboard::key::Named::Escape) => {
+                    self.update_definitions(definitions_editor::Event::Cancel)
+                }
+                keyboard::Key::Named(keyboard::key::Named::ArrowUp) if modifiers.control() => {
+                    self.update_definitions(definitions_editor::Event::Move(true))
+                }
+                keyboard::Key::Named(keyboard::key::Named::ArrowDown) if modifiers.control() => {
+                    self.update_definitions(definitions_editor::Event::Move(false))
+                }
+                keyboard::Key::Character("i" | "I") if modifiers.control() => {
+                    self.update_definitions(definitions_editor::Event::Insert)
+                }
+                keyboard::Key::Named(keyboard::key::Named::F2) => {
+                    self.update_definitions(definitions_editor::Event::Insert)
+                }
+                keyboard::Key::Named(keyboard::key::Named::Enter) if modifiers.control() => {
+                    self.update_definitions(definitions_editor::Event::Save)
+                }
+                keyboard::Key::Named(keyboard::key::Named::F9) => {
+                    self.update_definitions(definitions_editor::Event::Save)
+                }
+                keyboard::Key::Named(keyboard::key::Named::Tab) => {
+                    self.update_definitions(definitions_editor::Event::Move(modifiers.shift()))
+                }
+                _ => Task::none(),
+            };
         }
         if self.table.context_menu.is_some()
             && key == keyboard::Key::Named(keyboard::key::Named::Escape)
@@ -283,6 +330,10 @@ impl App {
     fn handle_action(&mut self, action: Action) -> Task<Message> {
         if self.shell.attributes_open {
             reduce(&mut self.shell, action);
+            if !self.shell.attributes_open {
+                self.definitions_draft = None;
+                crate::startup::sync_attribute_editor(false);
+            }
             (self.sync_focus)(self.shell);
             return Task::none();
         }
@@ -295,6 +346,13 @@ impl App {
             action
         };
         let mut pending = Task::none();
+        if action == Action::Execute(CommandId::Attributes)
+            && self.shell.open_menu == Some(MenuId::Edit)
+            && self.import_status == ImportStatus::Reading
+        {
+            self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
+            return Task::none();
+        }
         if action == Action::Execute(CommandId::Attributes)
             && self.shell.open_menu == Some(MenuId::Edit)
             && self.inline_editor_open()
@@ -345,6 +403,8 @@ impl App {
         }
         reduce(&mut self.shell, action);
         if self.shell.attributes_open {
+            self.definitions_draft = Some(definitions_editor::State::new(&self.definitions));
+            crate::startup::sync_attribute_editor(true);
             self.table.stop_resize();
             self.table.context_menu = None;
         }
@@ -418,8 +478,13 @@ impl App {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let events = iced::event::listen_with(forward_event);
         // TextInput captures Escape to unfocus, but the modal must also close.
-        let editor_escape = if self.attribute_editor.is_some() {
+        let editor_escape = if self.attribute_editor.is_some() || self.shell.attributes_open {
             iced::event::listen_with(forward_editor_escape)
+        } else {
+            Subscription::none()
+        };
+        let definitions_keys = if self.shell.attributes_open {
+            iced::event::listen_with(forward_definitions_key)
         } else {
             Subscription::none()
         };
@@ -427,12 +492,19 @@ impl App {
             iced::time::every(Duration::from_millis(100)).map(|_| Message::PollImport);
         let browser_undo = crate::startup::undo_subscription().map(|_| Message::Undo);
         if self.frame_seen {
-            Subscription::batch([events, import_poll, editor_escape, browser_undo])
+            Subscription::batch([
+                events,
+                import_poll,
+                editor_escape,
+                definitions_keys,
+                browser_undo,
+            ])
         } else {
             Subscription::batch([
                 events,
                 import_poll,
                 editor_escape,
+                definitions_keys,
                 browser_undo,
                 window::frames().map(|_| Message::FirstFrame),
             ])
@@ -451,8 +523,11 @@ impl App {
     }
 
     pub(crate) fn apply_import_result(&mut self, result: Result<Vec<u8>, String>) {
-        match result.and_then(|bytes| parse_xls(&bytes).map_err(|error| error.to_string())) {
-            Ok(imported) => self.apply_imported_wbs(imported.wbs),
+        match result
+            .and_then(|bytes| parse_xls(&bytes).map_err(|error| error.to_string()))
+            .and_then(|imported| self.apply_imported_wbs(imported.wbs))
+        {
+            Ok(()) => {}
             Err(error) => {
                 self.import_status = ImportStatus::Error;
                 self.import_error = Some(error);
@@ -460,7 +535,13 @@ impl App {
         }
     }
 
-    fn apply_imported_wbs(&mut self, wbs: WorkBreakdownStructure) {
+    fn apply_imported_wbs(&mut self, mut wbs: WorkBreakdownStructure) -> Result<(), String> {
+        let mut definitions = self.definitions.clone();
+        definitions
+            .reconcile_workbook(&wbs.attribute_names())
+            .map_err(|error| error.to_string())?;
+        wbs.apply_definitions(definitions.clone())
+            .map_err(|error| error.to_string())?;
         if self.attribute_editor.is_some() {
             self.close_attribute_editor();
         }
@@ -468,9 +549,11 @@ impl App {
         self.undo_history.clear();
         self.draft_undo.clear();
         self.table.reset(&wbs);
+        self.definitions = definitions;
         self.wbs = Some(wbs);
         self.import_status = ImportStatus::Imported;
         self.import_error = None;
+        Ok(())
     }
 
     fn start_column_resize(&mut self, index: usize) -> Task<Message> {
@@ -562,14 +645,18 @@ impl App {
     }
 
     fn edit_package(&mut self, code: HierarchyCode) -> Task<Message> {
-        let Some(node) = self.wbs.as_ref().and_then(|wbs| wbs.node(&code)) else {
+        let Some(wbs) = self.wbs.as_ref() else {
+            self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
+            return Task::none();
+        };
+        let Some(node) = wbs.node(&code) else {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
         };
         self.open_attribute_editor(AttributeEditor {
             target: AttributeTarget::Package {
                 code,
-                values: node.content.attributes().to_vec(),
+                values: wbs.ordered_values(&node.content),
             },
             value: String::new(),
         })
@@ -591,15 +678,54 @@ impl App {
     }
 
     fn add_attribute(&mut self) -> Task<Message> {
-        if self.wbs.is_none() {
-            self.attribute_error =
-                Some("Import a work breakdown before adding attributes.".to_owned());
+        if self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
-        self.open_attribute_editor(AttributeEditor {
-            target: AttributeTarget::New,
-            value: String::new(),
-        })
+        if self.import_status == ImportStatus::Reading {
+            self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
+            return Task::none();
+        }
+        self.shell.open_menu = None;
+        self.shell.attributes_open = true;
+        self.shell.focused_target = Some(FocusTarget::AttributesClose);
+        self.definitions_draft = Some(definitions_editor::State::new(&self.definitions));
+        self.table.stop_resize();
+        self.table.context_menu = None;
+        crate::startup::sync_attribute_editor(true);
+        (self.sync_focus)(self.shell);
+        Task::none()
+    }
+
+    fn update_definitions(&mut self, event: definitions_editor::Event) -> Task<Message> {
+        let Some(draft) = self.definitions_draft.as_mut() else {
+            return Task::none();
+        };
+        match draft.update(event) {
+            definitions_editor::Outcome::None => Task::none(),
+            definitions_editor::Outcome::FocusName(index) => {
+                iced::widget::operation::focus(format!("definition-input-{index}"))
+            }
+            definitions_editor::Outcome::FocusSelection => {
+                iced::widget::operation::focus("no-active-input")
+            }
+            definitions_editor::Outcome::Cancel => self.handle_action(Action::CloseAttributes),
+            definitions_editor::Outcome::Save(definitions) => {
+                if let Some(mut wbs) = self.wbs.clone() {
+                    if let Err(error) = wbs.apply_definitions(definitions.clone()) {
+                        if let Some(draft) = &mut self.definitions_draft {
+                            draft.error = Some(error.to_string());
+                        }
+                        return Task::none();
+                    }
+                    self.table
+                        .apply_definitions(&self.definitions, &definitions);
+                    self.wbs = Some(wbs);
+                }
+                self.definitions = definitions;
+                self.attribute_error = None;
+                self.handle_action(Action::CloseAttributes)
+            }
+        }
     }
 
     fn select_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
@@ -670,7 +796,6 @@ impl App {
         };
         let changes = editor_changes(editor, wbs);
         let result = match &editor.target {
-            AttributeTarget::New => wbs.add_attribute(editor.value.clone()),
             AttributeTarget::Existing { code, name } => {
                 wbs.set_attribute(code, name, editor.value.clone())
             }
@@ -679,9 +804,6 @@ impl App {
         match result {
             Ok(()) => {
                 self.undo_history.record(changes);
-                if matches!(editor.target, AttributeTarget::New) {
-                    self.table.add_attribute();
-                }
                 self.close_attribute_editor();
                 return iced::widget::operation::focus("no-active-input");
             }
@@ -725,10 +847,11 @@ impl App {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
+        let names = wbs.attribute_names();
         let cells = wbs
             .iter()
             .flat_map(|node| {
-                wbs.attribute_names()
+                names
                     .iter()
                     .map(move |name| (node.content.hierarchy_code.clone(), name.clone()))
             })
@@ -838,7 +961,6 @@ impl App {
 
 fn editor_changes(editor: &AttributeEditor, wbs: &WorkBreakdownStructure) -> Vec<CellEdit> {
     let (code, values) = match &editor.target {
-        AttributeTarget::New => return Vec::new(),
         AttributeTarget::Existing { code, name } => {
             return wbs
                 .attribute(code, name)
@@ -910,6 +1032,28 @@ fn forward_editor_escape(
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
                 ..
             })
+        )
+    {
+        Some(Message::Event(event, id))
+    } else {
+        None
+    }
+}
+
+fn forward_definitions_key(
+    event: Event,
+    status: iced::event::Status,
+    id: window::Id,
+) -> Option<Message> {
+    if status == iced::event::Status::Captured
+        && matches!(
+            &event,
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
+                if (modifiers.control() && matches!(key.as_ref(),
+                    keyboard::Key::Named(keyboard::key::Named::ArrowUp | keyboard::key::Named::ArrowDown | keyboard::key::Named::Enter)
+                    | keyboard::Key::Character("i" | "I")))
+                    || matches!(key, keyboard::Key::Named(keyboard::key::Named::Tab))
+                    || matches!(key, keyboard::Key::Named(keyboard::key::Named::F2 | keyboard::key::Named::F9))
         )
     {
         Some(Message::Event(event, id))
@@ -1188,7 +1332,7 @@ mod tests {
         let mut app = App::new(|| {}, |_| {});
         app.wbs = Some(
             WorkBreakdownStructure::new(
-                tree_struct::NodeBuilder::new(crate::model::WorkPackageData::new(
+                tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(
                     crate::model::HierarchyCode::parse("1").unwrap(),
                     vec!["Existing".to_owned(), String::new()],
                 ))
@@ -1352,7 +1496,7 @@ mod tests {
         let replacement = app.wbs.clone().unwrap();
         app.apply_import_result(Err("cancelled".to_owned()));
         assert!(app.table.selected.is_some());
-        app.apply_imported_wbs(replacement);
+        app.apply_imported_wbs(replacement).unwrap();
         assert!(app.table.selected.is_none());
         assert!(app.table.context_menu.is_none());
     }
@@ -1403,9 +1547,13 @@ mod tests {
         let mut app = attribute_app();
         let before = app.wbs.clone();
         let _ = app.update(Message::OpenAddAttribute);
-        let _ = app.update(Message::AttributeInput(" Owner ".to_owned()));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            2,
+            " Owner ".to_owned(),
+        )));
         assert_eq!(app.wbs, before);
-        let _ = app.update(Message::SaveAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
         assert!(app.attribute_editor.is_none());
         assert!(app.attribute_error.is_none());
         let wbs = app.wbs.as_ref().unwrap();
@@ -1757,8 +1905,12 @@ mod tests {
         let _ = app.update(Message::Action(Action::Execute(CommandId::ToggleTree)));
         assert_eq!(app.table.column_widths[0], 500.0);
         let _ = app.update(Message::OpenAddAttribute);
-        let _ = app.update(Message::AttributeInput("Owner".to_owned()));
-        let _ = app.update(Message::SaveAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            2,
+            "Owner".to_owned(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
         assert_eq!(app.table.column_widths, [500.0, 240.0, 240.0, 240.0]);
         app.apply_import_result(Err("Cancelled".to_owned()));
         assert_eq!(app.table.column_widths, [500.0, 240.0, 240.0, 240.0]);
@@ -1767,7 +1919,10 @@ mod tests {
             "/test_resources/import_valid.xlsx"
         ))
         .to_vec()));
-        assert_eq!(app.table.column_widths, defaults);
+        assert_eq!(
+            app.table.column_widths,
+            [defaults[0], defaults[1], defaults[2], 240.0]
+        );
         assert_eq!(app.shell.view_mode, ViewMode::Tree);
     }
 
@@ -1805,6 +1960,8 @@ mod tests {
         ));
         assert_eq!(app.wbs, before);
         assert!(app.attribute_editor.is_none());
+        assert!(!app.shell.attributes_open);
+        assert_eq!(&app.definitions, before.as_ref().unwrap().definitions());
     }
 
     #[test]
@@ -1813,7 +1970,7 @@ mod tests {
         let code = HierarchyCode::parse("1.2").unwrap();
         app.wbs = Some(
             WorkBreakdownStructure::new(
-                tree_struct::NodeBuilder::new(crate::model::WorkPackageData::new(
+                tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(
                     code.clone(),
                     vec![],
                 ))
@@ -1868,10 +2025,7 @@ mod tests {
             app.wbs
                 .as_ref()
                 .unwrap()
-                .node(&code)
-                .unwrap()
-                .content
-                .attributes(),
+                .ordered_values(&app.wbs.as_ref().unwrap().node(&code).unwrap().content),
             ["Changed", ""]
         );
         assert_eq!(
@@ -1893,17 +2047,24 @@ mod tests {
         let mut app = attribute_app();
         let before = app.wbs.clone();
         let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
         for name in [" ", "Abstract"] {
-            let _ = app.update(Message::AttributeInput(name.to_owned()));
-            let _ = app.update(Message::SaveAttribute);
-            assert!(app.attribute_error.is_some());
-            assert!(app.attribute_editor.is_some());
+            let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+                2,
+                name.to_owned(),
+            )));
+            let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+            assert!(app.definitions_draft.as_ref().unwrap().error.is_some());
+            assert!(app.shell.attributes_open);
             assert_eq!(app.wbs, before);
         }
-        let _ = app.update(Message::AttributeInput("Cost".to_owned()));
-        assert!(app.attribute_error.is_none());
-        let _ = app.update(Message::SaveAttribute);
-        assert!(app.attribute_editor.is_none());
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            2,
+            "Cost".to_owned(),
+        )));
+        assert!(app.definitions_draft.as_ref().unwrap().error.is_none());
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert!(!app.shell.attributes_open);
         assert_eq!(
             app.wbs.as_ref().unwrap().attribute_names(),
             ["Abstract", "Description", "Cost"]
@@ -1935,7 +2096,11 @@ mod tests {
         assert!(app.attribute_editor.is_none());
         assert!(app.attribute_error.is_none());
         let _ = app.update(Message::OpenAddAttribute);
-        let _ = app.update(Message::AttributeInput("Discard this too".to_owned()));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            2,
+            "Discard this too".to_owned(),
+        )));
         let key = keyboard::Key::Named(keyboard::key::Named::Escape);
         let _ = app.update(Message::Event(
             Event::Keyboard(keyboard::Event::KeyPressed {
@@ -1951,14 +2116,161 @@ mod tests {
         ));
         assert_eq!(app.wbs, before);
         assert!(app.attribute_editor.is_none());
+        assert!(!app.shell.attributes_open);
+        assert_eq!(&app.definitions, before.as_ref().unwrap().definitions());
     }
 
     #[test]
-    fn attribute_actions_without_a_workbook_report_an_error() {
+    fn attribute_definitions_can_be_saved_without_a_workbook() {
         let mut app = App::new(|| {}, |_| {});
         let _ = app.update(Message::OpenAddAttribute);
-        assert!(app.attribute_error.is_some());
-        assert!(app.attribute_editor.is_none());
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Owner".to_owned(),
+        )));
+        assert!(app.definitions.as_slice().is_empty());
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert!(!app.shell.attributes_open);
+        assert_eq!(app.definitions.as_slice()[0].name, "Owner");
+        assert!(app.wbs.is_none());
+    }
+
+    #[test]
+    fn inserting_in_middle_preserves_values_widths_and_cell_undo() {
+        let mut app = attribute_app();
+        let original = app.definitions.clone();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Abstract".into(),
+        });
+        let _ = app.update(Message::AttributeInput("Updated".into()));
+        let _ = app.update(Message::SaveAttribute);
+        app.table.column_widths = vec![320.0, 180.0, 270.0];
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Select(0)));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            1,
+            "Owner".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute_names(), ["Abstract", "Owner", "Description"]);
+        assert_eq!(wbs.attribute(&code, "Abstract"), Some("Updated"));
+        assert_eq!(wbs.attribute(&code, "Owner"), Some(""));
+        assert_eq!(
+            wbs.attribute(&code, "Description"),
+            Some("Project description")
+        );
+        assert_eq!(app.table.column_widths, [320.0, 180.0, 240.0, 270.0]);
+        assert_eq!(app.definitions.as_slice()[0].id, original.as_slice()[0].id);
+        assert_eq!(app.definitions.as_slice()[2].id, original.as_slice()[1].id);
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
+            Some("Project")
+        );
+    }
+
+    #[test]
+    fn definition_keyboard_shortcuts_select_insert_and_save() {
+        let mut app = attribute_app();
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+            keyboard::Modifiers::CTRL,
+        );
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::F2),
+            keyboard::Modifiers::empty(),
+        );
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            1,
+            "Owner".into(),
+        )));
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::F9),
+            keyboard::Modifiers::empty(),
+        );
+        assert!(!app.shell.attributes_open);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute_names(),
+            ["Abstract", "Owner", "Description"]
+        );
+    }
+
+    #[test]
+    fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
+        let mut app = App::new(|| {}, |_| {});
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Description".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            1,
+            "Owner".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let retained_id = app.definitions.as_slice()[0].id;
+        let missing_id = app.definitions.as_slice()[1].id;
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec();
+        app.apply_import_result(Ok(bytes.clone()));
+        let ids = app
+            .definitions
+            .as_slice()
+            .iter()
+            .map(|definition| definition.id)
+            .collect::<Vec<_>>();
+        assert_eq!(ids[0], retained_id);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute_names(),
+            ["Description", "Owner", "Abstract"]
+        );
+        let wbs = app.wbs.as_ref().unwrap();
+        let root = &wbs.root().content;
+        assert_eq!(
+            wbs.attribute(&root.hierarchy_code, "Description"),
+            Some("Project description")
+        );
+        assert_eq!(
+            wbs.attribute(&root.hierarchy_code, "Abstract"),
+            Some("Project")
+        );
+        assert_eq!(root.attributes()[&retained_id], "Project description");
+        assert_eq!(root.attributes()[&missing_id], "");
+        assert!(std::ptr::eq(
+            wbs.root().children()[0].parent().unwrap(),
+            wbs.root()
+        ));
+        app.apply_import_result(Ok(bytes));
+        assert_eq!(
+            app.definitions
+                .as_slice()
+                .iter()
+                .map(|definition| definition.id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute_names(),
+            ["Description", "Owner", "Abstract"]
+        );
     }
 
     #[test]

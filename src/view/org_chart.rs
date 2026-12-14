@@ -1,6 +1,6 @@
 use super::{ACCENT, INK, PANEL, workspace_content};
 use crate::app::Message;
-use crate::model::{WorkBreakdownStructure, WorkPackageData};
+use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData};
 use iced::widget::{Space, button, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
@@ -108,8 +108,13 @@ pub(super) fn content(
     for (from, to) in chart.connectors {
         drawing = drawing.push(connector(from, to));
     }
+    let first = wbs
+        .definitions()
+        .as_slice()
+        .first()
+        .map(|definition| definition.id);
     for node in chart.nodes {
-        drawing = drawing.push(chart_node(node));
+        drawing = drawing.push(chart_node(node, first));
     }
     workspace_content(drawing.into(), error, "", true)
 }
@@ -124,8 +129,8 @@ fn connector(from: Point, to: Point) -> Element<'static, Message> {
     positioned(line, Point::new(from.x.min(to.x), from.y.min(to.y)))
 }
 
-fn chart_node(node: ChartNode) -> Element<'static, Message> {
-    let label = package_label(&node.package);
+fn chart_node(node: ChartNode, first: Option<AttributeId>) -> Element<'static, Message> {
+    let label = package_label(&node.package, first);
     let code = container(
         text(node.package.hierarchy_code.to_string())
             .size(12)
@@ -146,8 +151,14 @@ fn chart_node(node: ChartNode) -> Element<'static, Message> {
     positioned(body, node.bounds.position())
 }
 
-fn package_label(package: &WorkPackageData) -> Element<'static, Message> {
-    let label = package.attributes().first().cloned().unwrap_or_default();
+fn package_label(
+    package: &WorkPackageData,
+    first: Option<AttributeId>,
+) -> Element<'static, Message> {
+    let label = first
+        .and_then(|id| package.attributes().get(&id))
+        .cloned()
+        .unwrap_or_default();
     container(text(label).size(14).color(INK))
         .center_x(Fill)
         .center_y(Fill)
@@ -185,16 +196,17 @@ fn positioned(
 mod tests {
     use super::*;
     use crate::model::HierarchyCode;
+    use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
 
-    fn node(code: &str) -> NodeBuilder<WorkPackageData> {
-        NodeBuilder::new(WorkPackageData::new(
+    fn node(code: &str) -> NodeBuilder<WorkPackageSeed> {
+        NodeBuilder::new(WorkPackageSeed::new(
             HierarchyCode::parse(code).unwrap(),
             vec![],
         ))
     }
 
-    fn chart(root: NodeBuilder<WorkPackageData>) -> ChartLayout {
+    fn chart(root: NodeBuilder<WorkPackageSeed>) -> ChartLayout {
         layout(&WorkBreakdownStructure::new(root.build(), vec![]).unwrap())
     }
 

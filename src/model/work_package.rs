@@ -1,25 +1,26 @@
-use super::HierarchyCode;
+use super::{AttributeId, HierarchyCode};
+use std::collections::HashMap;
 
 pub trait WorkPackage {
     fn hierarchy_code(&self) -> &HierarchyCode;
-    fn attributes(&self) -> &[String];
+    fn attributes(&self) -> &HashMap<AttributeId, String>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkPackageData {
     pub hierarchy_code: HierarchyCode,
-    pub(super) attributes: Vec<String>,
+    pub(super) attributes: HashMap<AttributeId, String>,
 }
 
 impl WorkPackageData {
-    pub fn new(hierarchy_code: HierarchyCode, attributes: Vec<String>) -> Self {
+    pub fn new(hierarchy_code: HierarchyCode, attributes: HashMap<AttributeId, String>) -> Self {
         Self {
             hierarchy_code,
             attributes,
         }
     }
 
-    pub fn attributes(&self) -> &[String] {
+    pub fn attributes(&self) -> &HashMap<AttributeId, String> {
         &self.attributes
     }
 }
@@ -29,24 +30,46 @@ impl WorkPackage for WorkPackageData {
         &self.hierarchy_code
     }
 
-    fn attributes(&self) -> &[String] {
+    fn attributes(&self) -> &HashMap<AttributeId, String> {
         &self.attributes
+    }
+}
+
+/// Positional values used only while constructing a WBS from ordered input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkPackageSeed {
+    pub hierarchy_code: HierarchyCode,
+    pub attributes: Vec<String>,
+}
+
+impl WorkPackageSeed {
+    pub fn new(hierarchy_code: HierarchyCode, attributes: Vec<String>) -> Self {
+        Self {
+            hierarchy_code,
+            attributes,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{HierarchyCode, WorkPackageData};
+    use super::{AttributeId, HierarchyCode, WorkPackageData};
+    use std::collections::HashMap;
 
     #[test]
     fn attributes_can_be_used_as_tree_node_content() {
+        let name = AttributeId::new();
+        let details = AttributeId::new();
         let root = WorkPackageData::new(
             HierarchyCode::parse("1").unwrap(),
-            vec!["Project".to_owned(), "Project description".to_owned()],
+            HashMap::from([
+                (name, "Project".to_owned()),
+                (details, "Project description".to_owned()),
+            ]),
         );
         let child = WorkPackageData::new(
             HierarchyCode::parse("1.1").unwrap(),
-            vec!["Analysis".to_owned(), String::new()],
+            HashMap::from([(name, "Analysis".to_owned()), (details, String::new())]),
         );
         let tree = tree_struct::NodeBuilder::new(root.clone())
             .child(tree_struct::NodeBuilder::new(child.clone()))
