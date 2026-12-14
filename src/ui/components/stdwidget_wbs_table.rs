@@ -1,16 +1,14 @@
 use crate::app::{AttributeEditor, AttributeTarget, Message};
 use crate::model::{AttributeId, HierarchyCode, WorkPackageData};
 use crate::ui::components::stdwidget_table::{
-    TableColumn, TableOptions, column_header, stdwidget_table,
+    TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::view::wbs_table::{RowMenuAction, TableModel, TableRow, hierarchy_indentation};
 use crate::view::{ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
-use iced::advanced::widget::{Operation, Tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, row, stack, text, text_input,
 };
-use iced::{Element, Event, Fill, Length, Point, Rectangle, Size, Theme};
+use iced::{Element, Fill, Point, Size, Theme};
 
 pub(crate) fn table(model: TableModel<'_>) -> Element<'static, Message> {
     let hierarchy_selection = model.selected.cloned();
@@ -101,15 +99,14 @@ fn attribute_cell(
     if active {
         input = input.id("attribute-editor");
     }
-    let input = Element::new(CellInput {
-        content: input.into(),
-        focusable: editor
-            .is_none_or(|editor| matches!(editor.target, AttributeTarget::Existing { .. })),
-        on_press: Message::EditAttribute {
+    let input = selectable_input(
+        input.into(),
+        editor.is_none_or(|editor| matches!(editor.target, AttributeTarget::Existing { .. })),
+        Message::EditAttribute {
             code: package.hierarchy_code.clone(),
             name: name.to_owned(),
         },
-    });
+    );
     let selected = selected == Some(&package.hierarchy_code);
     let cell = container(input)
         .width(Fill)
@@ -180,135 +177,6 @@ fn table_input_style(theme: &Theme, status: text_input::Status, active: bool) ->
     style
 }
 
-struct CellInput {
-    content: Element<'static, Message>,
-    focusable: bool,
-    on_press: Message,
-}
-
-impl Widget<Message, Theme, iced::Renderer> for CellInput {
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &iced::Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut Tree,
-        layout: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        if self.focusable {
-            self.content.as_widget_mut().operate(
-                &mut tree.children[0],
-                layout,
-                renderer,
-                operation,
-            );
-        }
-    }
-
-    fn update(
-        &mut self,
-        tree: &mut Tree,
-        event: &Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        if matches!(
-            event,
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        ) && cursor
-            .position()
-            .is_some_and(|point| viewport.contains(point) && layout.bounds().contains(point))
-        {
-            shell.publish(self.on_press.clone());
-        }
-        let translated = translated_mouse_move(event, cursor);
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            translated.as_ref().unwrap_or(event),
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
-    }
-
-    fn draw(
-        &self,
-        tree: &Tree,
-        renderer: &mut iced::Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        self.content.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
-    }
-}
-
-fn translated_mouse_move(event: &Event, cursor: mouse::Cursor) -> Option<Event> {
-    // Scrollable translates the cursor but not CursorMoved's position.
-    match (event, cursor.position()) {
-        (Event::Mouse(mouse::Event::CursorMoved { .. }), Some(position)) => {
-            Some(Event::Mouse(mouse::Event::CursorMoved { position }))
-        }
-        _ => None,
-    }
-}
-
 fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
     let line = |width, height| {
         container(Space::new().width(width).height(height))
@@ -330,20 +198,6 @@ mod tests {
     use crate::model::WorkBreakdownStructure;
     use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
-
-    #[test]
-    fn mouse_motion_uses_scrolled_content_coordinates() {
-        let event = Event::Mouse(mouse::Event::CursorMoved {
-            position: Point::new(410.0, 192.0),
-        });
-        let cursor = mouse::Cursor::Available(Point::new(630.0, 192.0));
-        assert!(matches!(
-            translated_mouse_move(&event, cursor),
-            Some(Event::Mouse(mouse::Event::CursorMoved { position }))
-                if position == Point::new(630.0, 192.0)
-        ));
-        assert!(translated_mouse_move(&event, mouse::Cursor::Unavailable).is_none());
-    }
 
     #[test]
     fn hierarchy_connectors_draw_one_segment_per_level() {

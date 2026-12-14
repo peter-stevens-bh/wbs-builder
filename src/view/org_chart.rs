@@ -155,15 +155,18 @@ fn package_label(
     package: &WorkPackageData,
     first: Option<AttributeId>,
 ) -> Element<'static, Message> {
-    let label = first
-        .and_then(|id| package.attributes().get(&id))
-        .cloned()
-        .unwrap_or_default();
+    let label = package_label_text(package, first).to_owned();
     container(text(label).size(14).color(INK))
         .center_x(Fill)
         .center_y(Fill)
         .clip(true)
         .into()
+}
+
+fn package_label_text(package: &WorkPackageData, first: Option<AttributeId>) -> &str {
+    first
+        .and_then(|id| package.attributes().get(&id))
+        .map_or("", String::as_str)
 }
 
 fn node_style(_: &Theme) -> container::Style {
@@ -198,6 +201,20 @@ mod tests {
     use crate::model::HierarchyCode;
     use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
+
+    #[test]
+    fn renamed_first_definition_keeps_the_tree_label() {
+        let seed = WorkPackageSeed::new(HierarchyCode::parse("1").unwrap(), vec!["Project".into()]);
+        let mut wbs =
+            WorkBreakdownStructure::new(NodeBuilder::new(seed).build(), vec!["Name".into()])
+                .unwrap();
+        let mut definitions = wbs.definitions().clone();
+        let id = definitions.as_slice()[0].id;
+        definitions.rename_all(&["Title".into()]).unwrap();
+        wbs.apply_definitions(definitions).unwrap();
+        assert_eq!(wbs.attribute_names(), ["Title"]);
+        assert_eq!(package_label_text(&wbs.root().content, Some(id)), "Project");
+    }
 
     fn node(code: &str) -> NodeBuilder<WorkPackageSeed> {
         NodeBuilder::new(WorkPackageSeed::new(

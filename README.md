@@ -164,7 +164,9 @@ available by right-clicking a row) to add a definition below it. With no
 selection, Insert appends. Enter a unique, non-empty name and choose **Save**;
 names are trimmed and every work package receives an empty value. **Cancel** or
 Escape discards the draft. Ctrl+Up/Down selects rows, F2 inserts, and F9
-saves. Renaming, removal, and other types are not yet available.
+saves. Edit an existing name in the table to rename it; saving preserves its
+values, column width, and value-edit undo history. Removal and other types are
+not yet available.
 Workbook import retains existing definitions and their IDs in order, and appends
 new workbook names as Text definitions; existing names missing from the workbook
 receive empty values.

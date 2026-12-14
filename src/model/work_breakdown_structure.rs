@@ -13,6 +13,7 @@ pub enum AttributeValidationError {
     },
     DuplicateName(String),
     UnknownName(String),
+    UnknownId(AttributeId),
     UnknownCode(HierarchyCode),
     ValueCount {
         code: HierarchyCode,
@@ -31,6 +32,7 @@ impl fmt::Display for AttributeValidationError {
                 write!(formatter, "Attribute name '{name}' appears more than once.")
             }
             Self::UnknownName(name) => write!(formatter, "Attribute '{name}' does not exist."),
+            Self::UnknownId(id) => write!(formatter, "Attribute ID '{id}' does not exist."),
             Self::UnknownCode(code) => write!(formatter, "Work package '{code}' does not exist."),
             Self::ValueCount {
                 code,
@@ -102,7 +104,7 @@ impl WorkBreakdownStructure {
                     DefinitionError::DuplicateName(name) => {
                         AttributeValidationError::DuplicateName(name)
                     }
-                    DefinitionError::InvalidIndex(_) => {
+                    DefinitionError::InvalidIndex(_) | DefinitionError::NameCount { .. } => {
                         unreachable!("appending uses a valid index")
                     }
                 })?;
@@ -190,6 +192,23 @@ impl WorkBreakdownStructure {
     ) -> Result<(), AttributeValidationError> {
         let mut mapping = HashMap::new();
         for old in self.definitions.as_slice() {
+            definitions
+                .as_slice()
+                .iter()
+                .find(|new| new.id == old.id)
+                .ok_or(AttributeValidationError::UnknownId(old.id))?;
+            mapping.insert(old.id, old.id);
+        }
+        self.replace_definitions(definitions, mapping);
+        Ok(())
+    }
+
+    pub fn reconcile_definitions(
+        &mut self,
+        definitions: AttributeDefinitions,
+    ) -> Result<(), AttributeValidationError> {
+        let mut mapping = HashMap::new();
+        for old in self.definitions.as_slice() {
             let new = definitions
                 .as_slice()
                 .iter()
@@ -197,6 +216,15 @@ impl WorkBreakdownStructure {
                 .ok_or_else(|| AttributeValidationError::UnknownName(old.name.clone()))?;
             mapping.insert(old.id, new.id);
         }
+        self.replace_definitions(definitions, mapping);
+        Ok(())
+    }
+
+    fn replace_definitions(
+        &mut self,
+        definitions: AttributeDefinitions,
+        mapping: HashMap<AttributeId, AttributeId>,
+    ) {
         let ids: Vec<_> = definitions
             .as_slice()
             .iter()
@@ -210,7 +238,6 @@ impl WorkBreakdownStructure {
             package.attributes = values;
         });
         self.definitions = definitions;
-        Ok(())
     }
 
     pub fn add_attribute(&mut self, name: String) -> Result<(), AttributeValidationError> {
@@ -225,7 +252,9 @@ impl WorkBreakdownStructure {
                 DefinitionError::DuplicateName(name) => {
                     AttributeValidationError::DuplicateName(name)
                 }
-                DefinitionError::InvalidIndex(_) => unreachable!("appending uses a valid index"),
+                DefinitionError::InvalidIndex(_) | DefinitionError::NameCount { .. } => {
+                    unreachable!("appending uses a valid index")
+                }
             })?;
         self.apply_definitions(definitions)
     }
@@ -289,6 +318,23 @@ impl WorkBreakdownStructure {
             .find(|attribute| attribute.name == name)
             .map(|attribute| attribute.id)
             .ok_or_else(|| AttributeValidationError::UnknownName(name.to_owned()))?;
+        self.set_attribute_by_id(code, id, value)
+    }
+
+    pub fn set_attribute_by_id(
+        &mut self,
+        code: &HierarchyCode,
+        id: AttributeId,
+        value: String,
+    ) -> Result<(), AttributeValidationError> {
+        if !self
+            .definitions
+            .as_slice()
+            .iter()
+            .any(|definition| definition.id == id)
+        {
+            return Err(AttributeValidationError::UnknownId(id));
+        }
         if self.node(code).is_none() {
             return Err(AttributeValidationError::UnknownCode(code.clone()));
         }
@@ -357,6 +403,10 @@ impl WorkBreakdownStructure {
             .iter()
             .find(|attribute| attribute.name == name)?
             .id;
+        self.attribute_by_id(code, id)
+    }
+
+    pub fn attribute_by_id(&self, code: &HierarchyCode, id: AttributeId) -> Option<&str> {
         self.node(code)?
             .content
             .attributes()

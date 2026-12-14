@@ -540,7 +540,7 @@ impl App {
         definitions
             .reconcile_workbook(&wbs.attribute_names())
             .map_err(|error| error.to_string())?;
-        wbs.apply_definitions(definitions.clone())
+        wbs.reconcile_definitions(definitions.clone())
             .map_err(|error| error.to_string())?;
         if self.attribute_editor.is_some() {
             self.close_attribute_editor();
@@ -704,9 +704,6 @@ impl App {
             definitions_editor::Outcome::None => Task::none(),
             definitions_editor::Outcome::FocusName(index) => {
                 iced::widget::operation::focus(format!("definition-input-{index}"))
-            }
-            definitions_editor::Outcome::FocusSelection => {
-                iced::widget::operation::focus("no-active-input")
             }
             definitions_editor::Outcome::Cancel => self.handle_action(Action::CloseAttributes),
             definitions_editor::Outcome::Save(definitions) => {
@@ -963,29 +960,36 @@ fn editor_changes(editor: &AttributeEditor, wbs: &WorkBreakdownStructure) -> Vec
     let (code, values) = match &editor.target {
         AttributeTarget::Existing { code, name } => {
             return wbs
-                .attribute(code, name)
-                .filter(|old| *old != editor.value)
-                .map(|old| {
-                    vec![CellEdit {
-                        code: code.clone(),
-                        name: name.clone(),
-                        before: old.to_owned(),
-                        after: editor.value.clone(),
-                    }]
+                .definitions()
+                .as_slice()
+                .iter()
+                .find(|definition| definition.name == *name)
+                .and_then(|definition| {
+                    wbs.attribute_by_id(code, definition.id)
+                        .filter(|old| *old != editor.value)
+                        .map(|old| {
+                            vec![CellEdit {
+                                code: code.clone(),
+                                attribute_id: definition.id,
+                                before: old.to_owned(),
+                                after: editor.value.clone(),
+                            }]
+                        })
                 })
                 .unwrap_or_default();
         }
         AttributeTarget::Package { code, values } => (code, values),
     };
-    wbs.attribute_names()
+    wbs.definitions()
+        .as_slice()
         .iter()
         .zip(values)
-        .filter_map(|(name, after)| {
-            wbs.attribute(code, name)
+        .filter_map(|(definition, after)| {
+            wbs.attribute_by_id(code, definition.id)
                 .filter(|before| *before != after)
                 .map(|before| CellEdit {
                     code: code.clone(),
-                    name: name.clone(),
+                    attribute_id: definition.id,
                     before: before.to_owned(),
                     after: after.clone(),
                 })
@@ -2134,6 +2138,16 @@ mod tests {
         assert!(!app.shell.attributes_open);
         assert_eq!(app.definitions.as_slice()[0].name, "Owner");
         assert!(app.wbs.is_none());
+        let id = app.definitions.as_slice()[0].id;
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Lead".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert_eq!(app.definitions.as_slice()[0].name, "Lead");
+        assert_eq!(app.definitions.as_slice()[0].id, id);
+        assert!(app.wbs.is_none());
     }
 
     #[test]
@@ -2179,6 +2193,163 @@ mod tests {
             app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
             Some("Project")
         );
+    }
+
+    #[test]
+    fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
+        let mut app = attribute_app();
+        let root = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let ids = app
+            .definitions
+            .as_slice()
+            .iter()
+            .map(|d| d.id)
+            .collect::<Vec<_>>();
+        for (name, value) in [
+            ("Abstract", "Updated title"),
+            ("Description", "Updated details"),
+        ] {
+            let _ = app.update(Message::EditAttribute {
+                code: root.clone(),
+                name: name.into(),
+            });
+            let _ = app.update(Message::AttributeInput(value.into()));
+            let _ = app.update(Message::SaveAttribute);
+        }
+        app.table.column_widths = vec![320.0, 170.0, 260.0];
+        let before = app.wbs.clone();
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Description".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            1,
+            "Abstract".into(),
+        )));
+        assert_eq!(app.wbs, before);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute_names(), ["Description", "Abstract"]);
+        assert_eq!(
+            wbs.definitions()
+                .as_slice()
+                .iter()
+                .map(|d| d.id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(wbs.attribute(&root, "Description"), Some("Updated title"));
+        assert_eq!(wbs.attribute(&root, "Abstract"), Some("Updated details"));
+        assert_eq!(wbs.root().content.attributes()[&ids[0]], "Updated title");
+        assert_eq!(app.table.column_widths, [320.0, 170.0, 260.0]);
+        let model =
+            crate::view::wbs_table::TableModel::new(wbs, &app.table.column_widths, None, None);
+        assert_eq!(
+            model
+                .columns
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Hierarchy Code", "Description", "Abstract"]
+        );
+
+        let saved = app.wbs.clone();
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Discard".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Cancel));
+        assert_eq!(app.wbs, saved);
+        assert_eq!(app.definitions.as_slice()[0].name, "Description");
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("Project description")
+        );
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Description"),
+            Some("Updated title")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Description"),
+            Some("Project")
+        );
+    }
+
+    #[test]
+    fn workbook_import_matches_current_names_after_rename() {
+        let mut app = attribute_app();
+        let renamed_id = app.definitions.as_slice()[0].id;
+        let unchanged_id = app.definitions.as_slice()[1].id;
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Title".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        app.apply_import_result(Ok(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec()));
+        assert_eq!(app.import_status, ImportStatus::Imported);
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute_names(), ["Title", "Description", "Abstract"]);
+        assert_eq!(wbs.definitions().as_slice()[0].id, renamed_id);
+        assert_eq!(wbs.definitions().as_slice()[1].id, unchanged_id);
+        assert_ne!(wbs.definitions().as_slice()[2].id, renamed_id);
+        let root = &wbs.root().content.hierarchy_code;
+        assert_eq!(wbs.attribute(root, "Title"), Some(""));
+        assert_eq!(
+            wbs.attribute(root, "Description"),
+            Some("Project description")
+        );
+        assert_eq!(wbs.attribute(root, "Abstract"), Some("Project"));
+    }
+
+    #[test]
+    fn package_edit_undo_survives_a_definition_rename() {
+        let mut app = attribute_app();
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditPackage(code.clone()));
+        for (index, value) in [(0, "New title"), (1, "New details")] {
+            let _ = app.update(Message::PackageInput {
+                index,
+                value: value.into(),
+            });
+        }
+        let _ = app.update(Message::SaveAttribute);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Title".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let _ = app.update(Message::Undo);
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute(&code, "Title"), Some("Project"));
+        assert_eq!(
+            wbs.attribute(&code, "Description"),
+            Some("Project description")
+        );
+        assert!(!app.can_undo());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use crate::app::Message;
 use crate::model::{AttributeDefinitions, AttributeId};
 use crate::ui::components::stdwidget_table::{
-    TableColumn, TableOptions, column_header, stdwidget_table,
+    TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::view::{INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{
@@ -37,7 +37,6 @@ pub(crate) enum Event {
 pub(crate) enum Outcome {
     None,
     FocusName(usize),
-    FocusSelection,
     Save(AttributeDefinitions),
     Cancel,
 }
@@ -79,10 +78,7 @@ impl State {
                 };
                 self.selected = Some(index);
                 self.menu = None;
-                if self.rows[index].id.is_none() {
-                    return Outcome::FocusName(index);
-                }
-                return Outcome::FocusSelection;
+                return Outcome::FocusName(index);
             }
             Event::Insert => {
                 let index = self.selected.map_or(self.rows.len(), |index| index + 1);
@@ -98,15 +94,23 @@ impl State {
                 self.error = None;
                 return Outcome::FocusName(index);
             }
-            Event::Name(index, name)
-                if self.rows.get(index).is_some_and(|row| row.id.is_none()) =>
-            {
+            Event::Name(index, name) if index < self.rows.len() => {
                 self.rows[index].name = name;
                 self.selected = Some(index);
                 self.error = None;
             }
             Event::Save => {
                 let mut definitions = self.original.clone();
+                let names: Vec<_> = self
+                    .rows
+                    .iter()
+                    .filter(|row| row.id.is_some())
+                    .map(|row| row.name.clone())
+                    .collect();
+                if let Err(error) = definitions.rename_all(&names) {
+                    self.error = Some(error.to_string());
+                    return Outcome::None;
+                }
                 for (index, row) in self.rows.iter().enumerate() {
                     if row.id.is_none()
                         && let Err(error) = definitions.insert_text(index, &row.name)
@@ -150,7 +154,7 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
     );
     let mut content = column![
         text("Attributes").size(22).color(INK),
-        text("Select a row and insert below it. Ctrl+Up/Down selects; F2 inserts; F9 saves.")
+        text("Edit names directly. Ctrl+Up/Down selects; F2 inserts below; F9 saves.")
             .size(13)
             .color(INK),
         scrollable(table).height(300).width(Fill),
@@ -199,28 +203,16 @@ fn name_cell(row: DisplayRow) -> Element<'static, Message> {
             .style(|_, status| control_style(status, false, false))
             .on_press(Message::Definition(Event::Insert))
             .into(),
-        DisplayRow::Definition {
-            index,
-            item,
-            selected,
-        } => {
-            let name: Element<'static, Message> = if item.id.is_some() {
-                button(text(item.name).size(14).color(INK))
-                    .padding([8, 12])
-                    .width(Fill)
-                    .style(move |_, status| control_style(status, selected, false))
-                    .on_press(Message::Definition(Event::Select(index)))
-                    .into()
-            } else {
-                text_input("Attribute name", &item.name)
-                    .id(format!("definition-input-{index}"))
-                    .on_input(move |value| Message::Definition(Event::Name(index, value)))
-                    .padding([8, 12])
-                    .size(14)
-                    .style(attribute_input_style)
-                    .width(Fill)
-                    .into()
-            };
+        DisplayRow::Definition { index, item, .. } => {
+            let name = text_input("Attribute name", &item.name)
+                .id(format!("definition-input-{index}"))
+                .on_input(move |value| Message::Definition(Event::Name(index, value)))
+                .padding([8, 12])
+                .size(14)
+                .style(attribute_input_style)
+                .width(Fill);
+            let name =
+                selectable_input(name.into(), true, Message::Definition(Event::Select(index)));
             mouse_area(name)
                 .on_right_press(Message::Definition(Event::OpenMenu(index)))
                 .into()
@@ -285,5 +277,39 @@ mod tests {
             (first, last)
         );
         assert_eq!(original.as_slice().len(), 2);
+    }
+
+    #[test]
+    fn renames_validate_the_final_draft_and_preserve_ids() {
+        let mut original = AttributeDefinitions::default();
+        let first = original.insert_text(0, "First").unwrap();
+        let last = original.insert_text(1, "Last").unwrap();
+        let mut draft = State::new(&original);
+        draft.update(Event::Name(0, " ".into()));
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(draft.error.is_some());
+        draft.update(Event::Name(0, "Last".into()));
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(draft.error.is_some());
+        draft.update(Event::Name(1, " First ".into()));
+        draft.update(Event::Select(0));
+        draft.update(Event::Insert);
+        draft.update(Event::Name(1, "New".into()));
+        let Outcome::Save(saved) = draft.update(Event::Save) else {
+            panic!("valid draft should save")
+        };
+        assert_eq!(
+            saved
+                .as_slice()
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Last", "New", "First"]
+        );
+        assert_eq!(
+            (saved.as_slice()[0].id, saved.as_slice()[2].id),
+            (first, last)
+        );
+        assert_eq!(original.as_slice()[0].name, "First");
     }
 }

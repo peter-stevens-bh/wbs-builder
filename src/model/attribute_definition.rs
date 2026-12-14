@@ -17,6 +17,12 @@ impl Default for AttributeId {
     }
 }
 
+impl fmt::Display for AttributeId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttributeDefinition {
     pub id: AttributeId,
@@ -34,6 +40,7 @@ pub enum DefinitionError {
     InvalidIndex(usize),
     EmptyName,
     DuplicateName(String),
+    NameCount { expected: usize, actual: usize },
 }
 
 impl fmt::Display for DefinitionError {
@@ -44,6 +51,10 @@ impl fmt::Display for DefinitionError {
             Self::DuplicateName(name) => {
                 write!(formatter, "Attribute name '{name}' appears more than once.")
             }
+            Self::NameCount { expected, actual } => write!(
+                formatter,
+                "Expected {expected} attribute names, received {actual}."
+            ),
         }
     }
 }
@@ -78,6 +89,29 @@ impl AttributeDefinitions {
         let id = definition.id;
         self.definitions.insert(index, definition);
         Ok(id)
+    }
+
+    pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
+        if names.len() != self.definitions.len() {
+            return Err(DefinitionError::NameCount {
+                expected: self.definitions.len(),
+                actual: names.len(),
+            });
+        }
+        let mut seen = HashSet::new();
+        for name in names {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(DefinitionError::EmptyName);
+            }
+            if !seen.insert(name) {
+                return Err(DefinitionError::DuplicateName(name.to_owned()));
+            }
+        }
+        for (definition, name) in self.definitions.iter_mut().zip(names) {
+            definition.name = name.trim().to_owned();
+        }
+        Ok(())
     }
 
     pub fn reconcile_workbook(

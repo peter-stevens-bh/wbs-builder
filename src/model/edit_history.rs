@@ -1,11 +1,11 @@
-use super::{AttributeValidationError, HierarchyCode, WorkBreakdownStructure};
+use super::{AttributeId, AttributeValidationError, HierarchyCode, WorkBreakdownStructure};
 use std::collections::HashMap;
 use std::fmt;
 
 #[derive(Debug, Clone)]
 pub struct CellEdit {
     pub code: HierarchyCode,
-    pub name: String,
+    pub attribute_id: AttributeId,
     pub before: String,
     pub after: String,
 }
@@ -75,13 +75,22 @@ impl EditHistory {
 }
 
 fn undo_cell(wbs: &mut WorkBreakdownStructure, edit: &CellEdit) -> Result<(), UndoError> {
-    if wbs.attribute(&edit.code, &edit.name) != Some(edit.after.as_str()) {
+    let name = &wbs
+        .definitions()
+        .as_slice()
+        .iter()
+        .find(|definition| definition.id == edit.attribute_id)
+        .ok_or(UndoError::Invalid(AttributeValidationError::UnknownId(
+            edit.attribute_id,
+        )))?
+        .name;
+    if wbs.attribute_by_id(&edit.code, edit.attribute_id) != Some(edit.after.as_str()) {
         return Err(UndoError::Changed {
             code: edit.code.clone(),
-            name: edit.name.clone(),
+            name: name.clone(),
         });
     }
-    wbs.set_attribute(&edit.code, &edit.name, edit.before.clone())
+    wbs.set_attribute_by_id(&edit.code, edit.attribute_id, edit.before.clone())
         .map_err(UndoError::Invalid)
 }
 
@@ -104,12 +113,13 @@ mod tests {
         )
         .unwrap();
         let mut history = EditHistory::default();
+        let attribute_id = wbs.definitions().as_slice()[0].id;
         for old in ["1.1", "1.2"] {
             wbs.set_attribute(&code(old), "Name", format!("{old} edited"))
                 .unwrap();
             history.record(vec![CellEdit {
                 code: code(old),
-                name: "Name".into(),
+                attribute_id,
                 before: old.into(),
                 after: format!("{old} edited"),
             }]);
