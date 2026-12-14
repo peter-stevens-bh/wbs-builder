@@ -52,6 +52,15 @@ pub(crate) enum Message {
     WindowIdentified(Option<window::Id>),
 }
 
+impl From<wbs_table::RowMenuAction> for Message {
+    fn from(action: wbs_table::RowMenuAction) -> Self {
+        match action {
+            wbs_table::RowMenuAction::NewParent => Self::InsertParent,
+            wbs_table::RowMenuAction::AddChild => Self::InsertChild,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum AttributeTarget {
     New,
@@ -191,7 +200,7 @@ impl App {
         let _ = id;
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                self.table.move_cursor(position);
+                self.table.move_cursor(position.x, position.y);
                 Task::none()
             }
             Event::Mouse(
@@ -1171,7 +1180,7 @@ mod tests {
             name: "Abstract".to_owned(),
         });
         let _ = app.update(Message::AttributeInput("Updated".to_owned()));
-        app.table.move_cursor(Point::new(220.0, 170.0));
+        app.table.move_cursor(220.0, 170.0);
         let _ = app.update(Message::OpenRowMenu(root.clone()));
         assert_eq!(app.table.selected.as_ref(), Some(&root));
         let _ = app.update(Message::InsertParent);
@@ -1202,7 +1211,7 @@ mod tests {
         });
         let _ = app.update(Message::AttributeInput("Changed".to_owned()));
         let _ = app.update(Message::SaveAttribute);
-        app.table.move_cursor(Point::new(100.0, 180.0));
+        app.table.move_cursor(100.0, 180.0);
         let _ = app.update(Message::OpenRowMenu(root));
         let _ = app.update(Message::InsertChild);
         assert_eq!(app.table.selected.as_ref(), Some(&old_child));
@@ -1230,7 +1239,7 @@ mod tests {
             name: "Abstract".to_owned(),
         });
         let _ = app.update(Message::AttributeInput("Draft".to_owned()));
-        app.table.move_cursor(Point::new(100.0, 180.0));
+        app.table.move_cursor(100.0, 180.0);
         let _ = app.update(Message::OpenRowMenu(root));
         app.table.selected = Some(HierarchyCode::parse("9").unwrap());
         let before = app.wbs.clone();
@@ -1255,8 +1264,17 @@ mod tests {
             name: "Abstract".to_owned(),
         });
         let _ = app.update(Message::AttributeInput("Draft".to_owned()));
-        app.table.move_cursor(Point::new(100.0, 180.0));
+        let _ = app.update(Message::Event(
+            Event::Mouse(mouse::Event::CursorMoved {
+                position: Point::new(100.0, 180.0),
+            }),
+            window::Id::unique(),
+        ));
         let _ = app.update(Message::OpenRowMenu(root.clone()));
+        assert_eq!(
+            app.table.context_menu,
+            Some(wbs_table::Position { x: 100.0, y: 180.0 })
+        );
         let _ = app.handle_key(
             keyboard::Key::Named(keyboard::key::Named::Escape),
             keyboard::Modifiers::default(),

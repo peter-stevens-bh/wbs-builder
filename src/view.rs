@@ -45,7 +45,10 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let attribute_error = app.attribute_error.clone();
     let can_undo = app.can_undo();
     let selected = app.table.selected.clone();
-    let context_menu = app.table.context_menu;
+    let context_menu = app
+        .table
+        .context_menu
+        .map(|position| iced::Point::new(position.x, position.y));
     #[cfg(target_os = "windows")]
     let maximized = app.maximized;
     responsive(move |size| {
