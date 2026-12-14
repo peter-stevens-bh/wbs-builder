@@ -13,10 +13,10 @@ use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
 mod org_chart;
 pub(crate) mod wbs_table;
 
-const INK: Color = color!(0xe5e5e5);
+pub(crate) const INK: Color = color!(0xe5e5e5);
 const MUTED: Color = color!(0x9da7b3);
 pub(crate) const ACCENT: Color = color!(0x0078d4);
-const ACCENT_HOVER: Color = color!(0x094771);
+pub(crate) const ACCENT_HOVER: Color = color!(0x094771);
 const ACCENT_FOCUS: Color = color!(0x3794ff);
 const PAGE: Color = color!(0x1e1e1e);
 const BAR: Color = color!(0x181818);
@@ -141,7 +141,7 @@ fn shell(
 
     let mut layers = stack![base].width(Fill).height(Fill);
     if let Some(position) = context_menu {
-        layers = layers.push(wbs_table::context_menu(position, size));
+        layers = layers.push(stdwidget_wbs_table::context_menu(position, size));
     }
     if let Some(menu) = state.open_menu {
         layers = layers.push(menu_overlay(
@@ -461,7 +461,7 @@ fn attribute_editor_actions() -> iced::widget::Row<'static, Message> {
     .spacing(8)
 }
 
-fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
+pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
     text_input::Style {
         background: PAGE.into(),
         border: Border {
@@ -690,7 +690,7 @@ fn command_status(command: CommandId, _state: ShellState) -> &'static str {
     ""
 }
 
-fn panel_style(_: &Theme) -> container::Style {
+pub(crate) fn panel_style(_: &Theme) -> container::Style {
     container::Style {
         background: Some(PANEL.into()),
         text_color: Some(INK),
@@ -708,7 +708,7 @@ fn panel_style(_: &Theme) -> container::Style {
     }
 }
 
-fn control_style(status: button::Status, focused: bool, open: bool) -> button::Style {
+pub(crate) fn control_style(status: button::Status, focused: bool, open: bool) -> button::Style {
     let disabled = status == button::Status::Disabled;
     let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
     let background = if disabled {
