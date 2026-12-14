@@ -25,7 +25,7 @@
 //! minimum width, store the widths, and rebuild the table with updated widths.
 //! The caller also owns scrolling, cell editing, and row selection. Pass `false`
 //! to [`TableOptions::new`] to disable resize hit-testing, for example while
-//! editing a cell. See `view::wbs_table` for the application integration.
+//! editing a cell. See `ui::components::stdwidget_wbs_table` for the WBS adapter.
 
 use crate::view::{ACCENT, PANEL};
 use iced::advanced::Renderer as _;

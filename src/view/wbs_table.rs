@@ -1,11 +1,6 @@
-use super::{
-    ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style, workspace_content,
-};
+use super::{ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
 use crate::app::{AttributeEditor, AttributeTarget, Message};
 use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageData};
-use crate::ui::components::stdwidget_table::{
-    TableColumn, TableOptions, column_header as component_column_header, stdwidget_table,
-};
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer};
 use iced::widget::{
@@ -38,25 +33,25 @@ impl RowMenuAction {
 }
 
 #[derive(Clone)]
-struct TableRow {
-    package: WorkPackageData,
-    depth: usize,
+pub(crate) struct TableRow {
+    pub(crate) package: WorkPackageData,
+    pub(crate) depth: usize,
 }
 
-struct TableColumnModel {
-    name: String,
-    width: f32,
+pub(crate) struct TableColumnModel {
+    pub(crate) name: String,
+    pub(crate) width: f32,
 }
 
-struct TableModel<'a> {
-    rows: Vec<TableRow>,
-    columns: Vec<TableColumnModel>,
-    editor: Option<&'a AttributeEditor>,
-    selected: Option<&'a HierarchyCode>,
+pub(crate) struct TableModel<'a> {
+    pub(crate) rows: Vec<TableRow>,
+    pub(crate) columns: Vec<TableColumnModel>,
+    pub(crate) editor: Option<&'a AttributeEditor>,
+    pub(crate) selected: Option<&'a HierarchyCode>,
 }
 
 impl<'a> TableModel<'a> {
-    fn new(
+    pub(crate) fn new(
         wbs: &WorkBreakdownStructure,
         column_widths: &[f32],
         editor: Option<&'a AttributeEditor>,
@@ -157,55 +152,7 @@ fn hierarchy_depth(node: &Node<WorkPackageData>) -> usize {
     depth
 }
 
-pub(super) fn content(
-    wbs: &WorkBreakdownStructure,
-    import_error: Option<String>,
-    column_widths: &[f32],
-    editor: Option<&AttributeEditor>,
-    selected: Option<&HierarchyCode>,
-) -> Element<'static, Message> {
-    let model = TableModel::new(wbs, column_widths, editor, selected);
-    let hierarchy_selection = model.selected.cloned();
-    let hierarchy = &model.columns[0];
-    let mut columns = vec![TableColumn::new(
-        component_column_header(&hierarchy.name, hierarchy.width),
-        hierarchy.width,
-        move |row: TableRow| {
-            hierarchy_code_cell(&row.package, row.depth, hierarchy_selection.as_ref())
-        },
-    )];
-    for (index, column) in model.columns.iter().skip(1).enumerate() {
-        let name = column.name.clone();
-        let editor = model.editor.cloned();
-        let selected = model.selected.cloned();
-        columns.push(TableColumn::new(
-            component_column_header(&name, column.width),
-            column.width,
-            move |row: TableRow| {
-                attribute_cell(
-                    &row.package,
-                    &name,
-                    index,
-                    editor.as_ref(),
-                    selected.as_ref(),
-                )
-            },
-        ));
-    }
-    let table = stdwidget_table(
-        columns,
-        model.rows,
-        TableOptions::new(editor.is_none(), Message::StartColumnResize),
-    );
-    let hint = if editor.is_some() {
-        "Enter to save · Esc to cancel"
-    } else {
-        "Click a cell to edit"
-    };
-    workspace_content(table, import_error, hint, editor.is_none())
-}
-
-fn hierarchy_code_cell(
+pub(crate) fn hierarchy_code_cell(
     package: &WorkPackageData,
     depth: usize,
     selected: Option<&HierarchyCode>,
@@ -231,7 +178,7 @@ fn hierarchy_code_cell(
         .into()
 }
 
-fn attribute_cell(
+pub(crate) fn attribute_cell(
     package: &WorkPackageData,
     name: &str,
     index: usize,

@@ -2,6 +2,7 @@ use crate::app::{App, AttributeEditor, AttributeTarget, Message};
 use crate::model::WorkBreakdownStructure;
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
+use crate::ui::components::stdwidget_wbs_table;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
@@ -109,13 +110,26 @@ fn shell(
     );
     let workspace = match wbs {
         Some(wbs) => match state.view_mode {
-            ViewMode::Grid => wbs_table::content(
-                wbs,
-                import_error,
-                column_widths,
-                attribute_editor.as_ref(),
-                selected,
-            ),
+            ViewMode::Grid => {
+                let editing = attribute_editor.is_some();
+                let model = wbs_table::TableModel::new(
+                    wbs,
+                    column_widths,
+                    attribute_editor.as_ref(),
+                    selected,
+                );
+                let hint = if editing {
+                    "Enter to save · Esc to cancel"
+                } else {
+                    "Click a cell to edit"
+                };
+                workspace_content(
+                    stdwidget_wbs_table::table(model),
+                    import_error,
+                    hint,
+                    !editing,
+                )
+            }
             ViewMode::Tree => org_chart::content(wbs, import_error),
         },
         None => welcome_content(import_error),

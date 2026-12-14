@@ -178,8 +178,10 @@ API for its pinned nodes, Save rebuilds the tree without changing hierarchy code
 preorder, or parent/child relationships.
 
 The reusable Iced table implementation is kept in `src/ui/components/stdwidget_table.rs`.
-WBS-specific cells and row actions are adapters in `src/view/wbs_table.rs`; new Iced
-components should follow the same module and port/adapter convention.
+The WBS table adapter in `src/ui/components/stdwidget_wbs_table.rs` assembles it from
+the model in `src/view/wbs_table.rs`, where WBS-specific cell and menu rendering
+currently remains. New Iced components should follow the same module and
+port/adapter convention.
 
 ## Editing and Inserting Rows
 
