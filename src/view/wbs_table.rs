@@ -105,8 +105,7 @@ impl State {
         self.column_widths.push(ATTRIBUTE_COLUMN_WIDTH);
     }
 
-    pub(crate) fn move_cursor(&mut self, x: f32, y: f32) {
-        let position = Position { x, y };
+    pub(crate) fn move_cursor(&mut self, position: Position) {
         self.cursor_position = Some(position);
         if let Some((index, start, width)) = self.column_drag {
             self.column_widths[index] = (width + position.x - start).max(80.0);

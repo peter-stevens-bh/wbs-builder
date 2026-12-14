@@ -179,8 +179,9 @@ preorder, or parent/child relationships.
 
 The reusable Iced table implementation is kept in `src/ui/components/stdwidget_table.rs`.
 The WBS table adapter in `src/ui/components/stdwidget_wbs_table.rs` renders WBS-specific
-cells and menus using the model in `src/view/wbs_table.rs`. New Iced components
-should follow the same module and port/adapter convention.
+cells and menus using the model in `src/view/wbs_table.rs`. Pointer events and menu
+coordinates are converted at the application and rendering boundaries. New Iced
+components should follow the same module and port/adapter convention.
 
 ## Editing and Inserting Rows
 

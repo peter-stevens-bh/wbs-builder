@@ -200,7 +200,10 @@ impl App {
         let _ = id;
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                self.table.move_cursor(position.x, position.y);
+                self.table.move_cursor(wbs_table::Position {
+                    x: position.x,
+                    y: position.y,
+                });
                 Task::none()
             }
             Event::Mouse(
@@ -1168,6 +1171,13 @@ mod tests {
         app
     }
 
+    fn move_pointer(app: &mut App, position: Point) {
+        let _ = app.update(Message::Event(
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            window::Id::unique(),
+        ));
+    }
+
     #[test]
     fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
         let mut app = attribute_app();
@@ -1180,7 +1190,7 @@ mod tests {
             name: "Abstract".to_owned(),
         });
         let _ = app.update(Message::AttributeInput("Updated".to_owned()));
-        app.table.move_cursor(220.0, 170.0);
+        move_pointer(&mut app, Point::new(220.0, 170.0));
         let _ = app.update(Message::OpenRowMenu(root.clone()));
         assert_eq!(app.table.selected.as_ref(), Some(&root));
         let _ = app.update(Message::InsertParent);
@@ -1211,7 +1221,7 @@ mod tests {
         });
         let _ = app.update(Message::AttributeInput("Changed".to_owned()));
         let _ = app.update(Message::SaveAttribute);
-        app.table.move_cursor(100.0, 180.0);
+        move_pointer(&mut app, Point::new(100.0, 180.0));
         let _ = app.update(Message::OpenRowMenu(root));
         let _ = app.update(Message::InsertChild);
         assert_eq!(app.table.selected.as_ref(), Some(&old_child));
@@ -1239,7 +1249,7 @@ mod tests {
             name: "Abstract".to_owned(),
         });
         let _ = app.update(Message::AttributeInput("Draft".to_owned()));
-        app.table.move_cursor(100.0, 180.0);
+        move_pointer(&mut app, Point::new(100.0, 180.0));
         let _ = app.update(Message::OpenRowMenu(root));
         app.table.selected = Some(HierarchyCode::parse("9").unwrap());
         let before = app.wbs.clone();
@@ -1264,17 +1274,24 @@ mod tests {
             name: "Abstract".to_owned(),
         });
         let _ = app.update(Message::AttributeInput("Draft".to_owned()));
-        let _ = app.update(Message::Event(
-            Event::Mouse(mouse::Event::CursorMoved {
-                position: Point::new(100.0, 180.0),
-            }),
-            window::Id::unique(),
-        ));
+        move_pointer(&mut app, Point::new(100.25, 180.75));
         let _ = app.update(Message::OpenRowMenu(root.clone()));
         assert_eq!(
             app.table.context_menu,
-            Some(wbs_table::Position { x: 100.0, y: 180.0 })
+            Some(wbs_table::Position {
+                x: 100.25,
+                y: 180.75
+            })
         );
+        move_pointer(&mut app, Point::new(300.0, 400.0));
+        assert_eq!(
+            app.table.context_menu,
+            Some(wbs_table::Position {
+                x: 100.25,
+                y: 180.75
+            })
+        );
+        assert_eq!(app.table.selected.as_ref(), Some(&root));
         let _ = app.handle_key(
             keyboard::Key::Named(keyboard::key::Named::Escape),
             keyboard::Modifiers::default(),
@@ -1291,6 +1308,22 @@ mod tests {
         app.apply_imported_wbs(replacement);
         assert!(app.table.selected.is_none());
         assert!(app.table.context_menu.is_none());
+    }
+
+    #[test]
+    fn opening_row_menu_without_pointer_preserves_selection() {
+        let mut app = attribute_app();
+        let selected = HierarchyCode::parse("1.2.1").unwrap();
+        app.table.selected = Some(selected.clone());
+
+        let _ = app.update(Message::OpenRowMenu(HierarchyCode::parse("1.2").unwrap()));
+
+        assert_eq!(app.table.selected, Some(selected));
+        assert!(app.table.context_menu.is_none());
+        assert_eq!(
+            app.attribute_error.as_deref(),
+            Some("The pointer position is not available.")
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

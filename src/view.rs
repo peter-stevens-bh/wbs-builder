@@ -46,10 +46,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     let attribute_error = app.attribute_error.clone();
     let can_undo = app.can_undo();
     let selected = app.table.selected.clone();
-    let context_menu = app
-        .table
-        .context_menu
-        .map(|position| iced::Point::new(position.x, position.y));
+    let context_menu = app.table.context_menu;
     #[cfg(target_os = "windows")]
     let maximized = app.maximized;
     responsive(move |size| {
@@ -81,7 +78,7 @@ fn shell(
     attribute_editor: Option<AttributeEditor>,
     attribute_error: Option<String>,
     size: iced::Size,
-    context_menu: Option<iced::Point>,
+    context_menu: Option<wbs_table::Position>,
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Message> {
     let (wbs, column_widths, can_undo, selected) = workspace;
@@ -141,7 +138,10 @@ fn shell(
 
     let mut layers = stack![base].width(Fill).height(Fill);
     if let Some(position) = context_menu {
-        layers = layers.push(stdwidget_wbs_table::context_menu(position, size));
+        layers = layers.push(stdwidget_wbs_table::context_menu(
+            iced::Point::new(position.x, position.y),
+            size,
+        ));
     }
     if let Some(menu) = state.open_menu {
         layers = layers.push(menu_overlay(
