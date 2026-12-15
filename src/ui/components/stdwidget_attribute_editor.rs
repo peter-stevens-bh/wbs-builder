@@ -25,6 +25,7 @@ struct DraftRow {
     precision: String,
     currency: CurrencyChoice,
     currency_format: CurrencyFormatChoice,
+    choices: String,
     default_value: String,
     kind: DraftKind,
 }
@@ -36,6 +37,7 @@ pub(crate) enum DraftKind {
     Integer,
     Number,
     Currency,
+    Choice,
 }
 
 impl std::fmt::Display for DraftKind {
@@ -46,6 +48,7 @@ impl std::fmt::Display for DraftKind {
             Self::Integer => "Integer",
             Self::Number => "Number",
             Self::Currency => "Currency",
+            Self::Choice => "Choice",
         })
     }
 }
@@ -110,6 +113,7 @@ pub(crate) enum Event {
     Precision(usize, String),
     Currency(usize, CurrencyChoice),
     CurrencyFormat(usize, CurrencyFormatChoice),
+    Choices(usize, String),
     DefaultValue(usize, String),
     Kind(usize, DraftKind),
     Reorder(bool),
@@ -152,7 +156,7 @@ impl State {
             .as_slice()
             .iter()
             .map(|definition| {
-                let (kind, min_length, max_length) = match definition.kind {
+                let (kind, min_length, max_length) = match &definition.kind {
                     AttributeType::Text {
                         min_length,
                         max_length,
@@ -173,6 +177,7 @@ impl State {
                         max.map(|value| format_number(&value.to_string())),
                     ),
                     AttributeType::Currency { .. } => (DraftKind::Currency, None, None),
+                    AttributeType::Choice { .. } => (DraftKind::Choice, None, None),
                 };
                 DraftRow {
                     id: Some(definition.id),
@@ -208,21 +213,25 @@ impl State {
                     } else {
                         String::new()
                     },
-                    precision: match definition.kind {
+                    precision: match &definition.kind {
                         AttributeType::Number { precision, .. }
                         | AttributeType::Currency { precision, .. } => precision.to_string(),
                         _ => "2".to_owned(),
                     },
-                    currency: CurrencyChoice(match definition.kind {
-                        AttributeType::Currency { currency, .. } => currency,
+                    currency: CurrencyChoice(match &definition.kind {
+                        AttributeType::Currency { currency, .. } => *currency,
                         _ => iso_currency::Currency::USD,
                     }),
-                    currency_format: match definition.kind {
+                    currency_format: match &definition.kind {
                         AttributeType::Currency {
                             format: CurrencyFormat::Code,
                             ..
                         } => CurrencyFormatChoice::Code,
                         _ => CurrencyFormatChoice::Symbol,
+                    },
+                    choices: match &definition.kind {
+                        AttributeType::Choice { choices } => choices.join(", "),
+                        _ => String::new(),
                     },
                     default_value: if matches!(kind, DraftKind::Number | DraftKind::Currency) {
                         format_number(&definition.default_value)
@@ -307,6 +316,7 @@ impl State {
                         precision: "2".to_owned(),
                         currency: CurrencyChoice(iso_currency::Currency::USD),
                         currency_format: CurrencyFormatChoice::Symbol,
+                        choices: String::new(),
                         default_value: String::new(),
                         kind: DraftKind::Text,
                     },
@@ -363,6 +373,11 @@ impl State {
             }
             Event::CurrencyFormat(index, format) if index < self.rows.len() => {
                 self.rows[index].currency_format = format;
+                self.selected = Some(index);
+                self.error = None;
+            }
+            Event::Choices(index, choices) if index < self.rows.len() => {
+                self.rows[index].choices = choices;
                 self.selected = Some(index);
                 self.error = None;
             }
@@ -568,6 +583,11 @@ impl State {
                                 Err(error) => Err(format!("'{}': {error}", row.name)),
                             }
                         }
+                        DraftKind::Choice => definitions.set_choice_settings(
+                            index,
+                            row.choices.split(',').map(str::to_owned).collect(),
+                            row.default_value.clone(),
+                        ),
                     };
                     if let Err(error) = result {
                         self.error = Some(error);
@@ -645,6 +665,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         TableColumn::new(column_header("Type", 100.0), 100.0, type_cell),
         TableColumn::new(column_header("Currency", 200.0), 200.0, currency_cell),
         TableColumn::new(column_header("Format", 120.0), 120.0, currency_format_cell),
+        TableColumn::new(column_header("Choices", 220.0), 220.0, choices_cell),
         TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
         TableColumn::new(column_header("Min", 110.0), 110.0, min_length_cell),
         TableColumn::new(column_header("Max", 110.0), 110.0, max_length_cell),
@@ -775,6 +796,7 @@ fn type_cell(row: DisplayRow) -> Element<'static, Event> {
                     DraftKind::Integer,
                     DraftKind::Number,
                     DraftKind::Currency,
+                    DraftKind::Choice,
                 ],
                 Some(item.kind),
                 move |kind| Event::Kind(index, kind),
@@ -846,7 +868,7 @@ fn setting_cell(
 }
 
 fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
-    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency))
+    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
     {
         return Space::new().into();
     }
@@ -862,7 +884,7 @@ fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
 }
 
 fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
-    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency))
+    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
     {
         return Space::new().into();
     }
@@ -921,9 +943,39 @@ fn default_cell(row: DisplayRow) -> Element<'static, Event> {
     setting_cell(row, |item| &item.default_value, Event::DefaultValue)
 }
 
+fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
+    if !matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::Choice) {
+        return Space::new().into();
+    }
+    setting_cell(row, |item| &item.choices, Event::Choices)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choice_draft_validates_and_round_trips() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        let mut draft = State::new(&definitions);
+        draft.update(Event::Kind(0, DraftKind::Choice));
+        draft.update(Event::Choices(0, " Open, OPEN ".into()));
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(draft.error.as_ref().unwrap().contains("duplicate"));
+        draft.update(Event::Choices(0, " Open, Done ".into()));
+        draft.update(Event::DefaultValue(0, " done ".into()));
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+            panic!("valid choices should save: {:?}", draft.error);
+        };
+        assert_eq!(saved.as_slice()[0].default_value, "Done");
+        assert_eq!(State::new(&saved).rows[0].choices, "Open, Done");
+        assert!(matches!(draft.update(Event::Cancel), Outcome::Cancel));
+        assert!(matches!(
+            definitions.as_slice()[0].kind,
+            AttributeType::Text { .. }
+        ));
+    }
 
     #[test]
     fn currency_settings_save_and_reject_invalid_precision() {

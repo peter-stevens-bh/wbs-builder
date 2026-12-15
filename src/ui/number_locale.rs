@@ -3,22 +3,24 @@ use icu_decimal::{DecimalFormatter, input::Decimal};
 use icu_experimental::dimension::currency::{CurrencyType, formatter::CurrencyFormatter};
 use icu_locale::Locale;
 
-pub(crate) fn display(kind: AttributeType, value: &str) -> Result<String, String> {
+pub(crate) fn display(kind: &AttributeType, value: &str) -> Result<String, String> {
     match kind {
         AttributeType::Number { .. } if !value.is_empty() => NumberLocale::system()?.format(value),
         AttributeType::Currency {
             currency, format, ..
-        } if !value.is_empty() => NumberLocale::system()?.format_currency(currency, format, value),
+        } if !value.is_empty() => {
+            NumberLocale::system()?.format_currency(*currency, *format, value)
+        }
         _ => Ok(value.to_owned()),
     }
 }
 
-pub(crate) fn parse(kind: AttributeType, value: &str) -> Result<String, String> {
+pub(crate) fn parse(kind: &AttributeType, value: &str) -> Result<String, String> {
     match kind {
         AttributeType::Number { .. } if !value.is_empty() => NumberLocale::system()?.parse(value),
         AttributeType::Currency {
             currency, format, ..
-        } if !value.is_empty() => NumberLocale::system()?.parse_currency(currency, format, value),
+        } if !value.is_empty() => NumberLocale::system()?.parse_currency(*currency, *format, value),
         _ => Ok(value.to_owned()),
     }
 }

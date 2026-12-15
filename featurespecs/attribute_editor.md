@@ -65,6 +65,10 @@ New iced components should be componentized using port/adapter. See wbs_table
   separators, and negative signs follow the device or browser locale. Entry
   accepts localized numbers with or without the displayed symbol or code.
   Currency definitions do not have minimum or maximum settings.
+- Choice lists contain one or more comma-separated, non-empty entries. Trim
+  entries and reject case-insensitive duplicates; commas cannot occur inside
+  an entry. Trim input and match it case-insensitively, storing the configured
+  spelling. Both value editors include an empty option to clear a value.
 - Text lengths count Unicode scalar values. Integer values are signed 64-bit
   whole numbers. Empty Yes/No values remain empty until edited; an unchecked
   checkbox represents both empty and No, and new Yes/No definitions default to No.
@@ -119,8 +123,6 @@ must not assume an answer or silently discard data.
 1. **Existing values:** Define any remaining conversions and the handling of
    existing values that violate other changed constraints.
 2. **Value semantics:** Define the behavior and controls for **General**.
-   Define choice trimming, duplicates, empty choices, and whether commas can
-   occur in a choice.
 3. **JSON interchange:** Define the versioned format and how imported IDs are
    matched to retained values. Specify behavior for invalid files and
    cancellation.

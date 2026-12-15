@@ -1513,6 +1513,107 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
 }
 
 #[test]
+fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
+    let mut app = attribute_app();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    for event in [
+        definitions_editor::Event::Insert,
+        definitions_editor::Event::Name(2, "Status".into()),
+        definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Choice),
+        definitions_editor::Event::Choices(2, "Open, Done".into()),
+        definitions_editor::Event::Insert,
+        definitions_editor::Event::Name(3, "Amount".into()),
+        definitions_editor::Event::Kind(3, definitions_editor::DraftKind::Integer),
+        definitions_editor::Event::Save,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(event)));
+    }
+    assert!(!app.shell.attributes_open);
+    let code = app
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    let select = |value: &str| {
+        Message::View(ViewEvent::Table(TableEvent::ChooseAttribute {
+            code: code.clone(),
+            name: "Status".into(),
+            value: value.into(),
+        }))
+    };
+    let _ = app.update(select("Open"));
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("Open")
+    );
+    let _ = app.update(select(""));
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("")
+    );
+    let _ = app.update(Message::Undo);
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("Open")
+    );
+
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        code: code.clone(),
+        name: "Amount".into(),
+        value: "invalid".into(),
+    })));
+    let _ = app.update(select("Done"));
+    assert!(app.attribute_error.is_some());
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("Open")
+    );
+    assert!(app.editing_attribute(&code, "Amount"));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
+
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(code.clone()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            index: 2,
+            value: "".into(),
+        },
+    )));
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("Open")
+    );
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("Open")
+    );
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(code.clone()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            index: 2,
+            value: "Done".into(),
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("Done")
+    );
+    let _ = app.update(Message::Undo);
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        Some("Open")
+    );
+}
+
+#[test]
 fn currency_values_work_in_both_editors_and_undo() {
     let mut app = attribute_app();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
@@ -1533,11 +1634,11 @@ fn currency_values_work_in_both_editors_and_undo() {
         .content
         .hierarchy_code
         .clone();
-    let kind = app.definitions.as_slice()[2].kind;
+    let kind = app.definitions.as_slice()[2].kind.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
         code: code.clone(),
         name: "Cost".into(),
-        value: crate::ui::number_locale::display(kind, "1.235").unwrap(),
+        value: crate::ui::number_locale::display(&kind, "1.235").unwrap(),
     })));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
     assert_eq!(
@@ -1550,7 +1651,7 @@ fn currency_values_work_in_both_editors_and_undo() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
             index: 2,
-            value: crate::ui::number_locale::display(kind, "-2.345").unwrap(),
+            value: crate::ui::number_locale::display(&kind, "-2.345").unwrap(),
         },
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
@@ -1590,8 +1691,8 @@ fn number_values_work_in_both_editors_and_undo() {
         .content
         .hierarchy_code
         .clone();
-    let kind = app.definitions.as_slice()[2].kind;
-    let localized = crate::ui::number_locale::display(kind, "1.235").unwrap();
+    let kind = app.definitions.as_slice()[2].kind.clone();
+    let localized = crate::ui::number_locale::display(&kind, "1.235").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
         code: code.clone(),
         name: "Amount".into(),
@@ -1610,7 +1711,7 @@ fn number_values_work_in_both_editors_and_undo() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
             index: 2,
-            value: crate::ui::number_locale::display(kind, "-2.345").unwrap(),
+            value: crate::ui::number_locale::display(&kind, "-2.345").unwrap(),
         },
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
@@ -1627,7 +1728,7 @@ fn number_values_work_in_both_editors_and_undo() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::MinLength(
             2,
-            crate::ui::number_locale::display(kind, "1.234").unwrap(),
+            crate::ui::number_locale::display(&kind, "1.234").unwrap(),
         ),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
@@ -1638,7 +1739,7 @@ fn number_values_work_in_both_editors_and_undo() {
         code: code.clone(),
         name: "Amount".into(),
     })));
-    let invalid = crate::ui::number_locale::display(kind, "1.234").unwrap();
+    let invalid = crate::ui::number_locale::display(&kind, "1.234").unwrap();
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput(invalid.clone()),
     )));

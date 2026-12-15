@@ -3479,6 +3479,7 @@ version = "0.1.0"
 dependencies = [
  "calamine",
  "iced",
+ "icu_casemap",
  "icu_decimal",
  "icu_experimental",
  "icu_locale",

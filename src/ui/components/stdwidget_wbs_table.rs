@@ -1,4 +1,5 @@
 use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageData};
+use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
@@ -29,6 +30,11 @@ pub(crate) enum Event {
         code: HierarchyCode,
         name: String,
         value: bool,
+    },
+    ChooseAttribute {
+        code: HierarchyCode,
+        name: String,
+        value: String,
     },
     SaveAttribute,
 }
@@ -91,7 +97,11 @@ fn table(model: TableModel<'_>) -> Element<'static, Event> {
     for column in model.columns.iter().skip(1) {
         let name = column.name.clone();
         let id = column.attribute_id.expect("attribute columns have an ID");
-        let kind = column.kind.expect("attribute columns have a type");
+        let kind = column
+            .kind
+            .as_ref()
+            .expect("attribute columns have a type")
+            .clone();
         let editor = model.editor.clone();
         let selected = model.selected.cloned();
         columns.push(TableColumn::new(
@@ -102,7 +112,7 @@ fn table(model: TableModel<'_>) -> Element<'static, Event> {
                     &row.package,
                     &name,
                     id,
-                    kind,
+                    &kind,
                     editor.as_ref(),
                     selected.as_ref(),
                 )
@@ -156,11 +166,33 @@ fn attribute_cell(
     package: &WorkPackageData,
     name: &str,
     id: AttributeId,
-    kind: AttributeType,
+    kind: &AttributeType,
     editor: Option<&TableEditor>,
     selected: Option<&HierarchyCode>,
 ) -> Element<'static, Event> {
-    if kind == AttributeType::YesNo {
+    if let AttributeType::Choice { choices } = kind {
+        let code = package.hierarchy_code.clone();
+        let name = name.to_owned();
+        let selected = selected == Some(&code);
+        let input = stdwidget_choice::ChoiceView::new(choices, &package.attributes()[&id])
+            .view()
+            .map(
+                move |stdwidget_choice::Event::Selected(value)| Event::ChooseAttribute {
+                    code: code.clone(),
+                    name: name.clone(),
+                    value,
+                },
+            );
+        return mouse_area(
+            container(input)
+                .padding([8, 12])
+                .width(Fill)
+                .style(move |_| row_style(selected)),
+        )
+        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
+        .into();
+    }
+    if *kind == AttributeType::YesNo {
         let code = package.hierarchy_code.clone();
         let name = name.to_owned();
         let selected = selected == Some(&code);

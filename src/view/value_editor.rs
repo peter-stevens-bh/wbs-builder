@@ -1,6 +1,7 @@
 use super::{INK, MUTED, attribute_input_style, control_style, panel_style};
 use crate::app::{AttributeEditor, AttributeTarget};
 use crate::model::{AttributeType, WorkBreakdownStructure};
+use crate::ui::components::stdwidget_choice;
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, color};
 
@@ -73,7 +74,19 @@ fn package_editor_fields(
         for (index, (definition, value)) in
             wbs.definitions().as_slice().iter().zip(values).enumerate()
         {
-            if definition.kind == AttributeType::YesNo {
+            if let AttributeType::Choice { choices } = &definition.kind {
+                fields = fields.push(
+                    column![
+                        text(definition.name.clone()).size(14).color(INK),
+                        stdwidget_choice::ChoiceView::new(choices, value)
+                            .view()
+                            .map(move |stdwidget_choice::Event::Selected(value)| {
+                                Event::PackageInput { index, value }
+                            }),
+                    ]
+                    .spacing(4),
+                );
+            } else if definition.kind == AttributeType::YesNo {
                 fields = fields.push(
                     column![
                         text(definition.name.clone()).size(14).color(INK),

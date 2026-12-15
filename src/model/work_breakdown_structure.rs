@@ -865,6 +865,56 @@ mod tests {
     }
 
     #[test]
+    fn choice_changes_validate_existing_values_and_workbook_defaults() {
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["open".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["other".into()],
+            )))
+            .build();
+        let mut wbs = WorkBreakdownStructure::new(tree, vec!["Status".into()]).unwrap();
+        let mut definitions = wbs.definitions().clone();
+        definitions
+            .set_choice_settings(0, vec!["Open".into(), "Done".into()], "done".into())
+            .unwrap();
+        let before = wbs.clone();
+        assert!(
+            wbs.apply_definitions(definitions.clone())
+                .unwrap_err()
+                .to_string()
+                .contains("1.1")
+        );
+        assert_eq!(wbs, before);
+        wbs.set_attribute(&code("1.1"), "Status", " DONE ".into())
+            .unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        assert_eq!(wbs.attribute(&code("1"), "Status"), Some("Open"));
+        assert_eq!(wbs.attribute(&code("1.1"), "Status"), Some("Done"));
+        let mut narrowed = definitions.clone();
+        narrowed
+            .set_choice_settings(0, vec!["Open".into()], "".into())
+            .unwrap();
+        let before = wbs.clone();
+        assert!(
+            wbs.apply_definitions(narrowed)
+                .unwrap_err()
+                .to_string()
+                .contains("1.1")
+        );
+        assert_eq!(wbs, before);
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["invalid".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["OPEN".into()],
+            )))
+            .build();
+        let mut imported = WorkBreakdownStructure::new(tree, vec!["Status".into()]).unwrap();
+        imported.reconcile_definitions(definitions).unwrap();
+        assert_eq!(imported.attribute(&code("1"), "Status"), Some("Done"));
+        assert_eq!(imported.attribute(&code("1.1"), "Status"), Some("Open"));
+    }
+
+    #[test]
     fn currency_conversion_and_workbook_defaults_are_atomic() {
         let tree =
             NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["invalid".into()])).build();

@@ -255,6 +255,55 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    pub fn set_choice_settings(
+        &mut self,
+        index: usize,
+        choices: Vec<String>,
+        default_value: String,
+    ) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        if choices.is_empty() {
+            return Err(format!(
+                "'{}': at least one choice is required.",
+                definition.name
+            ));
+        }
+        let mut seen = HashSet::new();
+        let mut normalized = Vec::with_capacity(choices.len());
+        for choice in choices {
+            let choice = choice.trim();
+            if choice.is_empty() || choice.contains(',') {
+                return Err(format!(
+                    "'{}': choices must be non-empty and cannot contain commas.",
+                    definition.name
+                ));
+            }
+            if !seen.insert(
+                icu_casemap::CaseMapper::new()
+                    .fold_string(choice)
+                    .into_owned(),
+            ) {
+                return Err(format!(
+                    "'{}': duplicate choice '{choice}'.",
+                    definition.name
+                ));
+            }
+            normalized.push(choice.to_owned());
+        }
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::Choice {
+            choices: normalized,
+        };
+        candidate.default_value = candidate
+            .normalize_value(&default_value)
+            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        *definition = candidate;
+        Ok(())
+    }
+
     pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
         if names.len() != self.definitions.len() {
             return Err(DefinitionError::NameCount {
@@ -316,7 +365,7 @@ pub enum CurrencyFormat {
     Code,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttributeType {
     Text {
         min_length: Option<usize>,
@@ -336,6 +385,9 @@ pub enum AttributeType {
         currency: iso_currency::Currency,
         format: CurrencyFormat,
         precision: u32,
+    },
+    Choice {
+        choices: Vec<String>,
     },
 }
 
@@ -361,7 +413,7 @@ impl AttributeDefinition {
         if value.is_empty() {
             return Ok(String::new());
         }
-        match self.kind {
+        match &self.kind {
             AttributeType::Text {
                 min_length,
                 max_length,
@@ -399,7 +451,7 @@ impl AttributeDefinition {
                 min,
                 max,
             } => {
-                if precision > 9 {
+                if *precision > 9 {
                     return Err("precision must be between 0 and 9.".to_owned());
                 }
                 let number = Decimal::from_str_exact(value.trim()).map_err(|_| {
@@ -412,12 +464,12 @@ impl AttributeDefinition {
                     return Err(format!("value exceeds {}.", max.unwrap()));
                 }
                 let mut rounded = number
-                    .round_dp_with_strategy(precision, RoundingStrategy::MidpointAwayFromZero);
+                    .round_dp_with_strategy(*precision, RoundingStrategy::MidpointAwayFromZero);
                 if min.is_some_and(|min| rounded < min) || max.is_some_and(|max| rounded > max) {
                     return Err("rounded value is outside the configured range.".to_owned());
                 }
-                rounded.rescale(precision);
-                if rounded.scale() != precision {
+                rounded.rescale(*precision);
+                if rounded.scale() != *precision {
                     return Err(
                         "value exceeds the supported range for the configured precision."
                             .to_owned(),
@@ -426,22 +478,35 @@ impl AttributeDefinition {
                 return Ok(rounded.to_string());
             }
             AttributeType::Currency { precision, .. } => {
-                if precision != 0 && precision != 2 {
+                if *precision != 0 && *precision != 2 {
                     return Err("precision must be 0 or 2.".to_owned());
                 }
                 let number = Decimal::from_str_exact(value.trim()).map_err(|_| {
                     "expected a decimal number within the supported range.".to_owned()
                 })?;
                 let mut rounded = number
-                    .round_dp_with_strategy(precision, RoundingStrategy::MidpointAwayFromZero);
-                rounded.rescale(precision);
-                if rounded.scale() != precision {
+                    .round_dp_with_strategy(*precision, RoundingStrategy::MidpointAwayFromZero);
+                rounded.rescale(*precision);
+                if rounded.scale() != *precision {
                     return Err(
                         "value exceeds the supported range for the configured precision."
                             .to_owned(),
                     );
                 }
                 return Ok(rounded.to_string());
+            }
+            AttributeType::Choice { choices } => {
+                let value = value.trim();
+                if value.is_empty() {
+                    return Ok(String::new());
+                }
+                let mapper = icu_casemap::CaseMapper::new();
+                let folded = mapper.fold_string(value);
+                return choices
+                    .iter()
+                    .find(|choice| mapper.fold_string(choice) == folded)
+                    .cloned()
+                    .ok_or_else(|| "value is not one of the configured choices.".to_owned());
             }
         }
         Ok(value.to_owned())
@@ -453,6 +518,40 @@ mod tests {
     use super::{AttributeDefinitions, CurrencyFormat, DefinitionError};
     use rust_decimal::Decimal;
     use std::str::FromStr;
+
+    #[test]
+    fn choices_validate_and_normalize_with_unicode_case_folding() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        definitions
+            .set_choice_settings(0, vec![" Open ".into(), "Straße".into()], " open ".into())
+            .unwrap();
+        let status = &definitions.as_slice()[0];
+        assert_eq!(status.default_value, "Open");
+        assert_eq!(status.normalize_value(" STRASSE ").unwrap(), "Straße");
+        assert_eq!(status.normalize_value("  ").unwrap(), "");
+        assert!(status.normalize_value("unknown").is_err());
+        let before = definitions.clone();
+        for choices in [
+            vec![],
+            vec!["Open".into(), "".into()],
+            vec!["Straße".into(), "STRASSE".into()],
+            vec!["One,Two".into()],
+        ] {
+            assert!(
+                definitions
+                    .set_choice_settings(0, choices, "".into())
+                    .is_err()
+            );
+            assert_eq!(definitions, before);
+        }
+        assert!(
+            definitions
+                .set_choice_settings(0, vec!["Open".into()], "missing".into())
+                .is_err()
+        );
+        assert_eq!(definitions, before);
+    }
 
     #[test]
     fn currency_rounds_at_the_selected_precision() {

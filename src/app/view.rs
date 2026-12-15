@@ -67,6 +67,15 @@ impl App {
                     focus
                 }
             }
+            TableEvent::ChooseAttribute { code, name, value } => {
+                let focus = self.select_attribute(code.clone(), name.clone());
+                if self.editing_attribute(&code, &name) {
+                    let _ = self.update_attribute_input(value);
+                    self.save_attribute()
+                } else {
+                    focus
+                }
+            }
             TableEvent::SaveAttribute => self.save_attribute(),
         }
     }

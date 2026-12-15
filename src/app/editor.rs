@@ -19,7 +19,7 @@ impl App {
             .iter()
             .zip(wbs.ordered_values(&node.content))
             .map(|(definition, value)| {
-                crate::ui::number_locale::display(definition.kind, &value)
+                crate::ui::number_locale::display(&definition.kind, &value)
                     .map_err(|error| format!("'{}': {error}", definition.name))
             })
             .collect::<Result<Vec<_>, _>>();
@@ -97,7 +97,7 @@ impl App {
             self.attribute_error = Some(format!("Attribute '{name}' is no longer available."));
             return Task::none();
         };
-        let value = match crate::ui::number_locale::display(definition.kind, value) {
+        let value = match crate::ui::number_locale::display(&definition.kind, value) {
             Ok(value) => value,
             Err(error) => {
                 self.attribute_error = Some(format!("'{name}': {error}"));
@@ -328,7 +328,7 @@ pub(super) fn canonical_editor(
                 .iter()
                 .find(|definition| definition.name == *name)
                 .ok_or_else(|| format!("Attribute '{name}' is no longer available."))?;
-            editor.value = crate::ui::number_locale::parse(definition.kind, &editor.value)
+            editor.value = crate::ui::number_locale::parse(&definition.kind, &editor.value)
                 .map_err(|error| format!("'{name}': {error}"))?;
         }
         AttributeTarget::Package { values, .. } => {
@@ -336,7 +336,7 @@ pub(super) fn canonical_editor(
                 return Err("The package attribute fields are no longer available.".to_owned());
             }
             for (definition, value) in definitions.as_slice().iter().zip(values.iter_mut()) {
-                *value = crate::ui::number_locale::parse(definition.kind, value)
+                *value = crate::ui::number_locale::parse(&definition.kind, value)
                     .map_err(|error| format!("'{}': {error}", definition.name))?;
             }
         }

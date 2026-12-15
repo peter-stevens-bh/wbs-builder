@@ -129,7 +129,7 @@ fn content(wbs: &WorkBreakdownStructure) -> Element<'static, Event> {
         .as_slice()
         .iter()
         .find(|definition| Some(definition.id) == first)
-        .map(|definition| definition.kind);
+        .map(|definition| &definition.kind);
     for node in chart.nodes {
         drawing = drawing.push(chart_node(node, first, first_kind));
     }
@@ -157,7 +157,7 @@ fn connector(from: Point, to: Point) -> Element<'static, Event> {
 fn chart_node(
     node: ChartNode,
     first: Option<AttributeId>,
-    kind: Option<crate::model::AttributeType>,
+    kind: Option<&crate::model::AttributeType>,
 ) -> Element<'static, Event> {
     let label = package_label(&node.package, first, kind);
     let code = container(
@@ -183,7 +183,7 @@ fn chart_node(
 fn package_label(
     package: &WorkPackageData,
     first: Option<AttributeId>,
-    kind: Option<crate::model::AttributeType>,
+    kind: Option<&crate::model::AttributeType>,
 ) -> Element<'static, Event> {
     let value = package_label_text(package, first);
     let label = match kind {

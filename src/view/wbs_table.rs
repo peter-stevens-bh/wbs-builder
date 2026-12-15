@@ -84,7 +84,7 @@ impl<'a> TableModel<'a> {
                         (
                             definition.name.as_str(),
                             Some(definition.id),
-                            Some(definition.kind),
+                            Some(definition.kind.clone()),
                             index + 1,
                         )
                     }),

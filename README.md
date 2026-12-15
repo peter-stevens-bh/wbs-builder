@@ -159,7 +159,7 @@ discarding the current WBS.
 ## Editing Attributes
 
 Select **Edit > Attributes** or **Add attribute** to manage Text, Yes/No, Integer, Number,
-and Currency definitions,
+Currency, and Choice definitions,
 even before importing a workbook. Select a row and choose **Insert** (also
 available by right-clicking a row) to add a definition below it. With no
 selection, Insert appends. Enter a unique, non-empty name and choose **Save**;
@@ -198,6 +198,11 @@ Currency definitions select an ISO 4217 currency (default USD), symbol or ISO-co
 presentation, and 0 or 2 decimal places (default 2). Placement and separators use
 the device or browser locale. Values may be entered with or without the displayed
 currency marker and round with midpoints away from zero. Currency has no range settings.
+Choice definitions require a comma-separated list of non-empty, distinct choices.
+Choices and entered values are trimmed, matched case-insensitively, and stored
+using the configured spelling. Select **(empty)** in either value editor to clear a choice.
+Choice pick lists currently require pointer or touch interaction; keyboard selection is
+not supported by the Iced pick-list control.
 Workbook import retains existing definitions and their IDs in order, and appends
 new workbook names as Text definitions; existing names missing from the workbook
 receive their configured defaults.
@@ -205,7 +210,7 @@ receive their configured defaults.
 Click an attribute cell to edit its value in place;
 the caret appears at the clicked position. Click another cell or press Enter to save,
 or press Escape to discard the current draft. Tab and Shift+Tab save and move between cells.
-Empty values are valid, and entered value whitespace is preserved.
+Empty values are valid; Text value whitespace is preserved.
 Validation errors keep the editor open.
 In Tree view, click a box to edit all its attributes together. The hierarchy code is
 read-only. Save applies all fields atomically to both views; Cancel/Escape discards them.
