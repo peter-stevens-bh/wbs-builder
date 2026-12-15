@@ -165,8 +165,12 @@ selection, Insert appends. Enter a unique, non-empty name and choose **Save**;
 names are trimmed and every work package receives an empty value. **Cancel** or
 Escape discards the draft. Ctrl+Up/Down selects rows, F2 inserts, and F9
 saves. Edit an existing name in the table to rename it; saving preserves its
-values, column width, and value-edit undo history. Removal and other types are
-not yet available.
+values, column width, and value-edit undo history. To remove an attribute,
+select it and choose **Remove** (also available by right-click, F4, or Ctrl+D).
+Confirm with **Remove** or Enter, then save the draft to delete the definition
+and its work-package values. Cancel the confirmation or the draft to keep them.
+Undo history retains edits to remaining attributes, but cannot restore removed
+values. Other attribute types are not yet available.
 Workbook import retains existing definitions and their IDs in order, and appends
 new workbook names as Text definitions; existing names missing from the workbook
 receive empty values.

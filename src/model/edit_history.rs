@@ -1,4 +1,7 @@
-use super::{AttributeId, AttributeValidationError, HierarchyCode, WorkBreakdownStructure};
+use super::{
+    AttributeDefinitions, AttributeId, AttributeValidationError, HierarchyCode,
+    WorkBreakdownStructure,
+};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -48,6 +51,18 @@ impl EditHistory {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+    }
+
+    pub fn retain_definitions(&mut self, definitions: &AttributeDefinitions) {
+        for changes in &mut self.entries {
+            changes.retain(|edit| {
+                definitions
+                    .as_slice()
+                    .iter()
+                    .any(|definition| definition.id == edit.attribute_id)
+            });
+        }
+        self.entries.retain(|changes| !changes.is_empty());
     }
 
     /// Apply one lookup per pre-insertion code; mapped values may themselves be keys.

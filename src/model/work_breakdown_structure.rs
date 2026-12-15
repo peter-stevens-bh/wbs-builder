@@ -190,14 +190,21 @@ impl WorkBreakdownStructure {
         &mut self,
         definitions: AttributeDefinitions,
     ) -> Result<(), AttributeValidationError> {
+        self.apply_definitions_with_removals(definitions, &[])
+    }
+
+    pub fn apply_definitions_with_removals(
+        &mut self,
+        definitions: AttributeDefinitions,
+        removed: &[AttributeId],
+    ) -> Result<(), AttributeValidationError> {
         let mut mapping = HashMap::new();
         for old in self.definitions.as_slice() {
-            definitions
-                .as_slice()
-                .iter()
-                .find(|new| new.id == old.id)
-                .ok_or(AttributeValidationError::UnknownId(old.id))?;
-            mapping.insert(old.id, old.id);
+            if definitions.as_slice().iter().any(|new| new.id == old.id) {
+                mapping.insert(old.id, old.id);
+            } else if !removed.contains(&old.id) {
+                return Err(AttributeValidationError::UnknownId(old.id));
+            }
         }
         self.replace_definitions(definitions, mapping);
         Ok(())
@@ -233,7 +240,9 @@ impl WorkBreakdownStructure {
         self.update_packages(|package| {
             let mut values: HashMap<_, _> = ids.iter().map(|id| (*id, String::new())).collect();
             for (old, value) in &package.attributes {
-                values.insert(mapping[old], value.clone());
+                if let Some(new) = mapping.get(old) {
+                    values.insert(*new, value.clone());
+                }
             }
             package.attributes = values;
         });

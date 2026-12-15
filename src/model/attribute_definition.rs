@@ -91,6 +91,13 @@ impl AttributeDefinitions {
         Ok(id)
     }
 
+    pub fn remove(&mut self, index: usize) -> Result<AttributeDefinition, DefinitionError> {
+        if index >= self.definitions.len() {
+            return Err(DefinitionError::InvalidIndex(index));
+        }
+        Ok(self.definitions.remove(index))
+    }
+
     pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
         if names.len() != self.definitions.len() {
             return Err(DefinitionError::NameCount {

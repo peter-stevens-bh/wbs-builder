@@ -20,6 +20,7 @@ pub(crate) struct State {
     rows: Vec<DraftRow>,
     selected: Option<usize>,
     menu: Option<usize>,
+    confirming_removal: Option<usize>,
     pub(crate) error: Option<String>,
 }
 
@@ -29,6 +30,9 @@ pub(crate) enum Event {
     OpenMenu(usize),
     Move(bool),
     Insert,
+    Remove,
+    ConfirmRemove,
+    CancelRemove,
     Name(usize, String),
     Save,
     Cancel,
@@ -37,7 +41,7 @@ pub(crate) enum Event {
 pub(crate) enum Outcome {
     None,
     FocusName(usize),
-    Save(AttributeDefinitions),
+    Save(AttributeDefinitions, Vec<AttributeId>),
     Cancel,
 }
 
@@ -55,11 +59,36 @@ impl State {
                 .collect(),
             selected: None,
             menu: None,
+            confirming_removal: None,
             error: None,
         }
     }
 
+    pub(crate) fn confirming_removal(&self) -> bool {
+        self.confirming_removal.is_some()
+    }
+
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
+        if let Some(index) = self.confirming_removal {
+            return match event {
+                Event::ConfirmRemove => {
+                    self.rows.remove(index);
+                    self.confirming_removal = None;
+                    self.error = None;
+                    self.selected = if self.rows.is_empty() {
+                        None
+                    } else {
+                        Some(index.min(self.rows.len() - 1))
+                    };
+                    self.selected.map_or(Outcome::None, Outcome::FocusName)
+                }
+                Event::CancelRemove | Event::Cancel => {
+                    self.confirming_removal = None;
+                    Outcome::FocusName(index)
+                }
+                _ => Outcome::None,
+            };
+        }
         match event {
             Event::Select(index) if index < self.rows.len() => {
                 self.selected = Some(index);
@@ -94,6 +123,12 @@ impl State {
                 self.error = None;
                 return Outcome::FocusName(index);
             }
+            Event::Remove => {
+                if let Some(index) = self.selected {
+                    self.confirming_removal = Some(index);
+                    self.menu = None;
+                }
+            }
             Event::Name(index, name) if index < self.rows.len() => {
                 self.rows[index].name = name;
                 self.selected = Some(index);
@@ -101,6 +136,17 @@ impl State {
             }
             Event::Save => {
                 let mut definitions = self.original.clone();
+                let mut removed = Vec::new();
+                for index in (0..definitions.as_slice().len()).rev() {
+                    let id = definitions.as_slice()[index].id;
+                    if !self.rows.iter().any(|row| row.id == Some(id)) {
+                        removed.push(id);
+                        if let Err(error) = definitions.remove(index) {
+                            self.error = Some(error.to_string());
+                            return Outcome::None;
+                        }
+                    }
+                }
                 let names: Vec<_> = self
                     .rows
                     .iter()
@@ -119,7 +165,7 @@ impl State {
                         return Outcome::None;
                     }
                 }
-                return Outcome::Save(definitions);
+                return Outcome::Save(definitions, removed);
             }
             Event::Cancel => return Outcome::Cancel,
             _ => {}
@@ -129,6 +175,36 @@ impl State {
 }
 
 pub(crate) fn panel(state: &State) -> Element<'static, Message> {
+    if let Some(index) = state.confirming_removal {
+        let name = &state.rows[index].name;
+        return container(
+            column![
+                text("Remove attribute?").size(22).color(INK),
+                text(format!(
+                    "Remove '{name}' and its work-package values? Changes take effect only when you save."
+                ))
+                .size(15)
+                .color(INK),
+                text("Enter confirms; Escape cancels.").size(13).color(INK),
+                row![
+                    button(text("Cancel").size(15))
+                        .padding([10, 16])
+                        .style(|_, status| control_style(status, false, false))
+                        .on_press(Message::Definition(Event::CancelRemove)),
+                    button(text("Remove").size(15))
+                        .padding([10, 16])
+                        .style(|_, status| control_style(status, false, true))
+                        .on_press(Message::Definition(Event::ConfirmRemove)),
+                ]
+                .spacing(8),
+            ]
+            .spacing(16),
+        )
+        .padding(24)
+        .width(480)
+        .style(panel_style)
+        .into();
+    }
     let mut rows = Vec::new();
     for (index, item) in state.rows.iter().enumerate() {
         rows.push(DisplayRow::Definition {
@@ -154,7 +230,7 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
     );
     let mut content = column![
         text("Attributes").size(22).color(INK),
-        text("Edit names directly. Ctrl+Up/Down selects; F2 inserts below; F9 saves.")
+        text("Ctrl+Up/Down selects; F2 inserts; F4 removes; F9 saves.")
             .size(13)
             .color(INK),
         scrollable(table).height(300).width(Fill),
@@ -163,6 +239,10 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
                 .padding([10, 16])
                 .style(|_, status| control_style(status, false, false))
                 .on_press(Message::Definition(Event::Insert)),
+            button(text("Remove").size(15))
+                .padding([10, 16])
+                .style(|_, status| control_style(status, false, false))
+                .on_press_maybe(state.selected.map(|_| Message::Definition(Event::Remove))),
             Space::new().width(Fill),
             button(text("Cancel").size(15))
                 .padding([10, 16])
@@ -198,11 +278,18 @@ enum DisplayRow {
 
 fn name_cell(row: DisplayRow) -> Element<'static, Message> {
     match row {
-        DisplayRow::Menu => button(text("Insert").size(14))
-            .padding([6, 12])
-            .style(|_, status| control_style(status, false, false))
-            .on_press(Message::Definition(Event::Insert))
-            .into(),
+        DisplayRow::Menu => row![
+            button(text("Insert").size(14))
+                .padding([6, 12])
+                .style(|_, status| control_style(status, false, false))
+                .on_press(Message::Definition(Event::Insert)),
+            button(text("Remove").size(14))
+                .padding([6, 12])
+                .style(|_, status| control_style(status, false, false))
+                .on_press(Message::Definition(Event::Remove)),
+        ]
+        .spacing(6)
+        .into(),
         DisplayRow::Definition { index, item, .. } => {
             let name = text_input("Attribute name", &item.name)
                 .id(format!("definition-input-{index}"))
@@ -261,7 +348,7 @@ mod tests {
         draft.update(Event::Name(1, "First".into()));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         draft.update(Event::Name(1, "Middle".into()));
-        let Outcome::Save(saved) = draft.update(Event::Save) else {
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid draft should save")
         };
         assert_eq!(
@@ -295,7 +382,7 @@ mod tests {
         draft.update(Event::Select(0));
         draft.update(Event::Insert);
         draft.update(Event::Name(1, "New".into()));
-        let Outcome::Save(saved) = draft.update(Event::Save) else {
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid draft should save")
         };
         assert_eq!(
@@ -311,5 +398,34 @@ mod tests {
             (first, last)
         );
         assert_eq!(original.as_slice()[0].name, "First");
+    }
+
+    #[test]
+    fn removals_require_confirmation_and_only_affect_the_saved_draft() {
+        let mut original = AttributeDefinitions::default();
+        let first = original.insert_text(0, "First").unwrap();
+        let last = original.insert_text(1, "Last").unwrap();
+        let mut draft = State::new(&original);
+        draft.update(Event::OpenMenu(0));
+        draft.update(Event::Remove);
+        assert!(draft.confirming_removal());
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            draft.update(Event::CancelRemove),
+            Outcome::FocusName(0)
+        ));
+        assert!(!draft.confirming_removal());
+        draft.update(Event::Remove);
+        draft.update(Event::ConfirmRemove);
+        draft.update(Event::Insert);
+        draft.update(Event::Name(1, "First".into()));
+        let Outcome::Save(saved, removed) = draft.update(Event::Save) else {
+            panic!("valid draft should save")
+        };
+        assert_eq!(removed, [first]);
+        assert_eq!(saved.as_slice()[0].id, last);
+        assert_eq!(saved.as_slice()[1].name, "First");
+        assert_ne!(saved.as_slice()[1].id, first);
+        assert_eq!(original.as_slice().len(), 2);
     }
 }

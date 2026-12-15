@@ -216,6 +216,41 @@ mod tests {
         assert_eq!(package_label_text(&wbs.root().content, Some(id)), "Project");
     }
 
+    #[test]
+    fn removing_first_definition_shows_the_next_label_without_changing_tree_links() {
+        let package = |code: &str, title: &str, detail: &str| {
+            WorkPackageSeed::new(
+                HierarchyCode::parse(code).unwrap(),
+                vec![title.into(), detail.into()],
+            )
+        };
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Project", "Details"))
+                .child(NodeBuilder::new(package("1.1", "Child", "Child details")))
+                .build(),
+            vec!["Title".into(), "Detail".into()],
+        )
+        .unwrap();
+        let mut definitions = wbs.definitions().clone();
+        let removed = definitions.remove(0).unwrap().id;
+        let first = definitions.as_slice()[0].id;
+        let before = wbs.clone();
+        assert!(wbs.apply_definitions(definitions.clone()).is_err());
+        assert_eq!(wbs, before);
+        wbs.apply_definitions_with_removals(definitions, &[removed])
+            .unwrap();
+        assert_eq!(
+            package_label_text(&wbs.root().content, Some(first)),
+            "Details"
+        );
+        assert_eq!(
+            wbs.child_codes(&HierarchyCode::parse("1").unwrap())
+                .unwrap(),
+            [&HierarchyCode::parse("1.1").unwrap()]
+        );
+        assert_eq!(wbs.iter().count(), 2);
+    }
+
     fn node(code: &str) -> NodeBuilder<WorkPackageSeed> {
         NodeBuilder::new(WorkPackageSeed::new(
             HierarchyCode::parse(code).unwrap(),

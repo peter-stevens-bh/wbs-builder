@@ -254,6 +254,21 @@ impl App {
 
     fn handle_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
         if self.shell.attributes_open {
+            if self
+                .definitions_draft
+                .as_ref()
+                .is_some_and(definitions_editor::State::confirming_removal)
+            {
+                return match key.as_ref() {
+                    keyboard::Key::Named(keyboard::key::Named::Escape) => {
+                        self.update_definitions(definitions_editor::Event::CancelRemove)
+                    }
+                    keyboard::Key::Named(keyboard::key::Named::Enter) => {
+                        self.update_definitions(definitions_editor::Event::ConfirmRemove)
+                    }
+                    _ => Task::none(),
+                };
+            }
             return match key.as_ref() {
                 keyboard::Key::Named(keyboard::key::Named::Escape) => {
                     self.update_definitions(definitions_editor::Event::Cancel)
@@ -266,6 +281,12 @@ impl App {
                 }
                 keyboard::Key::Character("i" | "I") if modifiers.control() => {
                     self.update_definitions(definitions_editor::Event::Insert)
+                }
+                keyboard::Key::Character("d" | "D") if modifiers.control() => {
+                    self.update_definitions(definitions_editor::Event::Remove)
+                }
+                keyboard::Key::Named(keyboard::key::Named::F4) => {
+                    self.update_definitions(definitions_editor::Event::Remove)
                 }
                 keyboard::Key::Named(keyboard::key::Named::F2) => {
                     self.update_definitions(definitions_editor::Event::Insert)
@@ -706,9 +727,11 @@ impl App {
                 iced::widget::operation::focus(format!("definition-input-{index}"))
             }
             definitions_editor::Outcome::Cancel => self.handle_action(Action::CloseAttributes),
-            definitions_editor::Outcome::Save(definitions) => {
+            definitions_editor::Outcome::Save(definitions, removed) => {
                 if let Some(mut wbs) = self.wbs.clone() {
-                    if let Err(error) = wbs.apply_definitions(definitions.clone()) {
+                    if let Err(error) =
+                        wbs.apply_definitions_with_removals(definitions.clone(), &removed)
+                    {
                         if let Some(draft) = &mut self.definitions_draft {
                             draft.error = Some(error.to_string());
                         }
@@ -716,6 +739,7 @@ impl App {
                     }
                     self.table
                         .apply_definitions(&self.definitions, &definitions);
+                    self.undo_history.retain_definitions(&definitions);
                     self.wbs = Some(wbs);
                 }
                 self.definitions = definitions;
@@ -1055,9 +1079,9 @@ fn forward_definitions_key(
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
                 if (modifiers.control() && matches!(key.as_ref(),
                     keyboard::Key::Named(keyboard::key::Named::ArrowUp | keyboard::key::Named::ArrowDown | keyboard::key::Named::Enter)
-                    | keyboard::Key::Character("i" | "I")))
+                    | keyboard::Key::Character("i" | "I" | "d" | "D")))
                     || matches!(key, keyboard::Key::Named(keyboard::key::Named::Tab))
-                    || matches!(key, keyboard::Key::Named(keyboard::key::Named::F2 | keyboard::key::Named::F9))
+                    || matches!(key, keyboard::Key::Named(keyboard::key::Named::F2 | keyboard::key::Named::F4 | keyboard::key::Named::F9))
         )
     {
         Some(Message::Event(event, id))
@@ -2193,6 +2217,160 @@ mod tests {
             app.wbs.as_ref().unwrap().attribute(&code, "Abstract"),
             Some("Project")
         );
+    }
+
+    #[test]
+    fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
+        let mut app = attribute_app();
+        let root = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let removed_id = app.definitions.as_slice()[0].id;
+        let kept_id = app.definitions.as_slice()[1].id;
+        let children: Vec<_> = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .child_codes(&root)
+            .unwrap()
+            .into_iter()
+            .cloned()
+            .collect();
+        let _ = app.update(Message::EditPackage(root.clone()));
+        for (index, value) in [(0, "New title"), (1, "New details")] {
+            let _ = app.update(Message::PackageInput {
+                index,
+                value: value.into(),
+            });
+        }
+        let _ = app.update(Message::SaveAttribute);
+        let before = app.wbs.clone();
+        app.table.column_widths = vec![320.0, 170.0, 260.0];
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::OpenMenu(0)));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Remove));
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Escape),
+            keyboard::Modifiers::empty(),
+        );
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert_eq!(app.wbs, before);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Select(0)));
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::F4),
+            keyboard::Modifiers::empty(),
+        );
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Enter),
+            keyboard::Modifiers::empty(),
+        );
+        assert_eq!(app.wbs, before);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Cancel));
+        assert_eq!(app.wbs, before);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Select(0)));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Remove));
+        let _ = app.update(Message::Definition(
+            definitions_editor::Event::ConfirmRemove,
+        ));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            " ".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert_eq!(app.wbs, before);
+        assert!(app.definitions_draft.as_ref().unwrap().error.is_some());
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Description".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute_names(), ["Description"]);
+        assert_eq!(wbs.definitions().as_slice()[0].id, kept_id);
+        assert_eq!(wbs.attribute(&root, "Description"), Some("New details"));
+        assert!(
+            wbs.iter()
+                .all(|node| !node.content.attributes().contains_key(&removed_id))
+        );
+        assert_eq!(
+            wbs.child_codes(&root).unwrap(),
+            children.iter().collect::<Vec<_>>()
+        );
+        assert_eq!(app.table.column_widths, [320.0, 260.0]);
+        let _ = app.update(Message::Undo);
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(
+            wbs.attribute(&root, "Description"),
+            Some("Project description")
+        );
+        assert!(
+            wbs.iter()
+                .all(|node| !node.content.attributes().contains_key(&removed_id))
+        );
+        assert!(!app.can_undo());
+    }
+
+    #[test]
+    fn removing_last_definition_discards_its_history_and_works_without_a_workbook() {
+        let mut app = attribute_app();
+        let root = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let _ = app.update(Message::EditAttribute {
+            code: root,
+            name: "Abstract".into(),
+        });
+        let _ = app.update(Message::AttributeInput("Updated".into()));
+        let _ = app.update(Message::SaveAttribute);
+        let _ = app.update(Message::OpenAddAttribute);
+        for _ in 0..2 {
+            let _ = app.update(Message::Definition(definitions_editor::Event::Select(0)));
+            let _ = app.update(Message::Definition(definitions_editor::Event::Remove));
+            let _ = app.update(Message::Definition(
+                definitions_editor::Event::ConfirmRemove,
+            ));
+        }
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert!(app.definitions.as_slice().is_empty());
+        assert!(
+            app.wbs
+                .as_ref()
+                .unwrap()
+                .iter()
+                .all(|node| node.content.attributes().is_empty())
+        );
+        assert!(!app.can_undo());
+        assert_eq!(app.table.column_widths.len(), 1);
+
+        let mut empty_app = App::new(|| {}, |_| {});
+        let _ = empty_app.update(Message::OpenAddAttribute);
+        let _ = empty_app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = empty_app.update(Message::Definition(definitions_editor::Event::Name(
+            0,
+            "Owner".into(),
+        )));
+        let _ = empty_app.update(Message::Definition(definitions_editor::Event::Save));
+        let _ = empty_app.update(Message::OpenAddAttribute);
+        let _ = empty_app.update(Message::Definition(definitions_editor::Event::Select(0)));
+        let _ = empty_app.update(Message::Definition(definitions_editor::Event::Remove));
+        let _ = empty_app.update(Message::Definition(
+            definitions_editor::Event::ConfirmRemove,
+        ));
+        let _ = empty_app.update(Message::Definition(definitions_editor::Event::Save));
+        assert!(empty_app.definitions.as_slice().is_empty());
+        assert!(empty_app.wbs.is_none());
     }
 
     #[test]
