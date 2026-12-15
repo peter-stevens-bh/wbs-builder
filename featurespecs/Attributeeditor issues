@@ -1,0 +1,7 @@
+# Issues in attribute editor to fix
+1. When opening an empty attribute editor screen, create the first attribute, and put the focus on it
+2. The "enter" key mavigates inserts a new attribute on the next row
+
+# Issues in wbs table
+1. Column width setting does not work in native
+2. Should be able to control which attributes are visible in the wbs_table, click on header shows context menu allowing user to change visibility of columns and order, last one by dragging.

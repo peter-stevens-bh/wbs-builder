@@ -49,9 +49,12 @@ pub(crate) fn table(model: TableModel<'_>) -> Element<'static, Message> {
     stdwidget_table(
         columns,
         model.rows,
-        TableOptions::new(model.editor.is_none(), move |index| {
-            Message::StartColumnResize(width_indices[index])
-        }),
+        TableOptions::new(
+            model
+                .editor
+                .is_none_or(|editor| matches!(editor.target, AttributeTarget::Existing { .. })),
+            move |index| Message::StartColumnResize(width_indices[index]),
+        ),
     )
 }
 

@@ -606,16 +606,27 @@ impl App {
     }
 
     fn start_column_resize(&mut self, index: usize) -> Task<Message> {
-        if self.shell.view_mode == ViewMode::Grid
-            && self.shell.open_menu.is_none()
-            && !self.shell.about_open
-            && !self.shell.attributes_open
-            && self.attribute_editor.is_none()
-            && let Err(error) = self.table.start_resize(index)
+        if self.shell.view_mode != ViewMode::Grid
+            || self.shell.open_menu.is_some()
+            || self.shell.about_open
+            || self.shell.attributes_open
+            || self.modal_editor_open()
         {
+            return Task::none();
+        }
+        let save = if self.inline_editor_open() {
+            let save = self.save_attribute();
+            if self.attribute_editor.is_some() {
+                return save;
+            }
+            save
+        } else {
+            Task::none()
+        };
+        if let Err(error) = self.table.start_resize(index) {
             self.attribute_error = Some(error.to_owned());
         }
-        Task::none()
+        save
     }
 
     fn open_row_menu(&mut self, code: HierarchyCode) -> Task<Message> {
@@ -1969,6 +1980,76 @@ mod tests {
             let _ = app.update(move_to(400.0));
             assert_eq!(app.table.column_widths[0], before[0]);
         }
+    }
+
+    #[test]
+    fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
+        let mut app = attribute_app();
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            2,
+            "Count".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Kind(
+            2,
+            definitions_editor::DraftKind::Integer,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert!(app.attribute_error.is_none());
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let original = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Count")
+            .unwrap()
+            .to_owned();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Count".into(),
+        });
+        let _ = app.update(Message::AttributeInput("not an integer".into()));
+        move_pointer(&mut app, Point::new(100.0, 100.0));
+        let before = app.table.column_widths[3];
+        let _ = app.update(Message::StartColumnResize(3));
+        move_pointer(&mut app, Point::new(130.0, 100.0));
+        assert_eq!(app.table.column_widths[3], before);
+        assert_eq!(
+            app.attribute_editor.as_ref().unwrap().value,
+            "not an integer"
+        );
+        assert!(app.attribute_error.is_some());
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Count"),
+            Some(original.as_str())
+        );
+
+        let _ = app.update(Message::AttributeInput("3".into()));
+        let _ = app.update(Message::StartColumnResize(3));
+        assert!(app.attribute_editor.is_none());
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Count"),
+            Some("3")
+        );
+        move_pointer(&mut app, Point::new(160.0, 100.0));
+        assert_eq!(app.table.column_widths[3], before + 30.0);
+        let _ = app.update(Message::Event(
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            window::Id::unique(),
+        ));
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Count"),
+            Some(original.as_str())
+        );
     }
 
     #[test]

@@ -1,3 +1,11 @@
+<!--
+Sync Impact Report
+Version: 3.0.0 -> 3.1.0
+Modified principles: I. Baseline
+Added sections: None
+Removed sections: None
+Deferred: TODO(RATIFICATION_DATE): Record the original adoption date.
+-->
 # WBS Builder Constitution
 
 ## Core Principles
@@ -21,6 +29,10 @@ Distinct identifier types MUST prevent accidental interchange between different 
 at compile time.
 
 UI uses Iced
+
+Each Iced view MUST have its own struct and message enum. Parent message enums MUST nest
+their child views' message enums. When composing views, callers MUST use `Element::map` on
+elements returned by child view functions to wrap child messages in the parent enum.
 
 The model MUST be stored in the `src/model` directory.
 
@@ -94,4 +106,4 @@ or non-semantic refinements.
 Compliance MUST be reviewed for every pull request and every constitution amendment. Complexity,
 new dependencies, exceptions, and migration costs MUST be justified in the review record.
 
-**Version**: 3.0.0 | **Ratified**: TODO(RATIFICATION_DATE): Record the original adoption date | **Last Amended**: 2026-12-13
+**Version**: 3.1.0 | **Ratified**: TODO(RATIFICATION_DATE): Record the original adoption date | **Last Amended**: 2026-12-15

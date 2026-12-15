@@ -169,7 +169,8 @@ is reached.
      values return unchanged; also check a table with no visible attributes.
 6. **Reorder definitions.** Add drag/drop ordering with a keyboard-accessible
    alternative. Grid and other attribute displays follow the definition order;
-   widths stay attached to their attributes.
+   widths stay attached to their attributes. Starting a column resize saves
+   an active cell edit; an invalid edit remains open and prevents resizing.
    - Verify: resize and reorder columns, switch views, cancel a reorder, and
      confirm values, widths, and the Tree label follow the correct attributes.
 7. **Text constraints and defaults.** Add per-attribute default values and Text
