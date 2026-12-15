@@ -38,7 +38,9 @@ The model MUST be stored in the `src/model` directory.
 
 A commit should not exceed 200 lines
 
-All logic should have unit tests
+All logic should have unit tests.
+
+A source file should not exceed 500 lines, excluding unit tests.
 
 ### II. Correctness Before Convenience
 Implementations MUST satisfy explicit requirements, preserve valid behavior, and handle error paths

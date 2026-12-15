@@ -3,15 +3,34 @@ use crate::model::WorkBreakdownStructure;
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::components::{stdwidget_attribute_editor, stdwidget_wbs_table};
-use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
+use crate::ui::{Action, FocusTarget, ShellState, ViewMode};
+#[cfg(target_os = "windows")]
+use iced::widget::mouse_area;
 use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, opaque, responsive, row, scrollable,
-    stack, text, text_input,
+    Space, button, column, container, opaque, responsive, row, scrollable, stack, text, text_input,
 };
-use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
+use iced::{Border, Color, Element, Fill, Shadow, Theme, Vector, color};
 
-mod org_chart;
+mod menu;
+pub(crate) mod org_chart;
+pub(crate) mod value_editor;
 pub(crate) mod wbs_table;
+
+#[derive(Debug, Clone)]
+pub(crate) enum Event {
+    Action(Action),
+    OpenAddAttribute,
+    Definition(stdwidget_attribute_editor::Event),
+    Table(stdwidget_wbs_table::Event),
+    Tree(org_chart::Event),
+    ValueEditor(value_editor::Event),
+    #[cfg(target_os = "windows")]
+    WindowControl(WindowControl),
+    #[cfg(target_os = "windows")]
+    DragWindow,
+    #[cfg(target_os = "windows")]
+    ResizeWindow(iced::window::Direction),
+}
 
 pub(crate) const INK: Color = color!(0xe5e5e5);
 const MUTED: Color = color!(0x9da7b3);
@@ -35,36 +54,47 @@ const CHECKMARK: &str = "\u{f00c}";
 const RESIZE_BORDER: f32 = 5.0;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
-    let state = app.shell;
-    let wbs = app.wbs.as_ref();
-    let column_widths = &app.table.column_widths;
-    let import_error = app
-        .attribute_error
-        .clone()
-        .or_else(|| app.import_error.clone());
-    let attribute_editor = app.attribute_editor.clone();
-    let definitions_draft = app.definitions_draft.clone();
-    let attribute_error = app.attribute_error.clone();
-    let can_undo = app.can_undo();
-    let selected = app.table.selected.clone();
-    let context_menu = app.table.context_menu;
-    #[cfg(target_os = "windows")]
-    let maximized = app.maximized;
-    responsive(move |size| {
-        shell(
-            state,
-            (wbs, column_widths, can_undo, selected.as_ref()),
-            import_error.clone(),
-            attribute_editor.clone(),
-            definitions_draft.clone(),
-            attribute_error.clone(),
-            size,
-            context_menu,
-            #[cfg(target_os = "windows")]
-            maximized,
-        )
-    })
-    .into()
+    ShellView { app }.view().map(Message::View)
+}
+
+struct ShellView<'a> {
+    app: &'a App,
+}
+
+impl<'a> ShellView<'a> {
+    fn view(self) -> Element<'a, Event> {
+        let app = self.app;
+        let state = app.shell;
+        let wbs = app.wbs.as_ref();
+        let column_widths = &app.table.column_widths;
+        let import_error = app
+            .attribute_error
+            .clone()
+            .or_else(|| app.import_error.clone());
+        let attribute_editor = app.attribute_editor.clone();
+        let definitions_draft = app.definitions_draft.clone();
+        let attribute_error = app.attribute_error.clone();
+        let can_undo = app.can_undo();
+        let selected = app.table.selected.clone();
+        let context_menu = app.table.context_menu;
+        #[cfg(target_os = "windows")]
+        let maximized = app.maximized;
+        responsive(move |size| {
+            shell(
+                state,
+                (wbs, column_widths, can_undo, selected.as_ref()),
+                import_error.clone(),
+                attribute_editor.clone(),
+                definitions_draft.clone(),
+                attribute_error.clone(),
+                size,
+                context_menu,
+                #[cfg(target_os = "windows")]
+                maximized,
+            )
+        })
+        .into()
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -83,7 +113,7 @@ fn shell(
     size: iced::Size,
     context_menu: Option<wbs_table::Position>,
     #[cfg(target_os = "windows")] maximized: bool,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     let (wbs, column_widths, can_undo, selected) = workspace;
     let width = size.width;
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -99,7 +129,7 @@ fn shell(
     };
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
     let bar_height = ORIGINAL_BAR_HEIGHT;
-    let bar = menu_bar(
+    let bar = menu::menu_bar(
         state,
         expanded,
         menu_width,
@@ -124,13 +154,20 @@ fn shell(
                     "Click a cell to edit"
                 };
                 workspace_content(
-                    stdwidget_wbs_table::table(model),
+                    stdwidget_wbs_table::WbsTableView::new(model)
+                        .view()
+                        .map(Event::Table),
                     import_error,
                     hint,
                     !editing,
                 )
             }
-            ViewMode::Tree => org_chart::content(wbs, import_error),
+            ViewMode::Tree => workspace_content(
+                org_chart::OrgChartView::new(wbs).view().map(Event::Tree),
+                import_error,
+                "",
+                true,
+            ),
         },
         None => welcome_content(import_error),
     };
@@ -141,13 +178,18 @@ fn shell(
 
     let mut layers = stack![base].width(Fill).height(Fill);
     if let Some(position) = context_menu {
-        layers = layers.push(stdwidget_wbs_table::context_menu(
-            iced::Point::new(position.x, position.y),
-            size,
-        ));
+        layers = layers.push(
+            stdwidget_wbs_table::WbsContextMenu::new(
+                iced::Point::new(position.x, position.y),
+                size,
+            )
+            .view()
+            .map(stdwidget_wbs_table::Event::ContextMenu)
+            .map(Event::Table),
+        );
     }
     if let Some(menu) = state.open_menu {
-        layers = layers.push(menu_overlay(
+        layers = layers.push(menu::menu_overlay(
             state, menu, expanded, menu_width, bar_height, width, can_undo,
         ));
     }
@@ -158,7 +200,7 @@ fn shell(
         layers = layers.push(modal_overlay(
             stdwidget_attribute_editor::AttributeEditorView::new(draft)
                 .view()
-                .map(Message::Definition),
+                .map(Event::Definition),
         ));
     }
     #[cfg(target_os = "windows")]
@@ -166,7 +208,11 @@ fn shell(
     if let Some(editor) = attribute_editor
         && !matches!(editor.target, AttributeTarget::Existing { .. })
     {
-        layers = layers.push(attribute_editor_panel(editor, attribute_error, wbs));
+        layers = layers.push(modal_overlay(
+            value_editor::ValueEditorView::new(editor, attribute_error, wbs)
+                .view()
+                .map(Event::ValueEditor),
+        ));
     }
     #[cfg(target_os = "windows")]
     if expanded && !maximized && !state.about_open && !state.attributes_open && !editing {
@@ -175,115 +221,7 @@ fn shell(
     layers.into()
 }
 
-fn menu_bar(
-    state: ShellState,
-    expanded: bool,
-    menu_width: f32,
-    bar_height: f32,
-    width: f32,
-    #[cfg(target_os = "windows")] maximized: bool,
-) -> Element<'static, Message> {
-    let menus = menu_buttons(state, menu_width);
-    #[cfg(target_os = "windows")]
-    let bar_content = if expanded {
-        windows_expanded_bar(menus, state, maximized)
-    } else {
-        original_bar(menus)
-    };
-    #[cfg(target_arch = "wasm32")]
-    let bar_content = if expanded {
-        browser_expanded_bar(menus, width)
-    } else {
-        original_bar(menus)
-    };
-    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
-    let bar_content = original_bar(menus);
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = (expanded, width);
-    container(bar_content)
-        .width(Fill)
-        .height(bar_height)
-        .style(|_| container::Style {
-            background: Some(BAR.into()),
-            text_color: Some(INK),
-            border: Border {
-                color: LINE,
-                width: 1.0,
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
-}
-
-fn menu_buttons(state: ShellState, menu_width: f32) -> iced::widget::Row<'static, Message> {
-    MenuId::ALL
-        .into_iter()
-        .fold(row![].spacing(4), |bar, menu| {
-            let focused = state.focused_target == Some(FocusTarget::Menu(menu));
-            let open = state.open_menu == Some(menu);
-            bar.push(
-                button(text(menu.label()).size(15))
-                    .width(menu_width)
-                    .padding([9, 12])
-                    .style(move |_, status| menu_bar_style(status, focused, open))
-                    .on_press(Message::Action(Action::Toggle(menu))),
-            )
-        })
-}
-
-#[cfg(target_os = "windows")]
-fn windows_expanded_bar(
-    menus: iced::widget::Row<'static, Message>,
-    state: ShellState,
-    maximized: bool,
-) -> iced::widget::Row<'static, Message> {
-    let drag_area = mouse_area(
-        container(text("WBS Builder").size(13).color(MUTED))
-            .center_x(Fill)
-            .center_y(Fill),
-    )
-    .on_press(Message::DragWindow)
-    .on_double_click(Message::WindowControl(WindowControl::Maximize));
-    row![
-        Space::new().width(8),
-        crate::icon::image(24.0),
-        Space::new().width(8),
-        menus,
-        drag_area,
-        window_control(WindowControl::Minimize, state, maximized),
-        window_control(WindowControl::Maximize, state, maximized),
-        window_control(WindowControl::Close, state, maximized),
-    ]
-    .height(Fill)
-    .align_y(iced::Center)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn browser_expanded_bar(
-    menus: iced::widget::Row<'static, Message>,
-    width: f32,
-) -> iced::widget::Row<'static, Message> {
-    let bar = row![
-        Space::new().width(8),
-        crate::icon::image(24.0),
-        Space::new().width(8),
-        menus
-    ]
-    .height(Fill)
-    .align_y(iced::Center);
-    if width >= 440.0 {
-        bar.push(
-            container(text("WBS Builder").size(13).color(MUTED))
-                .center_x(Fill)
-                .center_y(Fill),
-        )
-    } else {
-        bar
-    }
-}
-
-fn footer() -> Element<'static, Message> {
+fn footer() -> Element<'static, Event> {
     container(row![
         text("Foundation").size(12).color(MUTED),
         Space::new().width(Fill),
@@ -306,44 +244,12 @@ fn footer() -> Element<'static, Message> {
     .into()
 }
 
-fn menu_overlay(
-    state: ShellState,
-    menu: MenuId,
-    expanded: bool,
-    menu_width: f32,
-    bar_height: f32,
-    width: f32,
-    can_undo: bool,
-) -> Element<'static, Message> {
-    let dismiss = opaque(
-        mouse_area(
-            container(Space::new().width(Fill).height(Fill))
-                .width(Fill)
-                .height(Fill),
-        )
-        .on_press(Message::Action(Action::Outside)),
-    );
-    let menu_start = if expanded { 40.0 } else { 24.0 + BRAND_WIDTH };
-    let positioned = row![
-        Space::new().width(
-            (menu_start + menu.index() as f32 * (menu_width + 4.0)).min((width - 216.0).max(0.0))
-        ),
-        menu_panel(state, menu, can_undo)
-    ];
-    column![
-        Space::new().height(bar_height),
-        stack![dismiss, positioned].width(Fill).height(Fill),
-    ]
-    .height(Fill)
-    .into()
-}
-
-fn about_panel(state: ShellState) -> Element<'static, Message> {
+fn about_panel(state: ShellState) -> Element<'static, Event> {
     let close_focused = state.focused_target == Some(FocusTarget::AboutClose);
     let close = button(text("Close").size(15))
         .padding([10, 24])
         .style(move |_, status| control_style(status, close_focused, true))
-        .on_press(Message::Action(Action::CloseAbout));
+        .on_press(Event::Action(Action::CloseAbout));
     let panel = container(
         column![
             text("About WBS Builder").size(25).color(INK),
@@ -363,7 +269,7 @@ fn about_panel(state: ShellState) -> Element<'static, Message> {
     modal_overlay(panel)
 }
 
-fn modal_overlay(panel: impl Into<Element<'static, Message>>) -> Element<'static, Message> {
+fn modal_overlay(panel: impl Into<Element<'static, Event>>) -> Element<'static, Event> {
     opaque(
         container(opaque(panel))
             .center_x(Fill)
@@ -374,112 +280,6 @@ fn modal_overlay(panel: impl Into<Element<'static, Message>>) -> Element<'static
                     .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
             }),
     )
-}
-
-fn attribute_editor_panel(
-    editor: AttributeEditor,
-    error: Option<String>,
-    wbs: Option<&WorkBreakdownStructure>,
-) -> Element<'static, Message> {
-    let title = match &editor.target {
-        AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
-        AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
-    };
-    let mut content = column![text(title).size(22).color(INK)].spacing(16);
-    if let AttributeTarget::Package { values, code } = editor.target {
-        content = content.push(
-            text(format!("Hierarchy Code: {code} (read-only)"))
-                .size(14)
-                .color(MUTED),
-        );
-        content = content.push(package_editor_fields(wbs, &values));
-    } else {
-        let placeholder = "Attribute value";
-        content = content.push(
-            text_input(placeholder, &editor.value)
-                .id("attribute-editor")
-                .on_input(Message::AttributeInput)
-                .on_submit(Message::SaveAttribute)
-                .padding(12)
-                .size(16)
-                .style(attribute_input_style),
-        );
-    }
-    if let Some(error) = error {
-        content = content.push(text(error).size(14).color(color!(0xf14c4c)));
-    }
-    content = content.push(attribute_editor_actions());
-    modal_overlay(
-        container(scrollable(content))
-            .padding(24)
-            .width(480)
-            .style(panel_style),
-    )
-}
-
-fn package_editor_fields(
-    wbs: Option<&WorkBreakdownStructure>,
-    values: &[String],
-) -> Element<'static, Message> {
-    let mut fields = column![].spacing(12);
-    if let Some(wbs) = wbs {
-        for (index, (definition, value)) in
-            wbs.definitions().as_slice().iter().zip(values).enumerate()
-        {
-            if definition.kind == crate::model::AttributeType::YesNo {
-                fields = fields.push(
-                    column![
-                        text(definition.name.clone()).size(14).color(INK),
-                        checkbox(value == "Yes").on_toggle(move |checked| Message::PackageInput {
-                            index,
-                            value: if checked { "Yes" } else { "No" }.into(),
-                        }),
-                    ]
-                    .spacing(4),
-                );
-            } else {
-                fields = fields.push(package_attribute_field(index, &definition.name, value));
-            }
-        }
-    }
-    if values.is_empty() {
-        fields = fields.push(text("No attributes. Use Add attribute to create one.").color(MUTED));
-    }
-    scrollable(fields).height(300).into()
-}
-
-fn package_attribute_field(index: usize, name: &str, value: &str) -> Element<'static, Message> {
-    column![
-        text(name.to_owned()).size(14).color(INK),
-        text_input("Attribute value", value)
-            .id(if index == 0 {
-                "attribute-editor".to_owned()
-            } else {
-                format!("package-attribute-{index}")
-            })
-            .on_input(move |value| Message::PackageInput { index, value })
-            .on_submit(Message::SaveAttribute)
-            .padding(12)
-            .size(16)
-            .style(attribute_input_style),
-    ]
-    .spacing(4)
-    .into()
-}
-
-fn attribute_editor_actions() -> iced::widget::Row<'static, Message> {
-    row![
-        Space::new().width(Fill),
-        button(text("Cancel").size(15))
-            .padding([10, 16])
-            .style(|_, status| control_style(status, false, false))
-            .on_press(Message::CancelAttribute),
-        button(text("Save").size(15))
-            .padding([10, 16])
-            .style(|_, status| control_style(status, false, true))
-            .on_press(Message::SaveAttribute),
-    ]
-    .spacing(8)
 }
 
 pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
@@ -501,59 +301,8 @@ pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> te
     }
 }
 
-fn original_bar(menus: iced::widget::Row<'static, Message>) -> iced::widget::Row<'static, Message> {
-    let brand = container(
-        row![
-            crate::icon::image(32.0),
-            text("WBS Builder").size(20).font(Font {
-                weight: iced::font::Weight::Semibold,
-                ..Font::with_name("Fira Sans")
-            })
-        ]
-        .spacing(10)
-        .align_y(iced::Center),
-    )
-    .width(BRAND_WIDTH);
-    row![brand, menus].align_y(iced::Center).padding([0, 24])
-}
-
 #[cfg(target_os = "windows")]
-fn window_control(
-    control: WindowControl,
-    state: ShellState,
-    maximized: bool,
-) -> Element<'static, Message> {
-    let symbol = match control {
-        WindowControl::Minimize => "−",
-        WindowControl::Maximize if maximized => "❐",
-        WindowControl::Maximize => "□",
-        WindowControl::Close => "×",
-    };
-    let focused = state.focused_target == Some(FocusTarget::Window(control));
-    button(
-        container(text(symbol).size(18))
-            .center_x(Fill)
-            .center_y(Fill),
-    )
-    .width(46)
-    .height(Fill)
-    .padding(0)
-    .style(move |_, status| {
-        let mut style = control_style(status, focused, false);
-        if control == WindowControl::Close
-            && matches!(status, button::Status::Hovered | button::Status::Pressed)
-        {
-            style.background = Some(color!(0xc42b1c).into());
-            style.text_color = Color::WHITE;
-        }
-        style
-    })
-    .on_press(Message::WindowControl(control))
-    .into()
-}
-
-#[cfg(target_os = "windows")]
-fn resize_edges() -> Element<'static, Message> {
+fn resize_edges() -> Element<'static, Event> {
     use iced::{mouse, window::Direction};
 
     fn edge(
@@ -561,14 +310,14 @@ fn resize_edges() -> Element<'static, Message> {
         width: impl Into<iced::Length>,
         height: impl Into<iced::Length>,
         interaction: mouse::Interaction,
-    ) -> Element<'static, Message> {
+    ) -> Element<'static, Event> {
         mouse_area(
             container(Space::new().width(Fill).height(Fill))
                 .width(width)
                 .height(height),
         )
         .interaction(interaction)
-        .on_press(Message::ResizeWindow(direction))
+        .on_press(Event::ResizeWindow(direction))
         .into()
     }
     let horizontal = mouse::Interaction::ResizingHorizontally;
@@ -598,7 +347,7 @@ fn resize_edges() -> Element<'static, Message> {
     .into()
 }
 
-fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
+fn welcome_content(import_error: Option<String>) -> Element<'static, Event> {
     let mut content = column![
         container(text("YOUR PLANNING WORKSPACE").size(12).color(ACCENT)).padding([0, 0]),
         text("A clear start for complex work.").size(30).color(INK),
@@ -609,7 +358,7 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
         button(text("Add attribute").size(15))
             .padding([8, 12])
             .style(|_, status| control_style(status, false, true))
-            .on_press(Message::OpenAddAttribute),
+            .on_press(Event::OpenAddAttribute),
     ]
     .spacing(16)
     .align_x(iced::Center);
@@ -628,16 +377,16 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Message> {
 }
 
 fn workspace_content(
-    body: Element<'static, Message>,
+    body: Element<'static, Event>,
     error: Option<String>,
     hint: &str,
     add_attribute_enabled: bool,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     let mut add_attribute = button(text("Add attribute").size(15))
         .padding([8, 12])
         .style(|_, status| control_style(status, false, true));
     if add_attribute_enabled {
-        add_attribute = add_attribute.on_press(Message::OpenAddAttribute);
+        add_attribute = add_attribute.on_press(Event::OpenAddAttribute);
     }
     let mut content = column![
         row![
@@ -665,54 +414,6 @@ fn workspace_content(
         .width(Fill)
         .height(Fill)
         .into()
-}
-
-fn menu_panel(state: ShellState, menu: MenuId, can_undo: bool) -> Element<'static, Message> {
-    let commands = menu
-        .commands()
-        .iter()
-        .fold(column![].spacing(4), |items, &command| {
-            let focused = state.focused_target == Some(FocusTarget::Command(command));
-            let status = command_status(command, state);
-            let status_text = text(status).size(12);
-            let status_text = if status == CHECKMARK {
-                status_text.font(Font::with_name("Iced-Icons"))
-            } else {
-                status_text
-            };
-            let label = row![
-                text(command.label()).size(15),
-                Space::new().width(Fill),
-                status_text,
-            ]
-            .align_y(iced::Center)
-            .spacing(16);
-            items.push(
-                button(label)
-                    .width(Fill)
-                    .padding([10, 12])
-                    .style(move |_, status| control_style(status, focused, false))
-                    .on_press_maybe(
-                        (command.enabled() && (command != CommandId::Undo || can_undo))
-                            .then_some(Message::Action(Action::Execute(command))),
-                    ),
-            )
-        });
-    opaque(container(commands).padding(8).width(208).style(panel_style))
-}
-
-fn command_status(command: CommandId, _state: ShellState) -> &'static str {
-    if !command.enabled() {
-        return "Soon";
-    }
-    if command == CommandId::ToggleTree && _state.view_mode == ViewMode::Tree {
-        return CHECKMARK;
-    }
-    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
-    if command == CommandId::ToggleExpanded && _state.expanded {
-        return CHECKMARK;
-    }
-    ""
 }
 
 pub(crate) fn panel_style(_: &Theme) -> container::Style {
@@ -773,7 +474,9 @@ fn menu_bar_style(status: button::Status, focused: bool, open: bool) -> button::
 
 #[cfg(test)]
 mod tests {
+    use super::menu::command_status;
     use super::*;
+    use crate::ui::{CommandId, MenuId};
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     #[test]

@@ -1,16 +1,84 @@
-use crate::app::{AttributeEditor, AttributeTarget, Message};
 use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageData};
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
-use crate::view::wbs_table::{RowMenuAction, TableModel, TableRow, hierarchy_indentation};
+use crate::view::wbs_table::{
+    RowMenuAction, TableEditor, TableModel, TableRow, hierarchy_indentation,
+};
 use crate::view::{ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
 };
 use iced::{Element, Fill, Point, Size, Theme};
 
-pub(crate) fn table(model: TableModel<'_>) -> Element<'static, Message> {
+#[derive(Debug, Clone)]
+pub(crate) enum Event {
+    StartColumnResize(usize),
+    OpenRowMenu(HierarchyCode),
+    ContextMenu(ContextMenuEvent),
+    EditAttribute {
+        code: HierarchyCode,
+        name: String,
+    },
+    CellInput {
+        code: HierarchyCode,
+        name: String,
+        value: String,
+    },
+    ToggleAttribute {
+        code: HierarchyCode,
+        name: String,
+        value: bool,
+    },
+    SaveAttribute,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum ContextMenuEvent {
+    Dismiss,
+    InsertParent,
+    InsertChild,
+}
+
+impl From<RowMenuAction> for ContextMenuEvent {
+    fn from(action: RowMenuAction) -> Self {
+        match action {
+            RowMenuAction::NewParent => Self::InsertParent,
+            RowMenuAction::AddChild => Self::InsertChild,
+        }
+    }
+}
+
+pub(crate) struct WbsTableView<'a> {
+    model: TableModel<'a>,
+}
+
+impl<'a> WbsTableView<'a> {
+    pub(crate) fn new(model: TableModel<'a>) -> Self {
+        Self { model }
+    }
+
+    pub(crate) fn view(self) -> Element<'static, Event> {
+        table(self.model)
+    }
+}
+
+pub(crate) struct WbsContextMenu {
+    position: Point,
+    size: Size,
+}
+
+impl WbsContextMenu {
+    pub(crate) fn new(position: Point, size: Size) -> Self {
+        Self { position, size }
+    }
+
+    pub(crate) fn view(self) -> Element<'static, ContextMenuEvent> {
+        context_menu(self.position, self.size)
+    }
+}
+
+fn table(model: TableModel<'_>) -> Element<'static, Event> {
     let hierarchy_selection = model.selected.cloned();
     let hierarchy = &model.columns[0];
     let mut columns = vec![TableColumn::new(
@@ -24,7 +92,7 @@ pub(crate) fn table(model: TableModel<'_>) -> Element<'static, Message> {
         let name = column.name.clone();
         let id = column.attribute_id.expect("attribute columns have an ID");
         let kind = column.kind.expect("attribute columns have a type");
-        let editor = model.editor.cloned();
+        let editor = model.editor.clone();
         let selected = model.selected.cloned();
         columns.push(TableColumn::new(
             column_header(&name, column.width),
@@ -52,8 +120,8 @@ pub(crate) fn table(model: TableModel<'_>) -> Element<'static, Message> {
         TableOptions::new(
             model
                 .editor
-                .is_none_or(|editor| matches!(editor.target, AttributeTarget::Existing { .. })),
-            move |index| Message::StartColumnResize(width_indices[index]),
+                .is_none_or(|editor| matches!(editor, TableEditor::Inline { .. })),
+            move |index| Event::StartColumnResize(width_indices[index]),
         ),
     )
 }
@@ -62,7 +130,7 @@ fn hierarchy_code_cell(
     package: &WorkPackageData,
     depth: usize,
     selected: Option<&HierarchyCode>,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     let selected = selected == Some(&package.hierarchy_code);
     let cell = container(
         row![
@@ -80,7 +148,7 @@ fn hierarchy_code_cell(
     .padding([8, 12])
     .style(move |_| row_style(selected));
     mouse_area(cell)
-        .on_right_press(Message::OpenRowMenu(package.hierarchy_code.clone()))
+        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
         .into()
 }
 
@@ -89,15 +157,15 @@ fn attribute_cell(
     name: &str,
     id: AttributeId,
     kind: AttributeType,
-    editor: Option<&AttributeEditor>,
+    editor: Option<&TableEditor>,
     selected: Option<&HierarchyCode>,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     if kind == AttributeType::YesNo {
         let code = package.hierarchy_code.clone();
         let name = name.to_owned();
         let selected = selected == Some(&code);
         let input = checkbox(package.attributes()[&id] == "Yes").on_toggle(move |value| {
-            Message::ToggleAttribute {
+            Event::ToggleAttribute {
                 code: code.clone(),
                 name: name.clone(),
                 value,
@@ -109,33 +177,32 @@ fn attribute_cell(
                 .width(Fill)
                 .style(move |_| row_style(selected)),
         )
-        .on_right_press(Message::OpenRowMenu(package.hierarchy_code.clone()))
+        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
         .into();
     }
     let active = editor.is_some_and(|editor| {
         matches!(
-            &editor.target,
-            AttributeTarget::Existing { code, name: edited }
+            editor,
+            TableEditor::Inline { code, name: edited, .. }
                 if code == &package.hierarchy_code && edited == name
         )
     });
-    let value = if let Some(editor) = editor.filter(|_| active) {
-        editor.value.clone()
-    } else {
-        match crate::ui::number_locale::display(kind, &package.attributes()[&id]) {
+    let value = match editor {
+        Some(TableEditor::Inline { value, .. }) if active => value.clone(),
+        _ => match crate::ui::number_locale::display(kind, &package.attributes()[&id]) {
             Ok(value) => value,
             Err(error) => format!("Number display error: {error}"),
-        }
+        },
     };
     let code = package.hierarchy_code.clone();
     let field = name.to_owned();
     let mut input = text_input("", &value)
-        .on_input(move |value| Message::CellInput {
+        .on_input(move |value| Event::CellInput {
             code: code.clone(),
             name: field.clone(),
             value,
         })
-        .on_submit(Message::SaveAttribute)
+        .on_submit(Event::SaveAttribute)
         .padding([7, 12])
         .size(14)
         .style(move |theme, status| table_input_style(theme, status, active))
@@ -145,8 +212,8 @@ fn attribute_cell(
     }
     let input = selectable_input(
         input.into(),
-        editor.is_none_or(|editor| matches!(editor.target, AttributeTarget::Existing { .. })),
-        Message::EditAttribute {
+        editor.is_none_or(|editor| matches!(editor, TableEditor::Inline { .. })),
+        Event::EditAttribute {
             code: package.hierarchy_code.clone(),
             name: name.to_owned(),
         },
@@ -156,7 +223,7 @@ fn attribute_cell(
         .width(Fill)
         .style(move |_| row_style(selected));
     mouse_area(cell)
-        .on_right_press(Message::OpenRowMenu(package.hierarchy_code.clone()))
+        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
         .into()
 }
 
@@ -168,15 +235,15 @@ fn row_style(selected: bool) -> container::Style {
     }
 }
 
-pub(crate) fn context_menu(position: Point, size: Size) -> Element<'static, Message> {
+fn context_menu(position: Point, size: Size) -> Element<'static, ContextMenuEvent> {
     let dismiss = opaque(
         mouse_area(
             container(Space::new().width(Fill).height(Fill))
                 .width(Fill)
                 .height(Fill),
         )
-        .on_press(Message::DismissRowMenu)
-        .on_right_press(Message::DismissRowMenu),
+        .on_press(ContextMenuEvent::Dismiss)
+        .on_right_press(ContextMenuEvent::Dismiss),
     );
     let item = |label, message| {
         button(text(label).size(15))
@@ -221,7 +288,7 @@ fn table_input_style(theme: &Theme, status: text_input::Status, active: bool) ->
     style
 }
 
-fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Message> {
+fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Event> {
     let line = |width, height| {
         container(Space::new().width(width).height(height))
             .style(|_| container::Style::default().background(ACCENT))
@@ -246,7 +313,7 @@ mod tests {
     #[test]
     fn hierarchy_connectors_draw_one_segment_per_level() {
         for (depth, segments) in [(0, 0), (1, 1), (3, 3)] {
-            let connector: Element<'_, Message> = hierarchy_connector(depth).into();
+            let connector: Element<'_, Event> = hierarchy_connector(depth).into();
             assert_eq!(connector.as_widget().children().len(), segments);
         }
     }

@@ -1,6 +1,5 @@
-use super::{ACCENT, INK, PANEL, workspace_content};
-use crate::app::Message;
-use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData};
+use super::{ACCENT, INK, PANEL};
+use crate::model::{AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData};
 use iced::widget::{Space, button, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
@@ -11,6 +10,25 @@ const BOX_HEIGHT: f32 = 100.0;
 const SIBLING_GAP: f32 = 32.0;
 const LEVEL_GAP: f32 = 64.0;
 const MARGIN: f32 = 16.0;
+
+#[derive(Debug, Clone)]
+pub(crate) enum Event {
+    EditPackage(HierarchyCode),
+}
+
+pub(super) struct OrgChartView<'a> {
+    wbs: &'a WorkBreakdownStructure,
+}
+
+impl<'a> OrgChartView<'a> {
+    pub(super) fn new(wbs: &'a WorkBreakdownStructure) -> Self {
+        Self { wbs }
+    }
+
+    pub(super) fn view(self) -> Element<'static, Event> {
+        content(self.wbs)
+    }
+}
 
 #[derive(Debug, PartialEq)]
 struct ChartNode {
@@ -93,10 +111,7 @@ fn layout(wbs: &WorkBreakdownStructure) -> ChartLayout {
     layout
 }
 
-pub(super) fn content(
-    wbs: &WorkBreakdownStructure,
-    error: Option<String>,
-) -> Element<'static, Message> {
+fn content(wbs: &WorkBreakdownStructure) -> Element<'static, Event> {
     let chart = layout(wbs);
     let mut drawing = stack![
         Space::new()
@@ -118,7 +133,7 @@ pub(super) fn content(
     for node in chart.nodes {
         drawing = drawing.push(chart_node(node, first, first_kind));
     }
-    workspace_content(drawing.into(), error, "", true)
+    drawing.into()
 }
 
 fn first_visible(wbs: &WorkBreakdownStructure) -> Option<AttributeId> {
@@ -129,7 +144,7 @@ fn first_visible(wbs: &WorkBreakdownStructure) -> Option<AttributeId> {
         .map(|definition| definition.id)
 }
 
-fn connector(from: Point, to: Point) -> Element<'static, Message> {
+fn connector(from: Point, to: Point) -> Element<'static, Event> {
     let line = container(
         Space::new()
             .width((to.x - from.x).abs().max(1.0))
@@ -143,7 +158,7 @@ fn chart_node(
     node: ChartNode,
     first: Option<AttributeId>,
     kind: Option<crate::model::AttributeType>,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     let label = package_label(&node.package, first, kind);
     let code = container(
         text(node.package.hierarchy_code.to_string())
@@ -161,7 +176,7 @@ fn chart_node(
     let body = button(body)
         .padding(0)
         .style(|_, status| super::control_style(status, false, false))
-        .on_press(Message::EditPackage(node.package.hierarchy_code));
+        .on_press(Event::EditPackage(node.package.hierarchy_code));
     positioned(body, node.bounds.position())
 }
 
@@ -169,7 +184,7 @@ fn package_label(
     package: &WorkPackageData,
     first: Option<AttributeId>,
     kind: Option<crate::model::AttributeType>,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     let value = package_label_text(package, first);
     let label = match kind {
         Some(kind) => crate::ui::number_locale::display(kind, value)
@@ -202,9 +217,9 @@ fn node_style(_: &Theme) -> container::Style {
 }
 
 fn positioned(
-    content: impl Into<Element<'static, Message>>,
+    content: impl Into<Element<'static, Event>>,
     position: Point,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     container(content)
         .padding(Padding {
             top: position.y,

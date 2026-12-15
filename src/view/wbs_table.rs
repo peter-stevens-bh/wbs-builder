@@ -1,4 +1,4 @@
-use crate::app::AttributeEditor;
+use crate::app::{AttributeEditor, AttributeTarget};
 use crate::model::{
     AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
     WorkPackageData,
@@ -42,10 +42,20 @@ pub(crate) struct TableColumnModel {
     pub(crate) kind: Option<AttributeType>,
 }
 
+#[derive(Clone)]
+pub(crate) enum TableEditor {
+    Inline {
+        code: HierarchyCode,
+        name: String,
+        value: String,
+    },
+    Modal,
+}
+
 pub(crate) struct TableModel<'a> {
     pub(crate) rows: Vec<TableRow>,
     pub(crate) columns: Vec<TableColumnModel>,
-    pub(crate) editor: Option<&'a AttributeEditor>,
+    pub(crate) editor: Option<TableEditor>,
     pub(crate) selected: Option<&'a HierarchyCode>,
 }
 
@@ -53,7 +63,7 @@ impl<'a> TableModel<'a> {
     pub(crate) fn new(
         wbs: &WorkBreakdownStructure,
         column_widths: &[f32],
-        editor: Option<&'a AttributeEditor>,
+        editor: Option<&AttributeEditor>,
         selected: Option<&'a HierarchyCode>,
     ) -> Self {
         let rows = wbs
@@ -90,7 +100,14 @@ impl<'a> TableModel<'a> {
         Self {
             rows,
             columns,
-            editor,
+            editor: editor.map(|editor| match &editor.target {
+                AttributeTarget::Existing { code, name } => TableEditor::Inline {
+                    code: code.clone(),
+                    name: name.clone(),
+                    value: editor.value.clone(),
+                },
+                AttributeTarget::Package { .. } => TableEditor::Modal,
+            }),
             selected,
         }
     }
@@ -182,7 +199,6 @@ fn hierarchy_depth(node: &Node<WorkPackageData>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::AttributeTarget;
     use crate::model::WorkPackageSeed;
 
     #[test]
@@ -235,7 +251,10 @@ mod tests {
         );
         assert_eq!(wbs.ordered_values(&model.rows[1].package), ["Child", ""]);
         assert_eq!(model.selected, Some(&child));
-        assert_eq!(model.editor.unwrap().value, "Draft");
+        assert!(matches!(
+            model.editor,
+            Some(TableEditor::Inline { value, .. }) if value == "Draft"
+        ));
     }
 
     #[test]

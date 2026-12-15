@@ -1,0 +1,250 @@
+use super::{
+    BAR, BRAND_WIDTH, CHECKMARK, Event, INK, LINE, MUTED, control_style, menu_bar_style,
+    panel_style,
+};
+#[cfg(target_os = "windows")]
+use crate::ui::WindowControl;
+use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
+use iced::widget::{Space, button, column, container, mouse_area, opaque, row, stack, text};
+use iced::{Border, Element, Fill, Font};
+#[cfg(target_os = "windows")]
+use iced::{Color, color};
+
+pub(super) fn menu_bar(
+    state: ShellState,
+    expanded: bool,
+    menu_width: f32,
+    bar_height: f32,
+    width: f32,
+    #[cfg(target_os = "windows")] maximized: bool,
+) -> Element<'static, Event> {
+    let menus = menu_buttons(state, menu_width);
+    #[cfg(target_os = "windows")]
+    let bar_content = if expanded {
+        windows_expanded_bar(menus, state, maximized)
+    } else {
+        original_bar(menus)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let bar_content = if expanded {
+        browser_expanded_bar(menus, width)
+    } else {
+        original_bar(menus)
+    };
+    #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
+    let bar_content = original_bar(menus);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (expanded, width);
+    container(bar_content)
+        .width(Fill)
+        .height(bar_height)
+        .style(|_| container::Style {
+            background: Some(BAR.into()),
+            text_color: Some(INK),
+            border: Border {
+                color: LINE,
+                width: 1.0,
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn menu_buttons(state: ShellState, menu_width: f32) -> iced::widget::Row<'static, Event> {
+    MenuId::ALL
+        .into_iter()
+        .fold(row![].spacing(4), |bar, menu| {
+            let focused = state.focused_target == Some(FocusTarget::Menu(menu));
+            let open = state.open_menu == Some(menu);
+            bar.push(
+                button(text(menu.label()).size(15))
+                    .width(menu_width)
+                    .padding([9, 12])
+                    .style(move |_, status| menu_bar_style(status, focused, open))
+                    .on_press(Event::Action(Action::Toggle(menu))),
+            )
+        })
+}
+
+#[cfg(target_os = "windows")]
+fn windows_expanded_bar(
+    menus: iced::widget::Row<'static, Event>,
+    state: ShellState,
+    maximized: bool,
+) -> iced::widget::Row<'static, Event> {
+    let drag_area = mouse_area(
+        container(text("WBS Builder").size(13).color(MUTED))
+            .center_x(Fill)
+            .center_y(Fill),
+    )
+    .on_press(Event::DragWindow)
+    .on_double_click(Event::WindowControl(WindowControl::Maximize));
+    row![
+        Space::new().width(8),
+        crate::icon::image(24.0),
+        Space::new().width(8),
+        menus,
+        drag_area,
+        window_control(WindowControl::Minimize, state, maximized),
+        window_control(WindowControl::Maximize, state, maximized),
+        window_control(WindowControl::Close, state, maximized),
+    ]
+    .height(Fill)
+    .align_y(iced::Center)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_expanded_bar(
+    menus: iced::widget::Row<'static, Event>,
+    width: f32,
+) -> iced::widget::Row<'static, Event> {
+    let bar = row![
+        Space::new().width(8),
+        crate::icon::image(24.0),
+        Space::new().width(8),
+        menus
+    ]
+    .height(Fill)
+    .align_y(iced::Center);
+    if width >= 440.0 {
+        bar.push(
+            container(text("WBS Builder").size(13).color(MUTED))
+                .center_x(Fill)
+                .center_y(Fill),
+        )
+    } else {
+        bar
+    }
+}
+
+pub(super) fn menu_overlay(
+    state: ShellState,
+    menu: MenuId,
+    expanded: bool,
+    menu_width: f32,
+    bar_height: f32,
+    width: f32,
+    can_undo: bool,
+) -> Element<'static, Event> {
+    let dismiss = opaque(
+        mouse_area(
+            container(Space::new().width(Fill).height(Fill))
+                .width(Fill)
+                .height(Fill),
+        )
+        .on_press(Event::Action(Action::Outside)),
+    );
+    let menu_start = if expanded { 40.0 } else { 24.0 + BRAND_WIDTH };
+    let positioned = row![
+        Space::new().width(
+            (menu_start + menu.index() as f32 * (menu_width + 4.0)).min((width - 216.0).max(0.0))
+        ),
+        menu_panel(state, menu, can_undo)
+    ];
+    column![
+        Space::new().height(bar_height),
+        stack![dismiss, positioned].width(Fill).height(Fill),
+    ]
+    .height(Fill)
+    .into()
+}
+
+fn original_bar(menus: iced::widget::Row<'static, Event>) -> iced::widget::Row<'static, Event> {
+    let brand = container(
+        row![
+            crate::icon::image(32.0),
+            text("WBS Builder").size(20).font(Font {
+                weight: iced::font::Weight::Semibold,
+                ..Font::with_name("Fira Sans")
+            })
+        ]
+        .spacing(10)
+        .align_y(iced::Center),
+    )
+    .width(BRAND_WIDTH);
+    row![brand, menus].align_y(iced::Center).padding([0, 24])
+}
+
+#[cfg(target_os = "windows")]
+fn window_control(
+    control: WindowControl,
+    state: ShellState,
+    maximized: bool,
+) -> Element<'static, Event> {
+    let symbol = match control {
+        WindowControl::Minimize => "−",
+        WindowControl::Maximize if maximized => "❐",
+        WindowControl::Maximize => "□",
+        WindowControl::Close => "×",
+    };
+    let focused = state.focused_target == Some(FocusTarget::Window(control));
+    button(
+        container(text(symbol).size(18))
+            .center_x(Fill)
+            .center_y(Fill),
+    )
+    .width(46)
+    .height(Fill)
+    .padding(0)
+    .style(move |_, status| {
+        let mut style = control_style(status, focused, false);
+        if control == WindowControl::Close
+            && matches!(status, button::Status::Hovered | button::Status::Pressed)
+        {
+            style.background = Some(color!(0xc42b1c).into());
+            style.text_color = Color::WHITE;
+        }
+        style
+    })
+    .on_press(Event::WindowControl(control))
+    .into()
+}
+
+fn menu_panel(state: ShellState, menu: MenuId, can_undo: bool) -> Element<'static, Event> {
+    let commands = menu
+        .commands()
+        .iter()
+        .fold(column![].spacing(4), |items, &command| {
+            let focused = state.focused_target == Some(FocusTarget::Command(command));
+            let status = command_status(command, state);
+            let status_text = text(status).size(12);
+            let status_text = if status == CHECKMARK {
+                status_text.font(Font::with_name("Iced-Icons"))
+            } else {
+                status_text
+            };
+            let label = row![
+                text(command.label()).size(15),
+                Space::new().width(Fill),
+                status_text,
+            ]
+            .align_y(iced::Center)
+            .spacing(16);
+            items.push(
+                button(label)
+                    .width(Fill)
+                    .padding([10, 12])
+                    .style(move |_, status| control_style(status, focused, false))
+                    .on_press_maybe(
+                        (command.enabled() && (command != CommandId::Undo || can_undo))
+                            .then_some(Event::Action(Action::Execute(command))),
+                    ),
+            )
+        });
+    opaque(container(commands).padding(8).width(208).style(panel_style))
+}
+
+pub(super) fn command_status(command: CommandId, _state: ShellState) -> &'static str {
+    if !command.enabled() {
+        return "Soon";
+    }
+    if command == CommandId::ToggleTree && _state.view_mode == ViewMode::Tree {
+        return CHECKMARK;
+    }
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    if command == CommandId::ToggleExpanded && _state.expanded {
+        return CHECKMARK;
+    }
+    ""
+}
