@@ -1,4 +1,5 @@
 use super::events::{forward_definitions_key, forward_editor_escape, forward_event};
+use super::project::Project;
 use super::{App, Message};
 use crate::import::parse_xls;
 use crate::model::WorkBreakdownStructure;
@@ -97,25 +98,15 @@ impl App {
         }
     }
 
-    pub(super) fn apply_imported_wbs(
-        &mut self,
-        mut wbs: WorkBreakdownStructure,
-    ) -> Result<(), String> {
-        let mut definitions = self.definitions.clone();
-        definitions
-            .reconcile_workbook(&wbs.attribute_names())
-            .map_err(|error| error.to_string())?;
-        wbs.reconcile_definitions(definitions.clone())
-            .map_err(|error| error.to_string())?;
+    pub(super) fn apply_imported_wbs(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String> {
+        self.project.import(wbs)?;
         if self.attribute_editor.is_some() {
             self.close_attribute_editor();
         }
         self.attribute_error = None;
-        self.undo_history.clear();
         self.draft_undo.clear();
-        self.table.reset(&wbs);
-        self.definitions = definitions;
-        self.wbs = Some(wbs);
+        self.table
+            .reset(self.project.wbs.as_ref().expect("imported WBS exists"));
         self.import_status = ImportStatus::Imported;
         self.import_error = None;
         Ok(())

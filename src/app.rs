@@ -1,4 +1,4 @@
-use crate::model::{AttributeDefinitions, EditHistory, HierarchyCode, WorkBreakdownStructure};
+use crate::model::HierarchyCode;
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::{ImportStatus, ShellState};
 use crate::view::wbs_table;
@@ -8,13 +8,13 @@ mod definitions;
 mod editor;
 mod events;
 mod platform;
-mod shell;
+mod project;
 mod table;
 mod view;
 #[cfg(test)]
-use shell::reduce;
+use crate::ui::menu::reduce;
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) use shell::tab_exits;
+pub(crate) use crate::ui::menu::tab_exits;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
@@ -55,8 +55,7 @@ pub(crate) struct App {
     frame_seen: bool,
     on_ready: fn(),
     sync_focus: fn(ShellState),
-    pub(crate) wbs: Option<WorkBreakdownStructure>,
-    pub(crate) definitions: AttributeDefinitions,
+    pub(crate) project: project::ProjectState,
     pub(crate) definitions_draft: Option<definitions_editor::State>,
     pub(crate) import_status: ImportStatus,
     pub(crate) import_error: Option<String>,
@@ -64,7 +63,6 @@ pub(crate) struct App {
     pub(crate) attribute_error: Option<String>,
     pub(crate) table: wbs_table::State,
     draft_undo: Vec<String>,
-    undo_history: EditHistory,
     #[cfg(target_os = "windows")]
     window_id: Option<window::Id>,
     #[cfg(target_os = "windows")]
@@ -78,8 +76,7 @@ impl App {
             frame_seen: false,
             on_ready,
             sync_focus,
-            wbs: None,
-            definitions: AttributeDefinitions::default(),
+            project: project::ProjectState::default(),
             definitions_draft: None,
             import_status: ImportStatus::Idle,
             import_error: None,
@@ -87,7 +84,6 @@ impl App {
             attribute_error: None,
             table: wbs_table::State::default(),
             draft_undo: Vec::new(),
-            undo_history: EditHistory::default(),
             #[cfg(target_os = "windows")]
             window_id: None,
             #[cfg(target_os = "windows")]

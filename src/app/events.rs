@@ -1,8 +1,8 @@
-use super::shell::{close_menu, reduce};
 use super::{App, Message};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
+use crate::ui::menu::MenuBar;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ViewMode};
 use crate::view::wbs_table;
 use iced::{Event, Task, keyboard, mouse, window};
@@ -169,7 +169,7 @@ impl App {
 
     pub(super) fn handle_action(&mut self, action: Action) -> Task<Message> {
         if self.shell.attributes_open {
-            reduce(&mut self.shell, action);
+            self.shell.apply_action(action);
             if !self.shell.attributes_open {
                 self.definitions_draft = None;
                 crate::startup::sync_attribute_editor(false);
@@ -204,7 +204,7 @@ impl App {
         }
         if action == Action::Execute(CommandId::Undo) && self.shell.open_menu == Some(MenuId::Edit)
         {
-            close_menu(&mut self.shell);
+            self.shell.close_menu();
             let editing = self.inline_editor_open();
             let undo = self.undo();
             return if editing {
@@ -241,9 +241,10 @@ impl App {
         {
             return self.toggle_expanded();
         }
-        reduce(&mut self.shell, action);
+        self.shell.apply_action(action);
         if self.shell.attributes_open {
-            self.definitions_draft = Some(definitions_editor::State::new(&self.definitions));
+            self.definitions_draft =
+                Some(definitions_editor::State::new(&self.project.definitions));
             crate::startup::sync_attribute_editor(true);
             self.table.stop_resize();
             self.table.context_menu = None;

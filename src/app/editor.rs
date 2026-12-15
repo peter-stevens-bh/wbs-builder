@@ -5,7 +5,7 @@ use iced::{Task, keyboard};
 
 impl App {
     pub(super) fn edit_package(&mut self, code: HierarchyCode) -> Task<Message> {
-        let Some(wbs) = self.wbs.as_ref() else {
+        let Some(wbs) = self.project.wbs.as_ref() else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
@@ -77,7 +77,7 @@ impl App {
     }
 
     pub(super) fn edit_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
-        let Some(wbs) = &self.wbs else {
+        let Some(wbs) = &self.project.wbs else {
             self.attribute_error =
                 Some("Import a work breakdown before editing attributes.".to_owned());
             return Task::none();
@@ -89,6 +89,7 @@ impl App {
             return Task::none();
         };
         let Some(definition) = self
+            .project
             .definitions
             .as_slice()
             .iter()
@@ -129,14 +130,14 @@ impl App {
             self.attribute_error = Some("No attribute editor is open.".to_owned());
             return Task::none();
         };
-        let editor = match canonical_editor(editor, &self.definitions) {
+        let editor = match canonical_editor(editor, &self.project.definitions) {
             Ok(editor) => editor,
             Err(error) => {
                 self.attribute_error = Some(error);
                 return Task::none();
             }
         };
-        let Some(wbs) = &mut self.wbs else {
+        let Some(wbs) = &mut self.project.wbs else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
@@ -150,7 +151,7 @@ impl App {
         match result {
             Ok(()) => {
                 normalize_history_changes(&mut changes, wbs);
-                self.undo_history.record(changes);
+                self.project.undo_history.record(changes);
                 self.close_attribute_editor();
                 return iced::widget::operation::focus("no-active-input");
             }
@@ -194,7 +195,7 @@ impl App {
         else {
             return Task::none();
         };
-        let Some(wbs) = &self.wbs else {
+        let Some(wbs) = &self.project.wbs else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
@@ -287,7 +288,7 @@ impl App {
         if self.attribute_editor.is_some() {
             self.inline_editor_open() && !self.draft_undo.is_empty()
         } else {
-            self.undo_history.can_undo()
+            self.project.undo_history.can_undo()
         }
     }
 
@@ -299,14 +300,14 @@ impl App {
             }
             return Task::none();
         }
-        if !self.undo_history.can_undo() {
+        if !self.project.undo_history.can_undo() {
             return Task::none();
         }
-        let Some(wbs) = &mut self.wbs else {
+        let Some(wbs) = &mut self.project.wbs else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
-        match self.undo_history.undo(wbs) {
+        match self.project.undo_history.undo(wbs) {
             Ok(_) => self.attribute_error = None,
             Err(error) => {
                 self.attribute_error = Some(error.to_string());

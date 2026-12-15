@@ -33,7 +33,13 @@ impl App {
         if self.modal_editor_open() || self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
-        if self.wbs.as_ref().and_then(|wbs| wbs.node(&code)).is_none() {
+        if self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.node(&code))
+            .is_none()
+        {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
         }
@@ -55,7 +61,7 @@ impl App {
             self.attribute_error = Some("No work package is selected.".to_owned());
             return Task::none();
         };
-        let Some(mut candidate) = self.wbs.clone() else {
+        let Some(mut candidate) = self.project.wbs.clone() else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
@@ -73,9 +79,9 @@ impl App {
         };
         match insertion {
             Ok(result) => {
-                self.wbs = Some(candidate);
-                self.undo_history.record(changes);
-                self.undo_history.remap_codes(&result.changed_codes);
+                self.project.wbs = Some(candidate);
+                self.project.undo_history.record(changes);
+                self.project.undo_history.remap_codes(&result.changed_codes);
                 self.table.selected = Some(result.inserted_code);
                 if self.inline_editor_open() {
                     self.close_attribute_editor();
@@ -94,7 +100,7 @@ impl App {
         let Some(editor) = &self.attribute_editor else {
             return Ok(Vec::new());
         };
-        let editor = canonical_editor(editor, &self.definitions)?;
+        let editor = canonical_editor(editor, &self.project.definitions)?;
         let AttributeTarget::Existing { code, name } = &editor.target else {
             return Err("Finish the current editor before inserting a row.".to_owned());
         };

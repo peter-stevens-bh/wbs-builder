@@ -2,7 +2,22 @@
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 
-pub(super) fn reduce(state: &mut ShellState, action: Action) {
+pub(crate) trait MenuBar {
+    fn apply_action(&mut self, action: Action);
+    fn close_menu(&mut self);
+}
+
+impl MenuBar for ShellState {
+    fn apply_action(&mut self, action: Action) {
+        reduce(self, action);
+    }
+
+    fn close_menu(&mut self) {
+        close_menu(self);
+    }
+}
+
+pub(crate) fn reduce(state: &mut ShellState, action: Action) {
     if state.attributes_open {
         reduce_attributes(state, action);
         return;
@@ -206,7 +221,7 @@ pub(crate) fn tab_exits(state: ShellState, reverse: bool) -> bool {
             .is_none_or(|menu| menu == if reverse { MenuId::File } else { MenuId::Help })
 }
 
-pub(super) fn close_menu(state: &mut ShellState) {
+fn close_menu(state: &mut ShellState) {
     if let Some(menu) = state.open_menu.take() {
         state.focused_target = Some(FocusTarget::Menu(menu));
     }

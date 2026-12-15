@@ -157,4 +157,5 @@ pub(crate) enum ImportStatus {
     Error,
 }
 pub(crate) mod components;
+pub(crate) mod menu;
 pub(crate) mod number_locale;

@@ -1,3 +1,4 @@
+use super::project::Project;
 use super::{App, Message};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::{Action, FocusTarget, ImportStatus};
@@ -15,7 +16,7 @@ impl App {
         self.shell.open_menu = None;
         self.shell.attributes_open = true;
         self.shell.focused_target = Some(FocusTarget::AttributesClose);
-        self.definitions_draft = Some(definitions_editor::State::new(&self.definitions));
+        self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
         self.table.stop_resize();
         self.table.context_menu = None;
         crate::startup::sync_attribute_editor(true);
@@ -34,21 +35,17 @@ impl App {
             }
             definitions_editor::Outcome::Cancel => self.handle_action(Action::CloseAttributes),
             definitions_editor::Outcome::Save(definitions, removed) => {
-                if let Some(mut wbs) = self.wbs.clone() {
-                    if let Err(error) =
-                        wbs.apply_definitions_with_removals(definitions.clone(), &removed)
-                    {
-                        if let Some(draft) = &mut self.definitions_draft {
-                            draft.error = Some(error.to_string());
-                        }
-                        return Task::none();
+                let old = self.project.definitions.clone();
+                if let Err(error) = self.project.apply_definitions(definitions, &removed) {
+                    if let Some(draft) = &mut self.definitions_draft {
+                        draft.error = Some(error);
                     }
-                    self.table
-                        .apply_definitions(&self.definitions, &definitions);
-                    self.undo_history.retain_definitions(&definitions);
-                    self.wbs = Some(wbs);
+                    return Task::none();
                 }
-                self.definitions = definitions;
+                if self.project.wbs.is_some() {
+                    self.table
+                        .apply_definitions(&old, &self.project.definitions);
+                }
                 self.attribute_error = None;
                 self.handle_action(Action::CloseAttributes)
             }

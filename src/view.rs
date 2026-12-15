@@ -65,7 +65,7 @@ impl<'a> ShellView<'a> {
     fn view(self) -> Element<'a, Event> {
         let app = self.app;
         let state = app.shell;
-        let wbs = app.wbs.as_ref();
+        let wbs = app.project.wbs.as_ref();
         let column_widths = &app.table.column_widths;
         let import_error = app
             .attribute_error
