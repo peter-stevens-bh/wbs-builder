@@ -694,10 +694,11 @@ impl App {
         let Some(editor) = &self.attribute_editor else {
             return Ok(Vec::new());
         };
+        let editor = canonical_editor(editor, &self.definitions)?;
         let AttributeTarget::Existing { code, name } = &editor.target else {
             return Err("Finish the current editor before inserting a row.".to_owned());
         };
-        let mut changes = editor_changes(editor, candidate);
+        let mut changes = editor_changes(&editor, candidate);
         candidate
             .set_attribute(code, name, editor.value.clone())
             .map_err(|error| error.to_string())?;
@@ -714,11 +715,25 @@ impl App {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
         };
+        let values = wbs
+            .definitions()
+            .as_slice()
+            .iter()
+            .zip(wbs.ordered_values(&node.content))
+            .map(|(definition, value)| {
+                crate::ui::number_locale::display(definition.kind, &value)
+                    .map_err(|error| format!("'{}': {error}", definition.name))
+            })
+            .collect::<Result<Vec<_>, _>>();
+        let values = match values {
+            Ok(values) => values,
+            Err(error) => {
+                self.attribute_error = Some(error);
+                return Task::none();
+            }
+        };
         self.open_attribute_editor(AttributeEditor {
-            target: AttributeTarget::Package {
-                code,
-                values: wbs.ordered_values(&node.content),
-            },
+            target: AttributeTarget::Package { code, values },
             value: String::new(),
         })
     }
@@ -826,9 +841,25 @@ impl App {
             ));
             return Task::none();
         };
+        let Some(definition) = self
+            .definitions
+            .as_slice()
+            .iter()
+            .find(|definition| definition.name == name)
+        else {
+            self.attribute_error = Some(format!("Attribute '{name}' is no longer available."));
+            return Task::none();
+        };
+        let value = match crate::ui::number_locale::display(definition.kind, value) {
+            Ok(value) => value,
+            Err(error) => {
+                self.attribute_error = Some(format!("'{name}': {error}"));
+                return Task::none();
+            }
+        };
         self.set_attribute_editor(AttributeEditor {
             target: AttributeTarget::Existing { code, name },
-            value: value.to_owned(),
+            value,
         });
         Task::none()
     }
@@ -851,11 +882,18 @@ impl App {
             self.attribute_error = Some("No attribute editor is open.".to_owned());
             return Task::none();
         };
+        let editor = match canonical_editor(editor, &self.definitions) {
+            Ok(editor) => editor,
+            Err(error) => {
+                self.attribute_error = Some(error);
+                return Task::none();
+            }
+        };
         let Some(wbs) = &mut self.wbs else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
-        let mut changes = editor_changes(editor, wbs);
+        let mut changes = editor_changes(&editor, wbs);
         let result = match &editor.target {
             AttributeTarget::Existing { code, name } => {
                 wbs.set_attribute(code, name, editor.value.clone())
@@ -1025,6 +1063,34 @@ impl App {
         }
         Task::none()
     }
+}
+
+fn canonical_editor(
+    editor: &AttributeEditor,
+    definitions: &AttributeDefinitions,
+) -> Result<AttributeEditor, String> {
+    let mut editor = editor.clone();
+    match &mut editor.target {
+        AttributeTarget::Existing { name, .. } => {
+            let definition = definitions
+                .as_slice()
+                .iter()
+                .find(|definition| definition.name == *name)
+                .ok_or_else(|| format!("Attribute '{name}' is no longer available."))?;
+            editor.value = crate::ui::number_locale::parse(definition.kind, &editor.value)
+                .map_err(|error| format!("'{name}': {error}"))?;
+        }
+        AttributeTarget::Package { values, .. } => {
+            if values.len() != definitions.as_slice().len() {
+                return Err("The package attribute fields are no longer available.".to_owned());
+            }
+            for (definition, value) in definitions.as_slice().iter().zip(values.iter_mut()) {
+                *value = crate::ui::number_locale::parse(definition.kind, value)
+                    .map_err(|error| format!("'{}': {error}", definition.name))?;
+            }
+        }
+    }
+    Ok(editor)
 }
 
 fn editor_changes(editor: &AttributeEditor, wbs: &WorkBreakdownStructure) -> Vec<CellEdit> {
@@ -2628,6 +2694,78 @@ mod tests {
         assert_eq!(
             app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
             Some("No")
+        );
+    }
+
+    #[test]
+    fn number_values_work_in_both_editors_and_undo() {
+        let mut app = attribute_app();
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            2,
+            "Amount".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Kind(
+            2,
+            definitions_editor::DraftKind::Number,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert!(app.attribute_error.is_none());
+        let code = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let kind = app.definitions.as_slice()[2].kind;
+        let localized = crate::ui::number_locale::display(kind, "1.235").unwrap();
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Amount".into(),
+        });
+        let _ = app.update(Message::AttributeInput(localized));
+        let _ = app.update(Message::SaveAttribute);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+            Some("1.24")
+        );
+        let _ = app.update(Message::EditPackage(code.clone()));
+        let _ = app.update(Message::PackageInput {
+            index: 2,
+            value: crate::ui::number_locale::display(kind, "-2.345").unwrap(),
+        });
+        let _ = app.update(Message::SaveAttribute);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+            Some("-2.35")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+            Some("1.24")
+        );
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::MinLength(
+            2,
+            crate::ui::number_locale::display(kind, "1.234").unwrap(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert!(!app.shell.attributes_open);
+        let _ = app.update(Message::EditAttribute {
+            code: code.clone(),
+            name: "Amount".into(),
+        });
+        let invalid = crate::ui::number_locale::display(kind, "1.234").unwrap();
+        let _ = app.update(Message::AttributeInput(invalid.clone()));
+        let _ = app.update(Message::SaveAttribute);
+        assert_eq!(app.attribute_editor.as_ref().unwrap().value, invalid);
+        assert!(app.attribute_error.as_deref().unwrap().contains("rounded"));
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+            Some("1.24")
         );
     }
 

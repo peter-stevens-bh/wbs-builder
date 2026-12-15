@@ -155,7 +155,11 @@ fn shell(
         layers = layers.push(about_panel(state));
     }
     if let Some(draft) = &definitions_draft {
-        layers = layers.push(modal_overlay(stdwidget_attribute_editor::panel(draft)));
+        layers = layers.push(modal_overlay(
+            stdwidget_attribute_editor::AttributeEditorView::new(draft)
+                .view()
+                .map(Message::Definition),
+        ));
     }
     #[cfg(target_os = "windows")]
     let editing = attribute_editor.is_some();

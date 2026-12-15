@@ -12,6 +12,10 @@ strong_id = {version="0.4.0", features=["uuid"]}
 tokio = "1.54.1"
 uuid = { version = "1.29.3", features = ["js", "v4"] }
 tree-struct = "0.1.1"
+rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
+icu_decimal = "2.4"
+icu_locale = "2.1"
+sys-locale = { version = "0.3", features = ["js"] }
 
 [build-dependencies]
 winresource = "0.1.34"

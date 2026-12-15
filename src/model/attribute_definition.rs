@@ -1,3 +1,4 @@
+use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::HashSet;
 use std::fmt;
 use uuid::Uuid;
@@ -192,6 +193,40 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    pub fn set_number_settings(
+        &mut self,
+        index: usize,
+        precision: u32,
+        min: Option<Decimal>,
+        max: Option<Decimal>,
+        default_value: String,
+    ) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        if precision > 9 {
+            return Err(format!(
+                "'{}': precision must be between 0 and 9.",
+                definition.name
+            ));
+        }
+        if matches!((min, max), (Some(min), Some(max)) if min > max) {
+            return Err(format!("'{}': minimum exceeds maximum.", definition.name));
+        }
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::Number {
+            precision,
+            min,
+            max,
+        };
+        candidate.default_value = candidate
+            .normalize_value(&default_value)
+            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        *definition = candidate;
+        Ok(())
+    }
+
     pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
         if names.len() != self.definitions.len() {
             return Err(DefinitionError::NameCount {
@@ -258,6 +293,11 @@ pub enum AttributeType {
         min: Option<i64>,
         max: Option<i64>,
     },
+    Number {
+        precision: u32,
+        min: Option<Decimal>,
+        max: Option<Decimal>,
+    },
 }
 
 impl AttributeDefinition {
@@ -315,6 +355,37 @@ impl AttributeDefinition {
                 }
                 return Ok(number.to_string());
             }
+            AttributeType::Number {
+                precision,
+                min,
+                max,
+            } => {
+                if precision > 9 {
+                    return Err("precision must be between 0 and 9.".to_owned());
+                }
+                let number = Decimal::from_str_exact(value.trim()).map_err(|_| {
+                    "expected a decimal number within the supported range.".to_owned()
+                })?;
+                if min.is_some_and(|min| number < min) {
+                    return Err(format!("value is less than {}.", min.unwrap()));
+                }
+                if max.is_some_and(|max| number > max) {
+                    return Err(format!("value exceeds {}.", max.unwrap()));
+                }
+                let mut rounded = number
+                    .round_dp_with_strategy(precision, RoundingStrategy::MidpointAwayFromZero);
+                if min.is_some_and(|min| rounded < min) || max.is_some_and(|max| rounded > max) {
+                    return Err("rounded value is outside the configured range.".to_owned());
+                }
+                rounded.rescale(precision);
+                if rounded.scale() != precision {
+                    return Err(
+                        "value exceeds the supported range for the configured precision."
+                            .to_owned(),
+                    );
+                }
+                return Ok(rounded.to_string());
+            }
         }
         Ok(value.to_owned())
     }
@@ -323,6 +394,46 @@ impl AttributeDefinition {
 #[cfg(test)]
 mod tests {
     use super::{AttributeDefinitions, DefinitionError};
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
+
+    #[test]
+    fn number_rounds_exact_midpoints_and_checks_original_and_rounded_range() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Number").unwrap();
+        definitions
+            .set_number_settings(0, 2, None, None, "".into())
+            .unwrap();
+        let number = &definitions.as_slice()[0];
+        assert_eq!(number.normalize_value("1.005").unwrap(), "1.01");
+        assert_eq!(number.normalize_value("-1.005").unwrap(), "-1.01");
+        assert_eq!(number.normalize_value("2").unwrap(), "2.00");
+        assert!(number.normalize_value("NaN").is_err());
+        definitions
+            .set_number_settings(
+                0,
+                2,
+                Some(Decimal::from_str("1.234").unwrap()),
+                Some(Decimal::from_str("2").unwrap()),
+                "".into(),
+            )
+            .unwrap();
+        let number = &definitions.as_slice()[0];
+        assert!(number.normalize_value("1.2339").is_err());
+        assert!(
+            number
+                .normalize_value("1.234")
+                .unwrap_err()
+                .contains("round")
+        );
+        assert_eq!(number.normalize_value("1.235").unwrap(), "1.24");
+        assert!(number.normalize_value("2.001").is_err());
+        assert!(
+            definitions
+                .set_number_settings(0, 10, None, None, "".into())
+                .is_err()
+        );
+    }
 
     #[test]
     fn insertion_preserves_existing_ids_and_order() {

@@ -1,8 +1,8 @@
-use crate::app::Message;
 use crate::model::{AttributeDefinitions, AttributeId, AttributeType};
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
+use crate::ui::number_locale::NumberLocale;
 use crate::view::{INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, pick_list, row, scrollable, text,
@@ -19,6 +19,9 @@ struct DraftRow {
     max_length: String,
     integer_min: String,
     integer_max: String,
+    number_min: String,
+    number_max: String,
+    precision: String,
     default_value: String,
     kind: DraftKind,
 }
@@ -28,6 +31,7 @@ pub(crate) enum DraftKind {
     Text,
     YesNo,
     Integer,
+    Number,
 }
 
 impl std::fmt::Display for DraftKind {
@@ -36,6 +40,7 @@ impl std::fmt::Display for DraftKind {
             Self::Text => "Text",
             Self::YesNo => "Yes/No",
             Self::Integer => "Integer",
+            Self::Number => "Number",
         })
     }
 }
@@ -47,6 +52,7 @@ pub(crate) struct State {
     menu: Option<usize>,
     confirming_removal: Option<usize>,
     drag: Option<usize>,
+    locale: Result<NumberLocale, String>,
     pub(crate) error: Option<String>,
 }
 
@@ -63,6 +69,7 @@ pub(crate) enum Event {
     Visible(usize, bool),
     MinLength(usize, String),
     MaxLength(usize, String),
+    Precision(usize, String),
     DefaultValue(usize, String),
     Kind(usize, DraftKind),
     Reorder(bool),
@@ -82,62 +89,106 @@ pub(crate) enum Outcome {
 
 impl State {
     pub(crate) fn new(definitions: &AttributeDefinitions) -> Self {
+        Self::with_locale(definitions, NumberLocale::system())
+    }
+
+    fn with_locale(
+        definitions: &AttributeDefinitions,
+        locale: Result<NumberLocale, String>,
+    ) -> Self {
+        let mut locale_error = None;
+        let mut format_number = |value: &str| match locale
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|locale| locale.format(value))
+        {
+            Ok(value) => value,
+            Err(error) => {
+                locale_error = Some(error);
+                value.to_owned()
+            }
+        };
+        let rows = definitions
+            .as_slice()
+            .iter()
+            .map(|definition| {
+                let (kind, min_length, max_length) = match definition.kind {
+                    AttributeType::Text {
+                        min_length,
+                        max_length,
+                    } => (
+                        DraftKind::Text,
+                        min_length.map(|value| value.to_string()),
+                        max_length.map(|value| value.to_string()),
+                    ),
+                    AttributeType::YesNo => (DraftKind::YesNo, None, None),
+                    AttributeType::Integer { min, max } => (
+                        DraftKind::Integer,
+                        min.map(|value| value.to_string()),
+                        max.map(|value| value.to_string()),
+                    ),
+                    AttributeType::Number { min, max, .. } => (
+                        DraftKind::Number,
+                        min.map(|value| format_number(&value.to_string())),
+                        max.map(|value| format_number(&value.to_string())),
+                    ),
+                };
+                DraftRow {
+                    id: Some(definition.id),
+                    name: definition.name.clone(),
+                    visible: definition.visible,
+                    min_length: if kind == DraftKind::Text {
+                        min_length.clone().unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
+                    max_length: if kind == DraftKind::Text {
+                        max_length.clone().unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
+                    integer_min: if kind == DraftKind::Integer {
+                        min_length.clone().unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
+                    integer_max: if kind == DraftKind::Integer {
+                        max_length.clone().unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
+                    number_min: if kind == DraftKind::Number {
+                        min_length.unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
+                    number_max: if kind == DraftKind::Number {
+                        max_length.unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
+                    precision: match definition.kind {
+                        AttributeType::Number { precision, .. } => precision.to_string(),
+                        _ => "2".to_owned(),
+                    },
+                    default_value: if kind == DraftKind::Number {
+                        format_number(&definition.default_value)
+                    } else {
+                        definition.default_value.clone()
+                    },
+                    kind,
+                }
+            })
+            .collect();
         Self {
             original: definitions.clone(),
-            rows: definitions
-                .as_slice()
-                .iter()
-                .map(|definition| {
-                    let (kind, min_length, max_length) = match definition.kind {
-                        AttributeType::Text {
-                            min_length,
-                            max_length,
-                        } => (
-                            DraftKind::Text,
-                            min_length.map(|value| value.to_string()),
-                            max_length.map(|value| value.to_string()),
-                        ),
-                        AttributeType::YesNo => (DraftKind::YesNo, None, None),
-                        AttributeType::Integer { min, max } => (
-                            DraftKind::Integer,
-                            min.map(|value| value.to_string()),
-                            max.map(|value| value.to_string()),
-                        ),
-                    };
-                    DraftRow {
-                        id: Some(definition.id),
-                        name: definition.name.clone(),
-                        visible: definition.visible,
-                        min_length: if kind == DraftKind::Text {
-                            min_length.clone().unwrap_or_default()
-                        } else {
-                            String::new()
-                        },
-                        max_length: if kind == DraftKind::Text {
-                            max_length.clone().unwrap_or_default()
-                        } else {
-                            String::new()
-                        },
-                        integer_min: if kind == DraftKind::Integer {
-                            min_length.unwrap_or_default()
-                        } else {
-                            String::new()
-                        },
-                        integer_max: if kind == DraftKind::Integer {
-                            max_length.unwrap_or_default()
-                        } else {
-                            String::new()
-                        },
-                        default_value: definition.default_value.clone(),
-                        kind,
-                    }
-                })
-                .collect(),
+            rows,
             selected: None,
             menu: None,
             confirming_removal: None,
             drag: None,
-            error: None,
+            locale,
+            error: locale_error,
         }
     }
 
@@ -198,6 +249,9 @@ impl State {
                         max_length: String::new(),
                         integer_min: String::new(),
                         integer_max: String::new(),
+                        number_min: String::new(),
+                        number_max: String::new(),
+                        precision: "2".to_owned(),
                         default_value: String::new(),
                         kind: DraftKind::Text,
                     },
@@ -225,20 +279,25 @@ impl State {
                 self.error = None;
             }
             Event::MinLength(index, value) if index < self.rows.len() => {
-                if self.rows[index].kind == DraftKind::Integer {
-                    self.rows[index].integer_min = value;
-                } else {
-                    self.rows[index].min_length = value;
+                match self.rows[index].kind {
+                    DraftKind::Integer => self.rows[index].integer_min = value,
+                    DraftKind::Number => self.rows[index].number_min = value,
+                    _ => self.rows[index].min_length = value,
                 }
                 self.selected = Some(index);
                 self.error = None;
             }
             Event::MaxLength(index, value) if index < self.rows.len() => {
-                if self.rows[index].kind == DraftKind::Integer {
-                    self.rows[index].integer_max = value;
-                } else {
-                    self.rows[index].max_length = value;
+                match self.rows[index].kind {
+                    DraftKind::Integer => self.rows[index].integer_max = value,
+                    DraftKind::Number => self.rows[index].number_max = value,
+                    _ => self.rows[index].max_length = value,
                 }
+                self.selected = Some(index);
+                self.error = None;
+            }
+            Event::Precision(index, value) if index < self.rows.len() => {
+                self.rows[index].precision = value;
                 self.selected = Some(index);
                 self.error = None;
             }
@@ -387,6 +446,37 @@ impl State {
                                 row.default_value.clone(),
                             )
                         }
+                        DraftKind::Number => {
+                            let parsed = || -> Result<_, String> {
+                                let locale = self.locale.as_ref().map_err(Clone::clone)?;
+                                let precision =
+                                    row.precision.trim().parse::<u32>().map_err(|_| {
+                                        "precision must be a whole number between 0 and 9."
+                                            .to_owned()
+                                    })?;
+                                let bound =
+                                    |value: &str| -> Result<Option<rust_decimal::Decimal>, String> {
+                                        if value.trim().is_empty() {
+                                            return Ok(None);
+                                        }
+                                        let canonical = locale.parse(value)?;
+                                        rust_decimal::Decimal::from_str_exact(&canonical)
+                                            .map(Some)
+                                            .map_err(|error| error.to_string())
+                                    };
+                                Ok((
+                                    precision,
+                                    bound(&row.number_min)?,
+                                    bound(&row.number_max)?,
+                                    locale.parse(&row.default_value)?,
+                                ))
+                            };
+                            match parsed() {
+                                Ok((precision, min, max, default)) => definitions
+                                    .set_number_settings(index, precision, min, max, default),
+                                Err(error) => Err(format!("'{}': {error}", row.name)),
+                            }
+                        }
                     };
                     if let Err(error) = result {
                         self.error = Some(error);
@@ -402,7 +492,21 @@ impl State {
     }
 }
 
-pub(crate) fn panel(state: &State) -> Element<'static, Message> {
+pub(crate) struct AttributeEditorView<'a> {
+    state: &'a State,
+}
+
+impl<'a> AttributeEditorView<'a> {
+    pub(crate) fn new(state: &'a State) -> Self {
+        Self { state }
+    }
+
+    pub(crate) fn view(&self) -> Element<'static, Event> {
+        panel(self.state)
+    }
+}
+
+fn panel(state: &State) -> Element<'static, Event> {
     if let Some(index) = state.confirming_removal {
         let name = &state.rows[index].name;
         return container(
@@ -418,11 +522,11 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
                     button(text("Cancel").size(15))
                         .padding([10, 16])
                         .style(|_, status| control_style(status, false, false))
-                        .on_press(Message::Definition(Event::CancelRemove)),
+                        .on_press(Event::CancelRemove),
                     button(text("Remove").size(15))
                         .padding([10, 16])
                         .style(|_, status| control_style(status, false, true))
-                        .on_press(Message::Definition(Event::ConfirmRemove)),
+                        .on_press(Event::ConfirmRemove),
                 ]
                 .spacing(8),
             ]
@@ -437,7 +541,7 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
     for (index, item) in state.rows.iter().enumerate() {
         rows.push(DisplayRow::Definition {
             index,
-            item: item.clone(),
+            item: Box::new(item.clone()),
             selected: state.selected == Some(index),
         });
         if state.menu == Some(index) {
@@ -451,6 +555,7 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
         TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
         TableColumn::new(column_header("Min", 110.0), 110.0, min_length_cell),
         TableColumn::new(column_header("Max", 110.0), 110.0, max_length_cell),
+        TableColumn::new(column_header("Precision", 100.0), 100.0, precision_cell),
         TableColumn::new(column_header("Default", 200.0), 200.0, default_cell),
     ];
     let table = stdwidget_table(
@@ -479,11 +584,11 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
             button(text("Insert").size(15))
                 .padding([10, 16])
                 .style(|_, status| control_style(status, false, false))
-                .on_press(Message::Definition(Event::Insert)),
+                .on_press(Event::Insert),
             button(text("Remove").size(15))
                 .padding([10, 16])
                 .style(|_, status| control_style(status, false, false))
-                .on_press_maybe(state.selected.map(|_| Message::Definition(Event::Remove))),
+                .on_press_maybe(state.selected.map(|_| Event::Remove)),
             button(text("Up").size(15))
                 .padding([10, 8])
                 .style(|_, status| control_style(status, false, false))
@@ -491,7 +596,7 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
                     state
                         .selected
                         .filter(|index| *index > 0)
-                        .map(|_| Message::Definition(Event::Reorder(true)))
+                        .map(|_| Event::Reorder(true))
                 ),
             button(text("Down").size(15))
                 .padding([10, 8])
@@ -500,17 +605,17 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
                     state
                         .selected
                         .filter(|index| *index + 1 < state.rows.len())
-                        .map(|_| Message::Definition(Event::Reorder(false)))
+                        .map(|_| Event::Reorder(false))
                 ),
             Space::new().width(Fill),
             button(text("Cancel").size(15))
                 .padding([10, 16])
                 .style(|_, status| control_style(status, false, false))
-                .on_press(Message::Definition(Event::Cancel)),
+                .on_press(Event::Cancel),
             button(text("Save").size(15))
                 .padding([10, 16])
                 .style(|_, status| control_style(status, false, true))
-                .on_press(Message::Definition(Event::Save)),
+                .on_press(Event::Save),
         ]
         .spacing(8),
     ]
@@ -529,78 +634,79 @@ pub(crate) fn panel(state: &State) -> Element<'static, Message> {
 enum DisplayRow {
     Definition {
         index: usize,
-        item: DraftRow,
+        item: Box<DraftRow>,
         selected: bool,
     },
     Menu,
 }
 
-fn name_cell(row: DisplayRow) -> Element<'static, Message> {
+fn name_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => row![
             button(text("Insert").size(14))
                 .padding([6, 12])
                 .style(|_, status| control_style(status, false, false))
-                .on_press(Message::Definition(Event::Insert)),
+                .on_press(Event::Insert),
             button(text("Remove").size(14))
                 .padding([6, 12])
                 .style(|_, status| control_style(status, false, false))
-                .on_press(Message::Definition(Event::Remove)),
+                .on_press(Event::Remove),
         ]
         .spacing(6)
         .into(),
         DisplayRow::Definition { index, item, .. } => {
             let name = text_input("Attribute name", &item.name)
                 .id(format!("definition-input-{index}"))
-                .on_input(move |value| Message::Definition(Event::Name(index, value)))
+                .on_input(move |value| Event::Name(index, value))
                 .padding([8, 12])
                 .size(14)
                 .style(attribute_input_style)
                 .width(Fill);
-            let name =
-                selectable_input(name.into(), true, Message::Definition(Event::Select(index)));
+            let name = selectable_input(name.into(), true, Event::Select(index));
             mouse_area(name)
-                .on_right_press(Message::Definition(Event::OpenMenu(index)))
-                .on_release(Message::Definition(Event::Drop(index)))
+                .on_right_press(Event::OpenMenu(index))
+                .on_release(Event::Drop(index))
                 .into()
         }
     }
 }
 
-fn type_cell(row: DisplayRow) -> Element<'static, Message> {
+fn type_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
         DisplayRow::Definition { index, item, .. } => mouse_area(
             pick_list(
-                [DraftKind::Text, DraftKind::YesNo, DraftKind::Integer],
+                [
+                    DraftKind::Text,
+                    DraftKind::YesNo,
+                    DraftKind::Integer,
+                    DraftKind::Number,
+                ],
                 Some(item.kind),
-                move |kind| Message::Definition(Event::Kind(index, kind)),
+                move |kind| Event::Kind(index, kind),
             )
             .width(Fill)
             .padding([8, 4]),
         )
-        .on_right_press(Message::Definition(Event::OpenMenu(index)))
-        .on_release(Message::Definition(Event::Drop(index)))
+        .on_right_press(Event::OpenMenu(index))
+        .on_release(Event::Drop(index))
         .into(),
     }
 }
 
-fn visible_cell(row: DisplayRow) -> Element<'static, Message> {
+fn visible_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
         DisplayRow::Definition { index, item, .. } => mouse_area(
-            container(
-                checkbox(item.visible)
-                    .on_toggle(move |value| Message::Definition(Event::Visible(index, value))),
-            )
-            .padding([8, 12]),
+            container(checkbox(item.visible).on_toggle(move |value| Event::Visible(index, value)))
+                .padding([8, 12]),
         )
-        .on_release(Message::Definition(Event::Drop(index)))
+        .on_release(Event::Drop(index))
         .into(),
     }
 }
 
-fn drag_cell(row: DisplayRow) -> Element<'static, Message> {
+fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
         DisplayRow::Definition {
@@ -617,8 +723,8 @@ fn drag_cell(row: DisplayRow) -> Element<'static, Message> {
                     }
                 }),
         )
-        .on_press(Message::Definition(Event::DragStart(index)))
-        .on_release(Message::Definition(Event::Drop(index)))
+        .on_press(Event::DragStart(index))
+        .on_release(Event::Drop(index))
         .interaction(iced::mouse::Interaction::Grab)
         .into(),
     }
@@ -628,64 +734,89 @@ fn setting_cell(
     row: DisplayRow,
     get: impl FnOnce(&DraftRow) -> &str,
     event: fn(usize, String) -> Event,
-) -> Element<'static, Message> {
+) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
         DisplayRow::Definition { index, item, .. } => mouse_area(
             text_input("", get(&item))
-                .on_input(move |value| Message::Definition(event(index, value)))
+                .on_input(move |value| event(index, value))
                 .padding([8, 12])
                 .size(14)
                 .style(attribute_input_style)
                 .width(Fill),
         )
-        .on_release(Message::Definition(Event::Drop(index)))
-        .on_right_press(Message::Definition(Event::OpenMenu(index)))
+        .on_release(Event::Drop(index))
+        .on_right_press(Event::OpenMenu(index))
         .into(),
     }
 }
 
-fn min_length_cell(row: DisplayRow) -> Element<'static, Message> {
+fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
     if matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::YesNo) {
         return Space::new().into();
     }
     setting_cell(
         row,
-        |item| {
-            if item.kind == DraftKind::Integer {
-                &item.integer_min
-            } else {
-                &item.min_length
-            }
+        |item| match item.kind {
+            DraftKind::Integer => &item.integer_min,
+            DraftKind::Number => &item.number_min,
+            _ => &item.min_length,
         },
         Event::MinLength,
     )
 }
 
-fn max_length_cell(row: DisplayRow) -> Element<'static, Message> {
+fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
     if matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::YesNo) {
         return Space::new().into();
     }
     setting_cell(
         row,
-        |item| {
-            if item.kind == DraftKind::Integer {
-                &item.integer_max
-            } else {
-                &item.max_length
-            }
+        |item| match item.kind {
+            DraftKind::Integer => &item.integer_max,
+            DraftKind::Number => &item.number_max,
+            _ => &item.max_length,
         },
         Event::MaxLength,
     )
 }
 
-fn default_cell(row: DisplayRow) -> Element<'static, Message> {
+fn precision_cell(row: DisplayRow) -> Element<'static, Event> {
+    if !matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::Number) {
+        return Space::new().into();
+    }
+    setting_cell(row, |item| &item.precision, Event::Precision)
+}
+
+fn default_cell(row: DisplayRow) -> Element<'static, Event> {
     setting_cell(row, |item| &item.default_value, Event::DefaultValue)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn number_settings_use_regional_input_and_round_trip() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Amount").unwrap();
+        let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
+        draft.update(Event::Kind(0, DraftKind::Number));
+        draft.update(Event::MinLength(0, "-1,50".into()));
+        draft.update(Event::MaxLength(0, "3,00".into()));
+        draft.update(Event::DefaultValue(0, "1,235".into()));
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+            panic!("valid Number settings should save: {:?}", draft.error);
+        };
+        assert_eq!(saved.as_slice()[0].default_value, "1.24");
+        let restored = State::with_locale(&saved, NumberLocale::new("de-DE"));
+        assert_eq!(restored.rows[0].number_min, "-1,50");
+        assert_eq!(restored.rows[0].default_value, "1,24");
+        let mut invalid = restored.clone();
+        invalid.update(Event::Precision(0, "10".into()));
+        assert!(matches!(invalid.update(Event::Save), Outcome::None));
+        assert!(invalid.error.unwrap().contains("precision"));
+    }
 
     #[test]
     fn draft_inserts_below_selection_and_rejects_invalid_names() {

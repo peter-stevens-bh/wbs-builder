@@ -109,8 +109,14 @@ pub(super) fn content(
         drawing = drawing.push(connector(from, to));
     }
     let first = first_visible(wbs);
+    let first_kind = wbs
+        .definitions()
+        .as_slice()
+        .iter()
+        .find(|definition| Some(definition.id) == first)
+        .map(|definition| definition.kind);
     for node in chart.nodes {
-        drawing = drawing.push(chart_node(node, first));
+        drawing = drawing.push(chart_node(node, first, first_kind));
     }
     workspace_content(drawing.into(), error, "", true)
 }
@@ -133,8 +139,12 @@ fn connector(from: Point, to: Point) -> Element<'static, Message> {
     positioned(line, Point::new(from.x.min(to.x), from.y.min(to.y)))
 }
 
-fn chart_node(node: ChartNode, first: Option<AttributeId>) -> Element<'static, Message> {
-    let label = package_label(&node.package, first);
+fn chart_node(
+    node: ChartNode,
+    first: Option<AttributeId>,
+    kind: Option<crate::model::AttributeType>,
+) -> Element<'static, Message> {
+    let label = package_label(&node.package, first, kind);
     let code = container(
         text(node.package.hierarchy_code.to_string())
             .size(12)
@@ -158,8 +168,14 @@ fn chart_node(node: ChartNode, first: Option<AttributeId>) -> Element<'static, M
 fn package_label(
     package: &WorkPackageData,
     first: Option<AttributeId>,
+    kind: Option<crate::model::AttributeType>,
 ) -> Element<'static, Message> {
-    let label = package_label_text(package, first).to_owned();
+    let value = package_label_text(package, first);
+    let label = match kind {
+        Some(kind) => crate::ui::number_locale::display(kind, value)
+            .unwrap_or_else(|error| format!("Number display error: {error}")),
+        None => value.to_owned(),
+    };
     container(text(label).size(14).color(INK))
         .center_x(Fill)
         .center_y(Fill)

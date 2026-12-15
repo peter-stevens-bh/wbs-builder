@@ -55,6 +55,11 @@ New iced components should be componentized using port/adapter. See wbs_table
   precision but do not specify a currency.
 - Number and Currency round to their specified precision, with midpoint values
   rounded away from zero. Choice parsing is case-insensitive.
+- Number precision is 0–9 decimal places and defaults to 2. Number entry and
+  display use the device or browser locale; numeric workbook cells are
+  locale-independent. Validate the original Number value against the inclusive
+  range before rounding it. If the rounded value falls outside the range,
+  reject it with an explanation and keep the draft.
 - Text lengths count Unicode scalar values. Integer values are signed 64-bit
   whole numbers. Empty Yes/No values remain empty until edited; an unchecked
   checkbox represents both empty and No, and new Yes/No definitions default to No.
@@ -109,8 +114,8 @@ must not assume an answer or silently discard data.
 1. **Existing values:** Define any remaining conversions and the handling of
    existing values that violate other changed constraints.
 2. **Value semantics:** Define the behavior and controls for **General**,
-   precision, currency code and format, and
-   how regional settings apply to entry and display.
+   currency precision, currency code and format, and how regional settings
+   apply to currency entry and display.
    Define choice trimming, duplicates, empty choices, and whether commas can
    occur in a choice.
 3. **JSON interchange:** Define the versioned format and how imported IDs are

@@ -304,6 +304,25 @@ mod tests {
     }
 
     #[test]
+    fn numeric_worksheet_cells_are_reconciled_without_locale_conversion() {
+        let range = worksheet(&[
+            &[text("Hierarchy Code"), text("Amount")],
+            &[text("1"), Data::Float(1.005)],
+            &[text("1.1"), Data::Float(9.0)],
+        ]);
+        let mut wbs = parse_worksheet(&range).unwrap();
+        let mut definitions = wbs.definitions().clone();
+        definitions
+            .set_number_settings(0, 2, None, Some(rust_decimal::Decimal::from(5)), "0".into())
+            .unwrap();
+        wbs.reconcile_definitions(definitions).unwrap();
+        let root = crate::model::HierarchyCode::parse("1").unwrap();
+        let child = crate::model::HierarchyCode::parse("1.1").unwrap();
+        assert_eq!(wbs.attribute(&root, "Amount"), Some("1.01"));
+        assert_eq!(wbs.attribute(&child, "Amount"), Some("0.00"));
+    }
+
+    #[test]
     fn worksheet_import_accepts_only_hierarchy_codes_and_the_legacy_header() {
         for header in ["Hierarchy Code", "Code"] {
             let wbs = parse_worksheet(&worksheet(&[

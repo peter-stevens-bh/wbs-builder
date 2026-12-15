@@ -865,6 +865,67 @@ mod tests {
     }
 
     #[test]
+    fn number_conversion_range_changes_and_import_are_atomic() {
+        use rust_decimal::Decimal;
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["2".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["4".into()],
+            )))
+            .build();
+        let mut wbs = WorkBreakdownStructure::new(tree, vec!["Amount".into()]).unwrap();
+        let mut definitions = wbs.definitions().clone();
+        definitions
+            .set_integer_settings(0, None, None, "".into())
+            .unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        definitions
+            .set_number_settings(
+                0,
+                2,
+                Some(Decimal::ZERO),
+                Some(Decimal::from(5)),
+                "1.25".into(),
+            )
+            .unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        assert_eq!(wbs.attribute(&code("1"), "Amount"), Some("2.00"));
+        wbs.set_attribute(&code("1"), "Amount", "-0.001".into())
+            .unwrap_err();
+        wbs.set_attribute(&code("1"), "Amount", "2.345".into())
+            .unwrap();
+        assert_eq!(wbs.attribute(&code("1"), "Amount"), Some("2.35"));
+        let mut narrowed = definitions.clone();
+        narrowed
+            .set_number_settings(
+                0,
+                2,
+                Some(Decimal::ZERO),
+                Some(Decimal::from(3)),
+                "1.25".into(),
+            )
+            .unwrap();
+        let before = wbs.clone();
+        assert!(
+            wbs.apply_definitions(narrowed)
+                .unwrap_err()
+                .to_string()
+                .contains("1.1")
+        );
+        assert_eq!(wbs, before);
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["9".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["2.345".into()],
+            )))
+            .build();
+        let mut imported = WorkBreakdownStructure::new(tree, vec!["Amount".into()]).unwrap();
+        imported.reconcile_definitions(definitions).unwrap();
+        assert_eq!(imported.attribute(&code("1"), "Amount"), Some("1.25"));
+        assert_eq!(imported.attribute(&code("1.1"), "Amount"), Some("2.35"));
+    }
+
+    #[test]
     fn inserting_parent_preserves_siblings_and_moves_selected_subtree() {
         let mut wbs = sample_wbs();
         let result = wbs.insert_parent(&code("1.2")).unwrap();

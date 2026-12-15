@@ -119,12 +119,17 @@ fn attribute_cell(
                 if code == &package.hierarchy_code && edited == name
         )
     });
-    let value = editor
-        .filter(|_| active)
-        .map_or(&package.attributes()[&id], |editor| &editor.value);
+    let value = if let Some(editor) = editor.filter(|_| active) {
+        editor.value.clone()
+    } else {
+        match crate::ui::number_locale::display(kind, &package.attributes()[&id]) {
+            Ok(value) => value,
+            Err(error) => format!("Number display error: {error}"),
+        }
+    };
     let code = package.hierarchy_code.clone();
     let field = name.to_owned();
-    let mut input = text_input("", value)
+    let mut input = text_input("", &value)
         .on_input(move |value| Message::CellInput {
             code: code.clone(),
             name: field.clone(),
