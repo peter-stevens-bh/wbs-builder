@@ -108,15 +108,19 @@ pub(super) fn content(
     for (from, to) in chart.connectors {
         drawing = drawing.push(connector(from, to));
     }
-    let first = wbs
-        .definitions()
-        .as_slice()
-        .first()
-        .map(|definition| definition.id);
+    let first = first_visible(wbs);
     for node in chart.nodes {
         drawing = drawing.push(chart_node(node, first));
     }
     workspace_content(drawing.into(), error, "", true)
+}
+
+fn first_visible(wbs: &WorkBreakdownStructure) -> Option<AttributeId> {
+    wbs.definitions()
+        .as_slice()
+        .iter()
+        .find(|definition| definition.visible)
+        .map(|definition| definition.id)
 }
 
 fn connector(from: Point, to: Point) -> Element<'static, Message> {
@@ -249,6 +253,32 @@ mod tests {
             [&HierarchyCode::parse("1.1").unwrap()]
         );
         assert_eq!(wbs.iter().count(), 2);
+    }
+
+    #[test]
+    fn tree_label_uses_first_visible_attribute_or_no_label() {
+        let seed = WorkPackageSeed::new(
+            HierarchyCode::parse("1").unwrap(),
+            vec!["Project".into(), "Details".into()],
+        );
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(seed).build(),
+            vec!["Name".into(), "Detail".into()],
+        )
+        .unwrap();
+        let mut definitions = wbs.definitions().clone();
+        definitions.set_visible(0, false).unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        assert_eq!(
+            package_label_text(&wbs.root().content, first_visible(&wbs)),
+            "Details"
+        );
+        definitions.set_visible(1, false).unwrap();
+        wbs.apply_definitions(definitions).unwrap();
+        assert_eq!(
+            package_label_text(&wbs.root().content, first_visible(&wbs)),
+            ""
+        );
     }
 
     fn node(code: &str) -> NodeBuilder<WorkPackageSeed> {

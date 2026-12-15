@@ -55,6 +55,9 @@ New iced components should be componentized using port/adapter. See wbs_table
   precision but do not specify a currency.
 - Number and Currency round to their specified precision, with midpoint values
   rounded away from zero. Choice parsing is case-insensitive.
+- Text lengths count Unicode scalar values. Integer values are signed 64-bit
+  whole numbers. Empty Yes/No values remain empty until edited; an unchecked
+  checkbox represents both empty and No, and new Yes/No definitions default to No.
 - Default values are configured per attribute in the dialog's default-value
   column.
 - Integer values can be converted to Number and Currency. For conversion to
@@ -105,10 +108,8 @@ must not assume an answer or silently discard data.
 
 1. **Existing values:** Define any remaining conversions and the handling of
    existing values that violate other changed constraints.
-2. **Value semantics:** Define the behavior and controls for **General**, and
-   how a per-attribute default is initialized and validated.
-   Clarify whether an empty Yes/No value is stored as empty or No. Define
-   text-length units, integer limits, precision, currency code and format, and
+2. **Value semantics:** Define the behavior and controls for **General**,
+   precision, currency code and format, and
    how regional settings apply to entry and display.
    Define choice trimming, duplicates, empty choices, and whether commas can
    occur in a choice.

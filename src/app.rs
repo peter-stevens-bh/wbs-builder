@@ -30,6 +30,11 @@ pub(crate) enum Message {
         name: String,
         value: String,
     },
+    ToggleAttribute {
+        code: HierarchyCode,
+        name: String,
+        value: bool,
+    },
     AttributeInput(String),
     EditPackage(HierarchyCode),
     PackageInput {
@@ -166,6 +171,15 @@ impl App {
                     focus
                 }
             }
+            Message::ToggleAttribute { code, name, value } => {
+                let focus = self.select_attribute(code.clone(), name.clone());
+                if self.editing_attribute(&code, &name) {
+                    let _ = self.update_attribute_input(if value { "Yes" } else { "No" }.into());
+                    self.save_attribute()
+                } else {
+                    focus
+                }
+            }
             Message::AttributeInput(value) => self.update_attribute_input(value),
             Message::SaveAttribute => self.save_attribute(),
             Message::Undo if self.shell.attributes_open => Task::none(),
@@ -232,7 +246,11 @@ impl App {
                 mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
             ) => {
                 self.table.stop_resize();
-                Task::none()
+                if self.shell.attributes_open {
+                    Task::done(Message::Definition(definitions_editor::Event::CancelDrag))
+                } else {
+                    Task::none()
+                }
             }
             #[cfg(target_os = "windows")]
             Event::Window(window::Event::Opened { .. } | window::Event::Resized(_)) => {
@@ -272,6 +290,16 @@ impl App {
             return match key.as_ref() {
                 keyboard::Key::Named(keyboard::key::Named::Escape) => {
                     self.update_definitions(definitions_editor::Event::Cancel)
+                }
+                keyboard::Key::Named(keyboard::key::Named::ArrowUp)
+                    if modifiers.control() && modifiers.shift() =>
+                {
+                    self.update_definitions(definitions_editor::Event::Reorder(true))
+                }
+                keyboard::Key::Named(keyboard::key::Named::ArrowDown)
+                    if modifiers.control() && modifiers.shift() =>
+                {
+                    self.update_definitions(definitions_editor::Event::Reorder(false))
                 }
                 keyboard::Key::Named(keyboard::key::Named::ArrowUp) if modifiers.control() => {
                     self.update_definitions(definitions_editor::Event::Move(true))
@@ -658,10 +686,11 @@ impl App {
         let AttributeTarget::Existing { code, name } = &editor.target else {
             return Err("Finish the current editor before inserting a row.".to_owned());
         };
-        let changes = editor_changes(editor, candidate);
+        let mut changes = editor_changes(editor, candidate);
         candidate
             .set_attribute(code, name, editor.value.clone())
             .map_err(|error| error.to_string())?;
+        normalize_history_changes(&mut changes, candidate);
         Ok(changes)
     }
 
@@ -815,7 +844,7 @@ impl App {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
-        let changes = editor_changes(editor, wbs);
+        let mut changes = editor_changes(editor, wbs);
         let result = match &editor.target {
             AttributeTarget::Existing { code, name } => {
                 wbs.set_attribute(code, name, editor.value.clone())
@@ -824,6 +853,7 @@ impl App {
         };
         match result {
             Ok(()) => {
+                normalize_history_changes(&mut changes, wbs);
                 self.undo_history.record(changes);
                 self.close_attribute_editor();
                 return iced::widget::operation::focus("no-active-input");
@@ -868,7 +898,13 @@ impl App {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
-        let names = wbs.attribute_names();
+        let names: Vec<_> = wbs
+            .definitions()
+            .as_slice()
+            .iter()
+            .filter(|definition| definition.visible)
+            .map(|definition| definition.name.clone())
+            .collect();
         let cells = wbs
             .iter()
             .flat_map(|node| {
@@ -1002,6 +1038,7 @@ fn editor_changes(editor: &AttributeEditor, wbs: &WorkBreakdownStructure) -> Vec
                 })
                 .unwrap_or_default();
         }
+
         AttributeTarget::Package { code, values } => (code, values),
     };
     wbs.definitions()
@@ -1019,6 +1056,16 @@ fn editor_changes(editor: &AttributeEditor, wbs: &WorkBreakdownStructure) -> Vec
                 })
         })
         .collect()
+}
+
+fn normalize_history_changes(changes: &mut Vec<CellEdit>, wbs: &WorkBreakdownStructure) {
+    for edit in changes.iter_mut() {
+        edit.after = wbs
+            .attribute_by_id(&edit.code, edit.attribute_id)
+            .expect("successfully saved attribute exists")
+            .to_owned();
+    }
+    changes.retain(|edit| edit.before != edit.after);
 }
 
 fn is_undo_shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
@@ -2371,6 +2418,227 @@ mod tests {
         let _ = empty_app.update(Message::Definition(definitions_editor::Event::Save));
         assert!(empty_app.definitions.as_slice().is_empty());
         assert!(empty_app.wbs.is_none());
+    }
+
+    #[test]
+    fn visibility_stages_and_preserves_values_and_column_widths() {
+        let mut app = attribute_app();
+        let root = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        let before = app.wbs.clone();
+        app.table.column_widths = vec![320.0, 170.0, 260.0];
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Visible(
+            0, false,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Cancel));
+        assert_eq!(app.wbs, before);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Visible(
+            0, false,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute(&root, "Abstract"), Some("Project"));
+        let model =
+            crate::view::wbs_table::TableModel::new(wbs, &app.table.column_widths, None, None);
+        assert_eq!(
+            model
+                .columns
+                .iter()
+                .map(|column| (&*column.name, column.width, column.width_index))
+                .collect::<Vec<_>>(),
+            [("Hierarchy Code", 320.0, 0), ("Description", 260.0, 2)]
+        );
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Visible(
+            1, false,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let model = crate::view::wbs_table::TableModel::new(
+            app.wbs.as_ref().unwrap(),
+            &app.table.column_widths,
+            None,
+            None,
+        );
+        assert_eq!(model.columns.len(), 1);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Visible(
+            0, true,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("Project")
+        );
+        assert_eq!(app.table.column_widths, [320.0, 170.0, 260.0]);
+    }
+
+    #[test]
+    fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
+        let mut app = attribute_app();
+        let codes: Vec<_> = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|node| node.content.hierarchy_code.clone())
+            .collect();
+        for code in &codes {
+            app.wbs
+                .as_mut()
+                .unwrap()
+                .set_attribute(code, "Abstract", "0".into())
+                .unwrap();
+        }
+        let root = codes[0].clone();
+        let _ = app.update(Message::EditAttribute {
+            code: root.clone(),
+            name: "Abstract".into(),
+        });
+        let _ = app.update(Message::AttributeInput("1".into()));
+        let _ = app.update(Message::SaveAttribute);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Kind(
+            0,
+            definitions_editor::DraftKind::YesNo,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("Yes")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("No")
+        );
+        let _ = app.update(Message::ToggleAttribute {
+            code: root.clone(),
+            name: "Abstract".into(),
+            value: true,
+        });
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("Yes")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("No")
+        );
+        let _ = app.update(Message::EditPackage(root.clone()));
+        let _ = app.update(Message::PackageInput {
+            index: 0,
+            value: "Yes".into(),
+        });
+        let _ = app.update(Message::SaveAttribute);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("Yes")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Abstract"),
+            Some("No")
+        );
+    }
+
+    #[test]
+    fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
+        let mut app = App::new(|| {}, |_| {});
+        app.apply_import_result(Ok(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec()));
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Insert));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Name(
+            2,
+            "Count".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Kind(
+            2,
+            definitions_editor::DraftKind::Integer,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::MinLength(
+            2,
+            "-2".into(),
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::MaxLength(
+            2,
+            "5".into(),
+        )));
+        let _ = app.update(Message::Definition(
+            definitions_editor::Event::DefaultValue(2, "0".into()),
+        ));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let root = app
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Count"),
+            Some("0")
+        );
+        let _ = app.update(Message::EditAttribute {
+            code: root.clone(),
+            name: "Count".into(),
+        });
+        let _ = app.update(Message::AttributeInput("006".into()));
+        let _ = app.update(Message::SaveAttribute);
+        assert!(app.attribute_error.is_some());
+        let _ = app.update(Message::AttributeInput("003".into()));
+        let _ = app.update(Message::SaveAttribute);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Count"),
+            Some("3")
+        );
+        let _ = app.update(Message::Undo);
+        assert_eq!(
+            app.wbs.as_ref().unwrap().attribute(&root, "Count"),
+            Some("0")
+        );
+    }
+
+    #[test]
+    fn reordering_definitions_moves_widths_without_moving_values() {
+        let mut app = attribute_app();
+        let before = app.wbs.clone().unwrap();
+        let root = before.root().content.hierarchy_code.clone();
+        let ids: Vec<_> = app.definitions.as_slice().iter().map(|d| d.id).collect();
+        app.table.column_widths = vec![320.0, 170.0, 260.0];
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::Select(0)));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Reorder(
+            false,
+        )));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Cancel));
+        assert_eq!(app.wbs.as_ref().unwrap(), &before);
+        let _ = app.update(Message::OpenAddAttribute);
+        let _ = app.update(Message::Definition(definitions_editor::Event::DragStart(0)));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Drop(1)));
+        let _ = app.update(Message::Definition(definitions_editor::Event::Save));
+        let wbs = app.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute_names(), ["Description", "Abstract"]);
+        assert_eq!(wbs.definitions().as_slice()[0].id, ids[1]);
+        assert_eq!(wbs.attribute(&root, "Abstract"), Some("Project"));
+        assert_eq!(
+            wbs.attribute(&root, "Description"),
+            Some("Project description")
+        );
+        assert_eq!(app.table.column_widths, [320.0, 260.0, 170.0]);
     }
 
     #[test]

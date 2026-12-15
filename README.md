@@ -48,8 +48,8 @@ top of the page; the browser's own title bar and window controls remain unchange
 **View > Tree view** toggles the checked tree-mode preference. Grid is the default;
 switching modes preserves imported data and edits. The tree view is a scrollable org chart
 with blue box outlines and white connectors. Parents are centered over their child subtrees.
-The first attribute is centered in each box; the hierarchy code is at the bottom-left.
-With no attributes, only the hierarchy code is shown.
+The first visible attribute is centered in each box; the hierarchy code is at the bottom-left.
+With no visible attributes, only the hierarchy code is shown.
 In Grid view, columns have fixed pixel widths. Drag near a column separator, or the right
 border of the last column, to resize it (minimum 80 pixels). The cursor changes to a
 horizontal resize indicator over the drag target. Header and cells stay
@@ -158,11 +158,12 @@ discarding the current WBS.
 
 ## Editing Attributes
 
-Select **Edit > Attributes** or **Add attribute** to manage Text definitions,
+Select **Edit > Attributes** or **Add attribute** to manage Text, Yes/No, and Integer definitions,
 even before importing a workbook. Select a row and choose **Insert** (also
 available by right-clicking a row) to add a definition below it. With no
 selection, Insert appends. Enter a unique, non-empty name and choose **Save**;
-names are trimmed and every work package receives an empty value. **Cancel** or
+names are trimmed and every work package receives the configured default (empty
+by default). **Cancel** or
 Escape discards the draft. Ctrl+Up/Down selects rows, F2 inserts, and F9
 saves. Edit an existing name in the table to rename it; saving preserves its
 values, column width, and value-edit undo history. To remove an attribute,
@@ -170,10 +171,25 @@ select it and choose **Remove** (also available by right-click, F4, or Ctrl+D).
 Confirm with **Remove** or Enter, then save the draft to delete the definition
 and its work-package values. Cancel the confirmation or the draft to keep them.
 Undo history retains edits to remaining attributes, but cannot restore removed
-values. Other attribute types are not yet available.
+values or values invalid under newly saved constraints. Other attribute types
+are not yet available.
+Use **Show** to hide or show an attribute in the grid and tree. Hiding keeps its
+definition, values, and column width; Save applies visibility changes.
+Drag the `::` handle onto a row, or use **Up** / **Down** or
+Ctrl+Shift+Up/Down, to reorder definitions. Save applies the order; Cancel
+discards it. Column widths remain attached to their attributes.
+Text definitions accept optional inclusive minimum and maximum lengths and a
+default value. Length counts Unicode scalar values; empty values remain valid.
+Saving rejects constraints that existing work packages violate and identifies
+their codes. Invalid workbook values use the configured default.
+Yes/No values use checkboxes in the grid and whole-package editor. Their default
+is No. Empty values remain empty until edited; `1`/`true` convert to Yes and
+`0`/`false` to No when changing types or importing.
+Integer attributes accept signed 64-bit whole numbers and optional inclusive
+minimum and maximum values. Empty values are allowed.
 Workbook import retains existing definitions and their IDs in order, and appends
 new workbook names as Text definitions; existing names missing from the workbook
-receive empty values.
+receive their configured defaults.
 
 Click an attribute cell to edit its value in place;
 the caret appears at the clicked position. Click another cell or press Enter to save,

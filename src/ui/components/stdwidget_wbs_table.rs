@@ -1,12 +1,12 @@
 use crate::app::{AttributeEditor, AttributeTarget, Message};
-use crate::model::{AttributeId, HierarchyCode, WorkPackageData};
+use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageData};
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::view::wbs_table::{RowMenuAction, TableModel, TableRow, hierarchy_indentation};
 use crate::view::{ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{
-    Space, button, column, container, mouse_area, opaque, row, stack, text, text_input,
+    Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
 };
 use iced::{Element, Fill, Point, Size, Theme};
 
@@ -23,20 +23,35 @@ pub(crate) fn table(model: TableModel<'_>) -> Element<'static, Message> {
     for column in model.columns.iter().skip(1) {
         let name = column.name.clone();
         let id = column.attribute_id.expect("attribute columns have an ID");
+        let kind = column.kind.expect("attribute columns have a type");
         let editor = model.editor.cloned();
         let selected = model.selected.cloned();
         columns.push(TableColumn::new(
             column_header(&name, column.width),
             column.width,
             move |row: TableRow| {
-                attribute_cell(&row.package, &name, id, editor.as_ref(), selected.as_ref())
+                attribute_cell(
+                    &row.package,
+                    &name,
+                    id,
+                    kind,
+                    editor.as_ref(),
+                    selected.as_ref(),
+                )
             },
         ));
     }
+    let width_indices: Vec<_> = model
+        .columns
+        .iter()
+        .map(|column| column.width_index)
+        .collect();
     stdwidget_table(
         columns,
         model.rows,
-        TableOptions::new(model.editor.is_none(), Message::StartColumnResize),
+        TableOptions::new(model.editor.is_none(), move |index| {
+            Message::StartColumnResize(width_indices[index])
+        }),
     )
 }
 
@@ -70,9 +85,30 @@ fn attribute_cell(
     package: &WorkPackageData,
     name: &str,
     id: AttributeId,
+    kind: AttributeType,
     editor: Option<&AttributeEditor>,
     selected: Option<&HierarchyCode>,
 ) -> Element<'static, Message> {
+    if kind == AttributeType::YesNo {
+        let code = package.hierarchy_code.clone();
+        let name = name.to_owned();
+        let selected = selected == Some(&code);
+        let input = checkbox(package.attributes()[&id] == "Yes").on_toggle(move |value| {
+            Message::ToggleAttribute {
+                code: code.clone(),
+                name: name.clone(),
+                value,
+            }
+        });
+        return mouse_area(
+            container(input)
+                .padding([8, 12])
+                .width(Fill)
+                .style(move |_| row_style(selected)),
+        )
+        .on_right_press(Message::OpenRowMenu(package.hierarchy_code.clone()))
+        .into();
+    }
     let active = editor.is_some_and(|editor| {
         matches!(
             &editor.target,

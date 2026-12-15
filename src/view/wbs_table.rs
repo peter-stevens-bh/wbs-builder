@@ -1,6 +1,7 @@
 use crate::app::AttributeEditor;
 use crate::model::{
-    AttributeDefinitions, AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
+    AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
+    WorkPackageData,
 };
 use tree_struct::Node;
 
@@ -36,7 +37,9 @@ pub(crate) struct TableRow {
 pub(crate) struct TableColumnModel {
     pub(crate) name: String,
     pub(crate) width: f32,
+    pub(crate) width_index: usize,
     pub(crate) attribute_id: Option<AttributeId>,
+    pub(crate) kind: Option<AttributeType>,
 }
 
 pub(crate) struct TableModel<'a> {
@@ -60,18 +63,28 @@ impl<'a> TableModel<'a> {
                 depth: hierarchy_depth(node),
             })
             .collect();
-        let columns = std::iter::once(("Hierarchy Code", None))
+        let columns = std::iter::once(("Hierarchy Code", None, None, 0))
             .chain(
                 wbs.definitions()
                     .as_slice()
                     .iter()
-                    .map(|definition| (definition.name.as_str(), Some(definition.id))),
+                    .enumerate()
+                    .filter(|(_, definition)| definition.visible)
+                    .map(|(index, definition)| {
+                        (
+                            definition.name.as_str(),
+                            Some(definition.id),
+                            Some(definition.kind),
+                            index + 1,
+                        )
+                    }),
             )
-            .enumerate()
-            .map(|(index, (name, attribute_id))| TableColumnModel {
+            .map(|(name, attribute_id, kind, width_index)| TableColumnModel {
                 name: name.to_owned(),
-                width: column_widths[index],
+                width: column_widths[width_index],
+                width_index,
                 attribute_id,
+                kind,
             })
             .collect();
         Self {

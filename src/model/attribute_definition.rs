@@ -28,6 +28,8 @@ pub struct AttributeDefinition {
     pub id: AttributeId,
     pub name: String,
     pub kind: AttributeType,
+    pub visible: bool,
+    pub default_value: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -98,6 +100,98 @@ impl AttributeDefinitions {
         Ok(self.definitions.remove(index))
     }
 
+    pub fn set_visible(&mut self, index: usize, visible: bool) -> Result<(), DefinitionError> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or(DefinitionError::InvalidIndex(index))?;
+        definition.visible = visible;
+        Ok(())
+    }
+
+    pub fn move_definition(&mut self, from: usize, to: usize) -> Result<(), DefinitionError> {
+        if from >= self.definitions.len() {
+            return Err(DefinitionError::InvalidIndex(from));
+        }
+        if to >= self.definitions.len() {
+            return Err(DefinitionError::InvalidIndex(to));
+        }
+        let definition = self.definitions.remove(from);
+        self.definitions.insert(to, definition);
+        Ok(())
+    }
+
+    pub fn set_text_settings(
+        &mut self,
+        index: usize,
+        min_length: Option<usize>,
+        max_length: Option<usize>,
+        default_value: String,
+    ) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        if matches!((min_length, max_length), (Some(min), Some(max)) if min > max) {
+            return Err(format!(
+                "'{}': minimum length exceeds maximum length.",
+                definition.name
+            ));
+        }
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::Text {
+            min_length,
+            max_length,
+        };
+        candidate.default_value = default_value;
+        candidate
+            .validate_value(&candidate.default_value)
+            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        *definition = candidate;
+        Ok(())
+    }
+
+    pub fn set_yes_no_settings(
+        &mut self,
+        index: usize,
+        default_value: String,
+    ) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::YesNo;
+        candidate.default_value = candidate
+            .normalize_value(&default_value)
+            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        *definition = candidate;
+        Ok(())
+    }
+
+    pub fn set_integer_settings(
+        &mut self,
+        index: usize,
+        min: Option<i64>,
+        max: Option<i64>,
+        default_value: String,
+    ) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        if matches!((min, max), (Some(min), Some(max)) if min > max) {
+            return Err(format!("'{}': minimum exceeds maximum.", definition.name));
+        }
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::Integer { min, max };
+        candidate.default_value = candidate
+            .normalize_value(&default_value)
+            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        *definition = candidate;
+        Ok(())
+    }
+
     pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
         if names.len() != self.definitions.len() {
             return Err(DefinitionError::NameCount {
@@ -155,7 +249,15 @@ impl AttributeDefinitions {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttributeType {
-    Text,
+    Text {
+        min_length: Option<usize>,
+        max_length: Option<usize>,
+    },
+    YesNo,
+    Integer {
+        min: Option<i64>,
+        max: Option<i64>,
+    },
 }
 
 impl AttributeDefinition {
@@ -163,8 +265,58 @@ impl AttributeDefinition {
         Self {
             id: AttributeId::new(),
             name,
-            kind: AttributeType::Text,
+            kind: AttributeType::Text {
+                min_length: None,
+                max_length: None,
+            },
+            visible: true,
+            default_value: String::new(),
         }
+    }
+
+    pub fn validate_value(&self, value: &str) -> Result<(), String> {
+        self.normalize_value(value).map(|_| ())
+    }
+
+    pub fn normalize_value(&self, value: &str) -> Result<String, String> {
+        if value.is_empty() {
+            return Ok(String::new());
+        }
+        match self.kind {
+            AttributeType::Text {
+                min_length,
+                max_length,
+            } => {
+                let length = value.chars().count();
+                if min_length.is_some_and(|min| length < min) {
+                    return Err(format!("text length is less than {}.", min_length.unwrap()));
+                }
+                if max_length.is_some_and(|max| length > max) {
+                    return Err(format!("text length exceeds {}.", max_length.unwrap()));
+                }
+            }
+            AttributeType::YesNo => {
+                return match value.trim().to_ascii_lowercase().as_str() {
+                    "yes" | "true" | "1" => Ok("Yes".to_owned()),
+                    "no" | "false" | "0" => Ok("No".to_owned()),
+                    _ => Err("expected Yes, No, true, false, 1, or 0.".to_owned()),
+                };
+            }
+            AttributeType::Integer { min, max } => {
+                let number = value
+                    .trim()
+                    .parse::<i64>()
+                    .map_err(|_| "expected a signed 64-bit whole number.".to_owned())?;
+                if min.is_some_and(|min| number < min) {
+                    return Err(format!("value is less than {}.", min.unwrap()));
+                }
+                if max.is_some_and(|max| number > max) {
+                    return Err(format!("value exceeds {}.", max.unwrap()));
+                }
+                return Ok(number.to_string());
+            }
+        }
+        Ok(value.to_owned())
     }
 }
 

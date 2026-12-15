@@ -55,11 +55,23 @@ impl EditHistory {
 
     pub fn retain_definitions(&mut self, definitions: &AttributeDefinitions) {
         for changes in &mut self.entries {
-            changes.retain(|edit| {
-                definitions
+            changes.retain_mut(|edit| {
+                let Some(definition) = definitions
                     .as_slice()
                     .iter()
-                    .any(|definition| definition.id == edit.attribute_id)
+                    .find(|definition| definition.id == edit.attribute_id)
+                else {
+                    return false;
+                };
+                let (Ok(before), Ok(after)) = (
+                    definition.normalize_value(&edit.before),
+                    definition.normalize_value(&edit.after),
+                ) else {
+                    return false;
+                };
+                edit.before = before;
+                edit.after = after;
+                edit.before != edit.after
             });
         }
         self.entries.retain(|changes| !changes.is_empty());

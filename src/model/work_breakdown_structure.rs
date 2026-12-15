@@ -15,6 +15,11 @@ pub enum AttributeValidationError {
     UnknownName(String),
     UnknownId(AttributeId),
     UnknownCode(HierarchyCode),
+    InvalidValue {
+        name: String,
+        codes: Vec<HierarchyCode>,
+        reason: String,
+    },
     ValueCount {
         code: HierarchyCode,
         expected: usize,
@@ -34,6 +39,19 @@ impl fmt::Display for AttributeValidationError {
             Self::UnknownName(name) => write!(formatter, "Attribute '{name}' does not exist."),
             Self::UnknownId(id) => write!(formatter, "Attribute ID '{id}' does not exist."),
             Self::UnknownCode(code) => write!(formatter, "Work package '{code}' does not exist."),
+            Self::InvalidValue {
+                name,
+                codes,
+                reason,
+            } => write!(
+                formatter,
+                "Attribute '{name}' is invalid for work packages {}: {reason}",
+                codes
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Self::ValueCount {
                 code,
                 expected,
@@ -206,7 +224,29 @@ impl WorkBreakdownStructure {
                 return Err(AttributeValidationError::UnknownId(old.id));
             }
         }
-        self.replace_definitions(definitions, mapping);
+        for definition in definitions.as_slice() {
+            if !mapping.contains_key(&definition.id) {
+                continue;
+            }
+            let mut violations = Vec::new();
+            let mut reason = String::new();
+            for node in self.iter() {
+                if let Some(value) = node.content.attributes.get(&definition.id)
+                    && let Err(error) = definition.validate_value(value)
+                {
+                    violations.push(node.content.hierarchy_code.clone());
+                    reason = error;
+                }
+            }
+            if !violations.is_empty() {
+                return Err(AttributeValidationError::InvalidValue {
+                    name: definition.name.clone(),
+                    codes: violations,
+                    reason,
+                });
+            }
+        }
+        self.replace_definitions(definitions, mapping, false);
         Ok(())
     }
 
@@ -223,7 +263,7 @@ impl WorkBreakdownStructure {
                 .ok_or_else(|| AttributeValidationError::UnknownName(old.name.clone()))?;
             mapping.insert(old.id, new.id);
         }
-        self.replace_definitions(definitions, mapping);
+        self.replace_definitions(definitions, mapping, true);
         Ok(())
     }
 
@@ -231,17 +271,28 @@ impl WorkBreakdownStructure {
         &mut self,
         definitions: AttributeDefinitions,
         mapping: HashMap<AttributeId, AttributeId>,
+        use_default_for_invalid: bool,
     ) {
-        let ids: Vec<_> = definitions
-            .as_slice()
-            .iter()
-            .map(|definition| definition.id)
-            .collect();
         self.update_packages(|package| {
-            let mut values: HashMap<_, _> = ids.iter().map(|id| (*id, String::new())).collect();
+            let mut values: HashMap<_, _> = definitions
+                .as_slice()
+                .iter()
+                .map(|definition| (definition.id, definition.default_value.clone()))
+                .collect();
             for (old, value) in &package.attributes {
-                if let Some(new) = mapping.get(old) {
-                    values.insert(*new, value.clone());
+                if let Some(new) = mapping.get(old)
+                    && let Some(definition) = definitions
+                        .as_slice()
+                        .iter()
+                        .find(|definition| definition.id == *new)
+                {
+                    match definition.normalize_value(value) {
+                        Ok(value) => {
+                            values.insert(*new, value);
+                        }
+                        Err(_) if use_default_for_invalid => {}
+                        Err(error) => unreachable!("previously validated value: {error}"),
+                    }
                 }
             }
             package.attributes = values;
@@ -300,15 +351,15 @@ impl WorkBreakdownStructure {
             inserted_code: code.clone(),
             changed_codes: HashMap::new(),
         };
-        let ids: Vec<_> = self
+        let defaults: HashMap<_, _> = self
             .definitions
             .as_slice()
             .iter()
-            .map(|definition| definition.id)
+            .map(|definition| (definition.id, definition.default_value.clone()))
             .collect();
         match kind {
-            InsertionKind::Parent => insert_parent(target, &ids, &mut result),
-            InsertionKind::FirstChild => insert_first_child(target, &ids, &mut result)?,
+            InsertionKind::Parent => insert_parent(target, &defaults, &mut result),
+            InsertionKind::FirstChild => insert_first_child(target, &defaults, &mut result)?,
         }
         self.tree = candidate.build();
         Ok(result)
@@ -336,17 +387,24 @@ impl WorkBreakdownStructure {
         id: AttributeId,
         value: String,
     ) -> Result<(), AttributeValidationError> {
-        if !self
+        let Some(definition) = self
             .definitions
             .as_slice()
             .iter()
-            .any(|definition| definition.id == id)
-        {
+            .find(|definition| definition.id == id)
+        else {
             return Err(AttributeValidationError::UnknownId(id));
-        }
+        };
         if self.node(code).is_none() {
             return Err(AttributeValidationError::UnknownCode(code.clone()));
         }
+        let value = definition.normalize_value(&value).map_err(|reason| {
+            AttributeValidationError::InvalidValue {
+                name: definition.name.clone(),
+                codes: vec![code.clone()],
+                reason,
+            }
+        })?;
         self.update_packages(|package| {
             if &package.hierarchy_code == code {
                 package.attributes.insert(id, value.clone());
@@ -375,8 +433,17 @@ impl WorkBreakdownStructure {
             .as_slice()
             .iter()
             .zip(values)
-            .map(|(definition, value)| (definition.id, value))
-            .collect();
+            .map(|(definition, value)| {
+                definition
+                    .normalize_value(&value)
+                    .map(|value| (definition.id, value))
+                    .map_err(|reason| AttributeValidationError::InvalidValue {
+                        name: definition.name.clone(),
+                        codes: vec![code.clone()],
+                        reason,
+                    })
+            })
+            .collect::<Result<_, _>>()?;
         self.update_packages(|package| {
             if &package.hierarchy_code == code {
                 package.attributes.clone_from(&values);
@@ -508,13 +575,13 @@ fn find_builder<'a>(
         .find_map(|child| find_builder(child, code))
 }
 
-fn empty_package(code: HierarchyCode, ids: &[AttributeId]) -> WorkPackageData {
-    WorkPackageData::new(code, ids.iter().map(|id| (*id, String::new())).collect())
+fn empty_package(code: HierarchyCode, defaults: &HashMap<AttributeId, String>) -> WorkPackageData {
+    WorkPackageData::new(code, defaults.clone())
 }
 
 fn insert_parent(
     target: &mut NodeBuilder<WorkPackageData>,
-    ids: &[AttributeId],
+    ids: &HashMap<AttributeId, String>,
     result: &mut InsertionResult,
 ) {
     let parent = NodeBuilder::new(empty_package(result.inserted_code.clone(), ids));
@@ -526,7 +593,7 @@ fn insert_parent(
 
 fn insert_first_child(
     target: &mut NodeBuilder<WorkPackageData>,
-    ids: &[AttributeId],
+    ids: &HashMap<AttributeId, String>,
     result: &mut InsertionResult,
 ) -> Result<(), InsertionError> {
     let parent_code = target.content.hierarchy_code.clone();
@@ -617,6 +684,184 @@ mod tests {
         wbs.iter()
             .map(|node| node.content.hierarchy_code.to_string())
             .collect()
+    }
+
+    #[test]
+    fn text_constraints_reject_invalid_settings_and_values_atomically() {
+        let mut wbs = sample_wbs();
+        let before = wbs.clone();
+        let mut definitions = wbs.definitions().clone();
+        assert!(
+            definitions
+                .set_text_settings(0, Some(4), Some(3), "".into())
+                .is_err()
+        );
+        assert!(
+            definitions
+                .set_text_settings(0, Some(3), Some(5), "x".into())
+                .is_err()
+        );
+        definitions
+            .set_text_settings(0, Some(2), Some(4), "Good".into())
+            .unwrap();
+        let error = wbs.apply_definitions(definitions).unwrap_err();
+        let AttributeValidationError::InvalidValue { codes, .. } = error else {
+            panic!("expected invalid value");
+        };
+        assert_eq!(
+            codes,
+            vec![
+                code("1"),
+                code("1.1"),
+                code("1.2"),
+                code("1.2.3"),
+                code("1.4")
+            ]
+        );
+        assert_eq!(wbs, before);
+
+        let mut definitions = wbs.definitions().clone();
+        definitions
+            .set_text_settings(1, Some(2), Some(4), "Good".into())
+            .unwrap();
+        wbs.apply_definitions(definitions).unwrap();
+        assert!(
+            wbs.set_attribute(&code("1"), "Details", "x".into())
+                .is_err()
+        );
+        assert_eq!(wbs.attribute(&code("1"), "Details"), Some(""));
+        wbs.set_attribute(&code("1"), "Details", "éé".into())
+            .unwrap();
+        assert!(
+            wbs.set_attributes(&code("1"), vec!["Changed".into(), "Too long".into()])
+                .is_err()
+        );
+        assert_eq!(wbs.attribute(&code("1"), "Name"), Some("Package 1"));
+        assert_eq!(wbs.attribute(&code("1"), "Details"), Some("éé"));
+        wbs.insert_first_child(&code("1")).unwrap();
+        assert_eq!(wbs.attribute(&code("1.1"), "Details"), Some("Good"));
+    }
+
+    #[test]
+    fn workbook_values_outside_text_constraints_use_default() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Name").unwrap();
+        definitions
+            .set_text_settings(0, Some(2), Some(4), "Good".into())
+            .unwrap();
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["x".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["Ok".into()],
+            )))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.2"),
+                vec!["".into()],
+            )))
+            .build();
+        let mut imported = WorkBreakdownStructure::new(tree, vec!["Name".into()]).unwrap();
+        imported.reconcile_definitions(definitions).unwrap();
+        assert_eq!(imported.attribute(&code("1"), "Name"), Some("Good"));
+        assert_eq!(imported.attribute(&code("1.1"), "Name"), Some("Ok"));
+        assert_eq!(imported.attribute(&code("1.2"), "Name"), Some(""));
+    }
+
+    #[test]
+    fn yes_no_conversion_and_workbook_fallback_preserve_atomicity() {
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["1".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["0".into()],
+            )))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.2"),
+                vec!["true".into()],
+            )))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.3"),
+                vec!["false".into()],
+            )))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.4"),
+                vec!["bad".into()],
+            )))
+            .build();
+        let mut wbs = WorkBreakdownStructure::new(tree, vec!["Flag".into()]).unwrap();
+        let mut definitions = wbs.definitions().clone();
+        definitions.set_yes_no_settings(0, "No".into()).unwrap();
+        let before = wbs.clone();
+        let error = wbs.apply_definitions(definitions.clone()).unwrap_err();
+        assert!(error.to_string().contains("1.4"));
+        assert_eq!(wbs, before);
+        wbs.set_attribute(&code("1.4"), "Flag", "".into()).unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        assert_eq!(
+            wbs.iter()
+                .map(|node| wbs.attribute(&node.content.hierarchy_code, "Flag").unwrap())
+                .collect::<Vec<_>>(),
+            ["Yes", "No", "Yes", "No", ""]
+        );
+        wbs.insert_first_child(&code("1")).unwrap();
+        assert_eq!(wbs.attribute(&code("1.1"), "Flag"), Some("No"));
+        let imported_tree =
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["invalid".into()])).build();
+        let mut imported = WorkBreakdownStructure::new(imported_tree, vec!["Flag".into()]).unwrap();
+        imported.reconcile_definitions(definitions).unwrap();
+        assert_eq!(imported.attribute(&code("1"), "Flag"), Some("No"));
+    }
+
+    #[test]
+    fn integer_bounds_and_default_apply_to_edits_and_imports() {
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["-2".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["3".into()],
+            )))
+            .build();
+        let mut wbs = WorkBreakdownStructure::new(tree, vec!["Count".into()]).unwrap();
+        let mut definitions = wbs.definitions().clone();
+        assert!(
+            definitions
+                .set_integer_settings(0, Some(4), Some(3), "".into())
+                .is_err()
+        );
+        assert!(
+            definitions
+                .set_integer_settings(0, Some(-2), Some(3), "4".into())
+                .is_err()
+        );
+        definitions
+            .set_integer_settings(0, Some(-2), Some(3), "0".into())
+            .unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        assert_eq!(wbs.attribute(&code("1"), "Count"), Some("-2"));
+        assert!(wbs.set_attribute(&code("1"), "Count", "4".into()).is_err());
+        assert!(
+            wbs.set_attribute(&code("1"), "Count", "1.5".into())
+                .is_err()
+        );
+        wbs.set_attribute(&code("1"), "Count", "+03".into())
+            .unwrap();
+        assert_eq!(wbs.attribute(&code("1"), "Count"), Some("3"));
+        wbs.set_attribute(&code("1"), "Count", "".into()).unwrap();
+        let mut narrowed = definitions.clone();
+        narrowed
+            .set_integer_settings(0, Some(0), Some(2), "0".into())
+            .unwrap();
+        let before = wbs.clone();
+        assert!(
+            wbs.apply_definitions(narrowed)
+                .unwrap_err()
+                .to_string()
+                .contains("1.1")
+        );
+        assert_eq!(wbs, before);
+        let imported_tree =
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["20".into()])).build();
+        let mut imported =
+            WorkBreakdownStructure::new(imported_tree, vec!["Count".into()]).unwrap();
+        imported.reconcile_definitions(definitions).unwrap();
+        assert_eq!(imported.attribute(&code("1"), "Count"), Some("0"));
     }
 
     #[test]

@@ -5,8 +5,8 @@ use crate::ui::WindowControl;
 use crate::ui::components::{stdwidget_attribute_editor, stdwidget_wbs_table};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::widget::{
-    Space, button, column, container, mouse_area, opaque, responsive, row, scrollable, stack, text,
-    text_input,
+    Space, button, checkbox, column, container, mouse_area, opaque, responsive, row, scrollable,
+    stack, text, text_input,
 };
 use iced::{Border, Color, Element, Fill, Font, Shadow, Theme, Vector, color};
 
@@ -419,8 +419,23 @@ fn package_editor_fields(
 ) -> Element<'static, Message> {
     let mut fields = column![].spacing(12);
     if let Some(wbs) = wbs {
-        for (index, (name, value)) in wbs.attribute_names().iter().zip(values).enumerate() {
-            fields = fields.push(package_attribute_field(index, name, value));
+        for (index, (definition, value)) in
+            wbs.definitions().as_slice().iter().zip(values).enumerate()
+        {
+            if definition.kind == crate::model::AttributeType::YesNo {
+                fields = fields.push(
+                    column![
+                        text(definition.name.clone()).size(14).color(INK),
+                        checkbox(value == "Yes").on_toggle(move |checked| Message::PackageInput {
+                            index,
+                            value: if checked { "Yes" } else { "No" }.into(),
+                        }),
+                    ]
+                    .spacing(4),
+                );
+            } else {
+                fields = fields.push(package_attribute_field(index, &definition.name, value));
+            }
         }
     }
     if values.is_empty() {
