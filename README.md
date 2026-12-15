@@ -158,7 +158,8 @@ discarding the current WBS.
 
 ## Editing Attributes
 
-Select **Edit > Attributes** or **Add attribute** to manage Text, Yes/No, Integer, and Number definitions,
+Select **Edit > Attributes** or **Add attribute** to manage Text, Yes/No, Integer, Number,
+and Currency definitions,
 even before importing a workbook. Select a row and choose **Insert** (also
 available by right-clicking a row) to add a definition below it. With no
 selection, Insert appends. Enter a unique, non-empty name and choose **Save**;
@@ -193,6 +194,10 @@ away from zero. The original and rounded values must both fit the range.
 Entry and display use the device or browser locale, including grouping
 separators; workbook numeric cells are locale-independent. Values use exact
 96-bit decimal arithmetic with up to 28 fractional digits.
+Currency definitions select an ISO 4217 currency (default USD), symbol or ISO-code
+presentation, and 0 or 2 decimal places (default 2). Placement and separators use
+the device or browser locale. Values may be entered with or without the displayed
+currency marker and round with midpoints away from zero. Currency has no range settings.
 Workbook import retains existing definitions and their IDs in order, and appends
 new workbook names as Text definitions; existing names missing from the workbook
 receive their configured defaults.

@@ -865,6 +865,71 @@ mod tests {
     }
 
     #[test]
+    fn currency_conversion_and_workbook_defaults_are_atomic() {
+        let tree =
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["invalid".into()])).build();
+        let mut invalid = WorkBreakdownStructure::new(tree, vec!["Cost".into()]).unwrap();
+        let mut rejected = invalid.definitions().clone();
+        rejected
+            .set_currency_settings(
+                0,
+                iso_currency::Currency::USD,
+                crate::model::CurrencyFormat::Symbol,
+                2,
+                "".into(),
+            )
+            .unwrap();
+        let before = invalid.clone();
+        assert!(
+            invalid
+                .apply_definitions(rejected)
+                .unwrap_err()
+                .to_string()
+                .contains("1")
+        );
+        assert_eq!(invalid, before);
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["2".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["4".into()],
+            )))
+            .build();
+        let mut wbs = WorkBreakdownStructure::new(tree, vec!["Cost".into()]).unwrap();
+        let mut definitions = wbs.definitions().clone();
+        definitions
+            .set_integer_settings(0, None, None, "".into())
+            .unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        definitions
+            .set_currency_settings(
+                0,
+                iso_currency::Currency::USD,
+                crate::model::CurrencyFormat::Symbol,
+                2,
+                "1.25".into(),
+            )
+            .unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        assert_eq!(wbs.attribute(&code("1"), "Cost"), Some("2.00"));
+        let before = wbs.clone();
+        assert!(
+            wbs.set_attribute(&code("1"), "Cost", "invalid".into())
+                .is_err()
+        );
+        assert_eq!(wbs, before);
+        let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["invalid".into()]))
+            .child(NodeBuilder::new(WorkPackageSeed::new(
+                code("1.1"),
+                vec!["2.345".into()],
+            )))
+            .build();
+        let mut imported = WorkBreakdownStructure::new(tree, vec!["Cost".into()]).unwrap();
+        imported.reconcile_definitions(definitions).unwrap();
+        assert_eq!(imported.attribute(&code("1"), "Cost"), Some("1.25"));
+        assert_eq!(imported.attribute(&code("1.1"), "Cost"), Some("2.35"));
+    }
+
+    #[test]
     fn number_conversion_range_changes_and_import_are_atomic() {
         use rust_decimal::Decimal;
         let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["2".into()]))

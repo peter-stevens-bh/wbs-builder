@@ -1513,6 +1513,59 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
 }
 
 #[test]
+fn currency_values_work_in_both_editors_and_undo() {
+    let mut app = attribute_app();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    for event in [
+        definitions_editor::Event::Insert,
+        definitions_editor::Event::Name(2, "Cost".into()),
+        definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Currency),
+        definitions_editor::Event::Save,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(event)));
+    }
+    assert!(!app.shell.attributes_open);
+    let code = app
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    let kind = app.definitions.as_slice()[2].kind;
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        code: code.clone(),
+        name: "Cost".into(),
+        value: crate::ui::number_locale::display(kind, "1.235").unwrap(),
+    })));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Cost"),
+        Some("1.24")
+    );
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(code.clone()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            index: 2,
+            value: crate::ui::number_locale::display(kind, "-2.345").unwrap(),
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Cost"),
+        Some("-2.35")
+    );
+    let _ = app.update(Message::Undo);
+    assert_eq!(
+        app.wbs.as_ref().unwrap().attribute(&code, "Cost"),
+        Some("1.24")
+    );
+}
+
+#[test]
 fn number_values_work_in_both_editors_and_undo() {
     let mut app = attribute_app();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));

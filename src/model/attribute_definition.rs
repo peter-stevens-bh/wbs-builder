@@ -227,6 +227,34 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    pub fn set_currency_settings(
+        &mut self,
+        index: usize,
+        currency: iso_currency::Currency,
+        format: CurrencyFormat,
+        precision: u32,
+        default_value: String,
+    ) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        if precision != 0 && precision != 2 {
+            return Err(format!("'{}': precision must be 0 or 2.", definition.name));
+        }
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::Currency {
+            currency,
+            format,
+            precision,
+        };
+        candidate.default_value = candidate
+            .normalize_value(&default_value)
+            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        *definition = candidate;
+        Ok(())
+    }
+
     pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
         if names.len() != self.definitions.len() {
             return Err(DefinitionError::NameCount {
@@ -283,6 +311,12 @@ impl AttributeDefinitions {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurrencyFormat {
+    Symbol,
+    Code,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttributeType {
     Text {
         min_length: Option<usize>,
@@ -297,6 +331,11 @@ pub enum AttributeType {
         precision: u32,
         min: Option<Decimal>,
         max: Option<Decimal>,
+    },
+    Currency {
+        currency: iso_currency::Currency,
+        format: CurrencyFormat,
+        precision: u32,
     },
 }
 
@@ -386,6 +425,24 @@ impl AttributeDefinition {
                 }
                 return Ok(rounded.to_string());
             }
+            AttributeType::Currency { precision, .. } => {
+                if precision != 0 && precision != 2 {
+                    return Err("precision must be 0 or 2.".to_owned());
+                }
+                let number = Decimal::from_str_exact(value.trim()).map_err(|_| {
+                    "expected a decimal number within the supported range.".to_owned()
+                })?;
+                let mut rounded = number
+                    .round_dp_with_strategy(precision, RoundingStrategy::MidpointAwayFromZero);
+                rounded.rescale(precision);
+                if rounded.scale() != precision {
+                    return Err(
+                        "value exceeds the supported range for the configured precision."
+                            .to_owned(),
+                    );
+                }
+                return Ok(rounded.to_string());
+            }
         }
         Ok(value.to_owned())
     }
@@ -393,9 +450,52 @@ impl AttributeDefinition {
 
 #[cfg(test)]
 mod tests {
-    use super::{AttributeDefinitions, DefinitionError};
+    use super::{AttributeDefinitions, CurrencyFormat, DefinitionError};
     use rust_decimal::Decimal;
     use std::str::FromStr;
+
+    #[test]
+    fn currency_rounds_at_the_selected_precision() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Cost").unwrap();
+        definitions
+            .set_currency_settings(
+                0,
+                iso_currency::Currency::USD,
+                CurrencyFormat::Symbol,
+                2,
+                "".into(),
+            )
+            .unwrap();
+        let currency = &definitions.as_slice()[0];
+        assert_eq!(currency.normalize_value("1.005").unwrap(), "1.01");
+        assert_eq!(currency.normalize_value("-1.005").unwrap(), "-1.01");
+        assert!(currency.normalize_value("not money").is_err());
+        assert!(
+            definitions
+                .set_currency_settings(
+                    0,
+                    iso_currency::Currency::USD,
+                    CurrencyFormat::Code,
+                    1,
+                    "".into()
+                )
+                .is_err()
+        );
+        definitions
+            .set_currency_settings(
+                0,
+                iso_currency::Currency::USD,
+                CurrencyFormat::Code,
+                0,
+                "".into(),
+            )
+            .unwrap();
+        assert_eq!(
+            definitions.as_slice()[0].normalize_value("-1.5").unwrap(),
+            "-2"
+        );
+    }
 
     #[test]
     fn number_rounds_exact_midpoints_and_checks_original_and_rounded_range() {

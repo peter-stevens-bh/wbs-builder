@@ -6,7 +6,8 @@ mod work_breakdown_structure;
 mod work_package;
 
 pub use attribute_definition::{
-    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, DefinitionError,
+    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
+    DefinitionError,
 };
 pub use c_four::{C4Id, CFour, CFourLevel, CFourPicture};
 pub use edit_history::{CellEdit, EditHistory, UndoError};

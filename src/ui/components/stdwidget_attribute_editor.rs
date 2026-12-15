@@ -1,4 +1,4 @@
-use crate::model::{AttributeDefinitions, AttributeId, AttributeType};
+use crate::model::{AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat};
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
@@ -9,6 +9,7 @@ use iced::widget::{
     text_input,
 };
 use iced::{Element, Fill, color};
+use iso_currency::IntoEnumIterator;
 
 #[derive(Debug, Clone)]
 struct DraftRow {
@@ -22,6 +23,8 @@ struct DraftRow {
     number_min: String,
     number_max: String,
     precision: String,
+    currency: CurrencyChoice,
+    currency_format: CurrencyFormatChoice,
     default_value: String,
     kind: DraftKind,
 }
@@ -32,6 +35,7 @@ pub(crate) enum DraftKind {
     YesNo,
     Integer,
     Number,
+    Currency,
 }
 
 impl std::fmt::Display for DraftKind {
@@ -41,7 +45,41 @@ impl std::fmt::Display for DraftKind {
             Self::YesNo => "Yes/No",
             Self::Integer => "Integer",
             Self::Number => "Number",
+            Self::Currency => "Currency",
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CurrencyChoice(iso_currency::Currency);
+
+impl std::fmt::Display for CurrencyChoice {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} — {}", self.0.code(), self.0.name())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CurrencyFormatChoice {
+    Symbol,
+    Code,
+}
+
+impl std::fmt::Display for CurrencyFormatChoice {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Symbol => "Symbol",
+            Self::Code => "ISO code",
+        })
+    }
+}
+
+impl From<CurrencyFormatChoice> for CurrencyFormat {
+    fn from(format: CurrencyFormatChoice) -> Self {
+        match format {
+            CurrencyFormatChoice::Symbol => Self::Symbol,
+            CurrencyFormatChoice::Code => Self::Code,
+        }
     }
 }
 #[derive(Debug, Clone)]
@@ -70,6 +108,8 @@ pub(crate) enum Event {
     MinLength(usize, String),
     MaxLength(usize, String),
     Precision(usize, String),
+    Currency(usize, CurrencyChoice),
+    CurrencyFormat(usize, CurrencyFormatChoice),
     DefaultValue(usize, String),
     Kind(usize, DraftKind),
     Reorder(bool),
@@ -132,6 +172,7 @@ impl State {
                         min.map(|value| format_number(&value.to_string())),
                         max.map(|value| format_number(&value.to_string())),
                     ),
+                    AttributeType::Currency { .. } => (DraftKind::Currency, None, None),
                 };
                 DraftRow {
                     id: Some(definition.id),
@@ -168,10 +209,22 @@ impl State {
                         String::new()
                     },
                     precision: match definition.kind {
-                        AttributeType::Number { precision, .. } => precision.to_string(),
+                        AttributeType::Number { precision, .. }
+                        | AttributeType::Currency { precision, .. } => precision.to_string(),
                         _ => "2".to_owned(),
                     },
-                    default_value: if kind == DraftKind::Number {
+                    currency: CurrencyChoice(match definition.kind {
+                        AttributeType::Currency { currency, .. } => currency,
+                        _ => iso_currency::Currency::USD,
+                    }),
+                    currency_format: match definition.kind {
+                        AttributeType::Currency {
+                            format: CurrencyFormat::Code,
+                            ..
+                        } => CurrencyFormatChoice::Code,
+                        _ => CurrencyFormatChoice::Symbol,
+                    },
+                    default_value: if matches!(kind, DraftKind::Number | DraftKind::Currency) {
                         format_number(&definition.default_value)
                     } else {
                         definition.default_value.clone()
@@ -252,6 +305,8 @@ impl State {
                         number_min: String::new(),
                         number_max: String::new(),
                         precision: "2".to_owned(),
+                        currency: CurrencyChoice(iso_currency::Currency::USD),
+                        currency_format: CurrencyFormatChoice::Symbol,
                         default_value: String::new(),
                         kind: DraftKind::Text,
                     },
@@ -298,6 +353,16 @@ impl State {
             }
             Event::Precision(index, value) if index < self.rows.len() => {
                 self.rows[index].precision = value;
+                self.selected = Some(index);
+                self.error = None;
+            }
+            Event::Currency(index, currency) if index < self.rows.len() => {
+                self.rows[index].currency = currency;
+                self.selected = Some(index);
+                self.error = None;
+            }
+            Event::CurrencyFormat(index, format) if index < self.rows.len() => {
+                self.rows[index].currency_format = format;
                 self.selected = Some(index);
                 self.error = None;
             }
@@ -477,6 +542,32 @@ impl State {
                                 Err(error) => Err(format!("'{}': {error}", row.name)),
                             }
                         }
+                        DraftKind::Currency => {
+                            let parsed = || -> Result<_, String> {
+                                let locale = self.locale.as_ref().map_err(Clone::clone)?;
+                                let precision = row
+                                    .precision
+                                    .trim()
+                                    .parse::<u32>()
+                                    .map_err(|_| "precision must be 0 or 2.".to_owned())?;
+                                let default = locale.parse_currency(
+                                    row.currency.0,
+                                    row.currency_format.into(),
+                                    &row.default_value,
+                                )?;
+                                Ok((precision, default))
+                            };
+                            match parsed() {
+                                Ok((precision, default)) => definitions.set_currency_settings(
+                                    index,
+                                    row.currency.0,
+                                    row.currency_format.into(),
+                                    precision,
+                                    default,
+                                ),
+                                Err(error) => Err(format!("'{}': {error}", row.name)),
+                            }
+                        }
                     };
                     if let Err(error) = result {
                         self.error = Some(error);
@@ -552,6 +643,8 @@ fn panel(state: &State) -> Element<'static, Event> {
         TableColumn::new(column_header("", 35.0), 35.0, drag_cell),
         TableColumn::new(column_header("Name", 225.0), 225.0, name_cell),
         TableColumn::new(column_header("Type", 100.0), 100.0, type_cell),
+        TableColumn::new(column_header("Currency", 200.0), 200.0, currency_cell),
+        TableColumn::new(column_header("Format", 120.0), 120.0, currency_format_cell),
         TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
         TableColumn::new(column_header("Min", 110.0), 110.0, min_length_cell),
         TableColumn::new(column_header("Max", 110.0), 110.0, max_length_cell),
@@ -681,6 +774,7 @@ fn type_cell(row: DisplayRow) -> Element<'static, Event> {
                     DraftKind::YesNo,
                     DraftKind::Integer,
                     DraftKind::Number,
+                    DraftKind::Currency,
                 ],
                 Some(item.kind),
                 move |kind| Event::Kind(index, kind),
@@ -752,7 +846,8 @@ fn setting_cell(
 }
 
 fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
-    if matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::YesNo) {
+    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency))
+    {
         return Space::new().into();
     }
     setting_cell(
@@ -767,7 +862,8 @@ fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
 }
 
 fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
-    if matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::YesNo) {
+    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency))
+    {
         return Space::new().into();
     }
     setting_cell(
@@ -782,10 +878,43 @@ fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
 }
 
 fn precision_cell(row: DisplayRow) -> Element<'static, Event> {
-    if !matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::Number) {
+    if !matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::Number | DraftKind::Currency))
+    {
         return Space::new().into();
     }
+
     setting_cell(row, |item| &item.precision, Event::Precision)
+}
+
+fn currency_cell(row: DisplayRow) -> Element<'static, Event> {
+    match row {
+        DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
+            let currencies: Vec<_> = iso_currency::Currency::iter().map(CurrencyChoice).collect();
+            pick_list(currencies, Some(item.currency), move |value| {
+                Event::Currency(index, value)
+            })
+            .width(Fill)
+            .padding([8, 4])
+            .into()
+        }
+        _ => Space::new().into(),
+    }
+}
+
+fn currency_format_cell(row: DisplayRow) -> Element<'static, Event> {
+    match row {
+        DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
+            pick_list(
+                [CurrencyFormatChoice::Symbol, CurrencyFormatChoice::Code],
+                Some(item.currency_format),
+                move |value| Event::CurrencyFormat(index, value),
+            )
+            .width(Fill)
+            .padding([8, 4])
+            .into()
+        }
+        _ => Space::new().into(),
+    }
 }
 
 fn default_cell(row: DisplayRow) -> Element<'static, Event> {
@@ -795,6 +924,38 @@ fn default_cell(row: DisplayRow) -> Element<'static, Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn currency_settings_save_and_reject_invalid_precision() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Cost").unwrap();
+        let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
+        draft.update(Event::Kind(0, DraftKind::Currency));
+        draft.update(Event::Currency(
+            0,
+            CurrencyChoice(iso_currency::Currency::EUR),
+        ));
+        draft.update(Event::CurrencyFormat(0, CurrencyFormatChoice::Code));
+        draft.update(Event::DefaultValue(0, "1,235".into()));
+        draft.update(Event::Precision(0, "1".into()));
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(draft.error.as_ref().unwrap().contains("precision"));
+        draft.update(Event::Precision(0, "2".into()));
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+            panic!("valid Currency settings should save: {:?}", draft.error);
+        };
+        assert_eq!(saved.as_slice()[0].default_value, "1.24");
+        assert_eq!(
+            saved.as_slice()[0].kind,
+            AttributeType::Currency {
+                currency: iso_currency::Currency::EUR,
+                format: CurrencyFormat::Code,
+                precision: 2,
+            }
+        );
+        let restored = State::with_locale(&saved, NumberLocale::new("de-DE"));
+        assert_eq!(restored.rows[0].default_value, "1,24");
+    }
 
     #[test]
     fn number_settings_use_regional_input_and_round_trip() {

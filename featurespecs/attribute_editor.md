@@ -60,6 +60,11 @@ New iced components should be componentized using port/adapter. See wbs_table
   locale-independent. Validate the original Number value against the inclusive
   range before rounding it. If the rounded value falls outside the range,
   reject it with an explanation and keep the draft.
+- Currency uses an ISO 4217 currency, initially USD, with precision of either
+  0 or 2 decimal places (initially 2). Users choose symbol or ISO-code presentation; placement,
+  separators, and negative signs follow the device or browser locale. Entry
+  accepts localized numbers with or without the displayed symbol or code.
+  Currency definitions do not have minimum or maximum settings.
 - Text lengths count Unicode scalar values. Integer values are signed 64-bit
   whole numbers. Empty Yes/No values remain empty until edited; an unchecked
   checkbox represents both empty and No, and new Yes/No definitions default to No.
@@ -113,9 +118,7 @@ must not assume an answer or silently discard data.
 
 1. **Existing values:** Define any remaining conversions and the handling of
    existing values that violate other changed constraints.
-2. **Value semantics:** Define the behavior and controls for **General**,
-   currency precision, currency code and format, and how regional settings
-   apply to currency entry and display.
+2. **Value semantics:** Define the behavior and controls for **General**.
    Define choice trimming, duplicates, empty choices, and whether commas can
    occur in a choice.
 3. **JSON interchange:** Define the versioned format and how imported IDs are

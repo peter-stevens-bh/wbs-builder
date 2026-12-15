@@ -1,25 +1,31 @@
-use crate::model::AttributeType;
+use crate::model::{AttributeType, CurrencyFormat};
 use icu_decimal::{DecimalFormatter, input::Decimal};
+use icu_experimental::dimension::currency::{CurrencyType, formatter::CurrencyFormatter};
 use icu_locale::Locale;
 
 pub(crate) fn display(kind: AttributeType, value: &str) -> Result<String, String> {
-    if matches!(kind, AttributeType::Number { .. }) && !value.is_empty() {
-        NumberLocale::system()?.format(value)
-    } else {
-        Ok(value.to_owned())
+    match kind {
+        AttributeType::Number { .. } if !value.is_empty() => NumberLocale::system()?.format(value),
+        AttributeType::Currency {
+            currency, format, ..
+        } if !value.is_empty() => NumberLocale::system()?.format_currency(currency, format, value),
+        _ => Ok(value.to_owned()),
     }
 }
 
 pub(crate) fn parse(kind: AttributeType, value: &str) -> Result<String, String> {
-    if matches!(kind, AttributeType::Number { .. }) && !value.is_empty() {
-        NumberLocale::system()?.parse(value)
-    } else {
-        Ok(value.to_owned())
+    match kind {
+        AttributeType::Number { .. } if !value.is_empty() => NumberLocale::system()?.parse(value),
+        AttributeType::Currency {
+            currency, format, ..
+        } if !value.is_empty() => NumberLocale::system()?.parse_currency(currency, format, value),
+        _ => Ok(value.to_owned()),
     }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct NumberLocale {
+    locale: Locale,
     formatter: DecimalFormatter,
     digits: [String; 10],
     separator: String,
@@ -46,7 +52,7 @@ impl NumberLocale {
         let locale: Locale = name
             .parse()
             .map_err(|error| format!("Invalid locale '{name}': {error}"))?;
-        let formatter = DecimalFormatter::try_new(locale.into(), Default::default())
+        let formatter = DecimalFormatter::try_new(locale.clone().into(), Default::default())
             .map_err(|error| format!("Cannot load number locale '{name}': {error}"))?;
         let digits =
             std::array::from_fn(|index| formatter.format(&Decimal::from(index as i32)).to_string());
@@ -80,6 +86,7 @@ impl NumberLocale {
             ));
         }
         Ok(Self {
+            locale,
             formatter,
             digits,
             separator,
@@ -93,10 +100,105 @@ impl NumberLocale {
         if value.is_empty() {
             return Ok(String::new());
         }
+
         let value: Decimal = value
             .parse()
             .map_err(|error| format!("Invalid stored decimal: {error}"))?;
         Ok(self.formatter.format(&value).to_string())
+    }
+
+    fn currency_formatter(
+        &self,
+        currency: iso_currency::Currency,
+        format: CurrencyFormat,
+    ) -> Result<CurrencyFormatter<DecimalFormatter>, String> {
+        let code = CurrencyType::try_from_str(currency.code())
+            .map_err(|error| format!("Invalid currency code: {error}"))?;
+        let preferences = self.locale.clone().into();
+        let formatter = match format {
+            CurrencyFormat::Symbol => {
+                CurrencyFormatter::try_new_symbol(preferences, code, Default::default())
+            }
+            CurrencyFormat::Code => {
+                CurrencyFormatter::try_new_code(preferences, code, Default::default())
+            }
+        };
+        formatter.map_err(|error| format!("Cannot load currency format: {error}"))
+    }
+
+    pub(crate) fn format_currency(
+        &self,
+        currency: iso_currency::Currency,
+        format: CurrencyFormat,
+        value: &str,
+    ) -> Result<String, String> {
+        if value.is_empty() {
+            return Ok(String::new());
+        }
+        let negative = value.starts_with('-');
+        let (prefix, suffix) = self.currency_affixes(currency, format, negative)?;
+        // ICU's currency formatter applies the currency's standard precision;
+        // the definition's configured precision is already present in the value.
+        let number = self.format(value.strip_prefix('-').unwrap_or(value))?;
+        Ok(format!("{prefix}{number}{suffix}"))
+    }
+
+    fn currency_affixes(
+        &self,
+        currency: iso_currency::Currency,
+        format: CurrencyFormat,
+        negative: bool,
+    ) -> Result<(String, String), String> {
+        let example: Decimal = if negative {
+            "-1234567.89"
+        } else {
+            "1234567.89"
+        }
+        .parse()
+        .map_err(|error| format!("Cannot initialize currency format: {error}"))?;
+        let formatted = self
+            .currency_formatter(currency, format)?
+            .format_fixed_decimal(&example)
+            .to_string();
+        let first = formatted
+            .char_indices()
+            .find(|(_, ch)| self.digits.iter().any(|digit| digit.starts_with(*ch)))
+            .map(|(index, _)| index)
+            .ok_or_else(|| "Cannot determine currency format.".to_owned())?;
+        let last = formatted
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| self.digits.iter().any(|digit| digit.starts_with(*ch)))
+            .map(|(index, ch)| index + ch.len_utf8())
+            .ok_or_else(|| "Cannot determine currency format.".to_owned())?;
+        Ok((formatted[..first].to_owned(), formatted[last..].to_owned()))
+    }
+
+    pub(crate) fn parse_currency(
+        &self,
+        currency: iso_currency::Currency,
+        format: CurrencyFormat,
+        value: &str,
+    ) -> Result<String, String> {
+        if let Ok(number) = self.parse(value) {
+            return Ok(number);
+        }
+        for negative in [false, true] {
+            let (prefix, suffix) = self.currency_affixes(currency, format, negative)?;
+            if let Some(number) = value
+                .trim()
+                .strip_prefix(&prefix)
+                .and_then(|v| v.strip_suffix(&suffix))
+            {
+                let signed = if negative {
+                    format!("-{number}")
+                } else {
+                    number.to_owned()
+                };
+                return self.parse(&signed);
+            }
+        }
+        Err("Enter a localized number with the configured currency.".to_owned())
     }
 
     pub(crate) fn parse(&self, value: &str) -> Result<String, String> {
@@ -172,6 +274,53 @@ impl NumberLocale {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn currency_round_trips_in_regional_symbol_and_code_formats() {
+        for name in ["en-US", "de-DE", "fr-FR", "ar-EG"] {
+            let locale = NumberLocale::new(name).unwrap();
+            for format in [CurrencyFormat::Symbol, CurrencyFormat::Code] {
+                for (currency, value) in [
+                    (iso_currency::Currency::USD, "1234.50"),
+                    (iso_currency::Currency::USD, "-1234.50"),
+                    (iso_currency::Currency::USD, "1234"),
+                    (iso_currency::Currency::JPY, "1234.50"),
+                ] {
+                    let display = locale.format_currency(currency, format, value).unwrap();
+                    assert_eq!(
+                        locale.parse_currency(currency, format, &display),
+                        Ok(value.to_owned()),
+                        "{name}: {display:?}"
+                    );
+                }
+                let us = NumberLocale::new("en-US").unwrap();
+                assert_eq!(
+                    us.format_currency(
+                        iso_currency::Currency::USD,
+                        CurrencyFormat::Symbol,
+                        "1234.50"
+                    )
+                    .unwrap(),
+                    "$1,234.50"
+                );
+                assert_eq!(
+                    us.format_currency(iso_currency::Currency::USD, CurrencyFormat::Symbol, "1234")
+                        .unwrap(),
+                    "$1,234"
+                );
+                let de = NumberLocale::new("de-DE").unwrap();
+                assert_eq!(
+                    de.format_currency(
+                        iso_currency::Currency::EUR,
+                        CurrencyFormat::Symbol,
+                        "-1234.50"
+                    )
+                    .unwrap(),
+                    "-1.234,50\u{a0}€"
+                );
+            }
+        }
+    }
 
     #[test]
     fn formats_and_parses_regional_numbers_without_losing_precision() {
