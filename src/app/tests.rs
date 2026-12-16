@@ -2,10 +2,11 @@ use super::*;
 use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
+use crate::ui::components::stdwidget_value_editor::{self as value_editor, Event as ValueEvent};
 use crate::ui::components::stdwidget_wbs_table::{ContextMenuEvent, Event as TableEvent};
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ViewMode};
 use crate::view::wbs_table;
-use crate::view::{Event as ViewEvent, org_chart, value_editor::Event as ValueEvent};
+use crate::view::{Event as ViewEvent, org_chart};
 use iced::{Point, keyboard, mouse};
 
 #[test]
@@ -249,7 +250,7 @@ fn workspace_messages_respect_definition_modal_and_restore_focus() {
             attribute_id: attribute_id(&app, "Abstract"),
         },
     )));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
 
     let _ = app.update(crate::view::route_event(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
@@ -294,7 +295,7 @@ fn definition_modal_blocks_window_messages_until_closed() {
 
 #[test]
 fn nested_tree_and_value_editor_events_edit_a_package() {
-    use crate::view::{Event as ViewEvent, org_chart, value_editor};
+    use crate::view::{Event as ViewEvent, org_chart};
 
     let mut app = attribute_app();
     let code = HierarchyCode::parse("1.2").unwrap();
@@ -310,7 +311,7 @@ fn nested_tree_and_value_editor_events_edit_a_package() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         value_editor::Event::Save,
     )));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert_eq!(
         app.workspace
             .project
@@ -339,7 +340,7 @@ fn tree_event_tracks_package_after_hierarchy_changes() {
         org_chart::Event::EditPackage(id),
     )));
     assert!(matches!(
-        &app.workspace.attribute_editor,
+        &app.workspace.value_editor.draft,
         Some(AttributeEditor {
             target: AttributeTarget::Package { code, .. },
             ..
@@ -361,7 +362,7 @@ fn stale_tree_event_cannot_edit_reimported_package() {
     let _ = app.update(Message::Workspace(workspace::Message::Tree(
         org_chart::Event::EditPackage(old_id),
     )));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert_eq!(
         app.workspace.attribute_error.as_deref(),
         Some("The work package is no longer available.")
@@ -432,7 +433,7 @@ fn stale_table_events_cannot_edit_replaced_packages_or_attributes() {
             attribute_id: old_attribute,
         },
     )));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert_eq!(
         app.workspace.attribute_error.as_deref(),
         Some("The work package is no longer available.")
@@ -455,7 +456,7 @@ fn stale_table_events_cannot_edit_replaced_packages_or_attributes() {
             attribute_id: old_attribute,
         },
     )));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert_eq!(
         app.workspace.attribute_error.as_deref(),
         Some("The attribute is no longer available.")
@@ -484,7 +485,7 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
         ContextMenuEvent::InsertParent,
     ))));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert!(app.workspace.table.context_menu.is_none());
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&root));
     assert_eq!(app.workspace.table.column_widths, widths);
@@ -575,7 +576,7 @@ fn failed_insertion_preserves_pending_draft_tree_and_history() {
     ))));
     assert_eq!(app.workspace.project.wbs, before);
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "Draft"
     );
     assert!(
@@ -625,7 +626,7 @@ fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
     );
     assert!(app.workspace.table.context_menu.is_none());
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "Draft"
     );
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
@@ -636,7 +637,7 @@ fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
     ))));
     assert!(app.workspace.table.context_menu.is_none());
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "Draft"
     );
     let replacement = app.workspace.project.wbs.clone().unwrap();
@@ -713,7 +714,7 @@ fn attribute_editor_adds_and_edits_values_only_on_save() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert!(app.workspace.attribute_error.is_none());
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Abstract", "Description", "Owner"]);
@@ -737,7 +738,7 @@ fn attribute_editor_adds_and_edits_values_only_on_save() {
         Some("")
     );
     assert!(std::ptr::eq(wbs.parent(&code).unwrap(), wbs.root()));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
 }
 
 #[test]
@@ -780,7 +781,7 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
         attribute_id: attribute_id(&app, "Description"),
     })));
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "Project description"
     );
     assert_eq!(
@@ -817,7 +818,7 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
             .attribute(&code, "Description"),
         Some("Project description")
     );
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
 
     let _ = app.update(edit());
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
@@ -836,7 +837,7 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
             .attribute(&code, "Abstract"),
         Some(original.as_str())
     );
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
 }
 
 #[test]
@@ -880,12 +881,12 @@ fn undo_distinguishes_draft_from_committed_edits() {
     )));
     undo(&mut app);
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "Second"
     );
     undo(&mut app);
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "First"
     );
     undo(&mut app);
@@ -1001,7 +1002,7 @@ fn input_from_another_cell_cannot_overwrite_the_active_cell() {
     );
     assert!(app.workspace.editing_attribute(&code, "Description"));
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "New description"
     );
 }
@@ -1232,7 +1233,7 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
     move_pointer(&mut app, Point::new(130.0, 100.0));
     assert_eq!(app.workspace.table.column_widths[3], before);
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "not an integer"
     );
     assert!(app.workspace.attribute_error.is_some());
@@ -1252,7 +1253,7 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
     let _ = app.update(Message::View(ViewEvent::Table(
         TableEvent::StartColumnResize(3),
     )));
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert_eq!(
         app.workspace
             .project
@@ -1363,7 +1364,7 @@ fn package_editor_escape_discards_all_drafts() {
         window::Id::unique(),
     ));
     assert_eq!(app.workspace.project.wbs, before);
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         &app.workspace.project.definitions,
@@ -1387,10 +1388,10 @@ fn hierarchy_only_package_can_open_and_save_without_changing_its_code() {
     let _ = app.update(Message::View(ViewEvent::Tree(
         org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
-    assert!(app.workspace.attribute_editor.is_some());
+    assert!(app.workspace.value_editor.draft.is_some());
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(app.workspace.project.wbs, before);
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert!(app.workspace.attribute_error.is_none());
 }
 
@@ -1430,7 +1431,7 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
         } else {
             Message::View(ViewEvent::ValueEditor(ValueEvent::Save))
         });
-        assert!(app.workspace.attribute_editor.is_none());
+        assert!(app.workspace.value_editor.draft.is_none());
         if cancel {
             assert_eq!(app.workspace.project.wbs, before);
         }
@@ -1542,7 +1543,7 @@ fn cancelling_attribute_edits_does_not_change_data() {
         attribute_id: attribute_id(&app, "Abstract"),
     })));
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         "Project"
     );
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
@@ -1554,7 +1555,7 @@ fn cancelling_attribute_edits_does_not_change_data() {
     assert_eq!(app.workspace.shell.menu.open_menu, Some(MenuId::Help));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
     assert_eq!(app.workspace.project.wbs, before);
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert!(app.workspace.attribute_error.is_none());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
@@ -1577,7 +1578,7 @@ fn cancelling_attribute_edits_does_not_change_data() {
         window::Id::unique(),
     ));
     assert_eq!(app.workspace.project.wbs, before);
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         &app.workspace.project.definitions,
@@ -2402,7 +2403,7 @@ fn number_values_work_in_both_editors_and_undo() {
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(
-        app.workspace.attribute_editor.as_ref().unwrap().value,
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
         invalid
     );
     assert!(
@@ -3085,7 +3086,7 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
         CommandId::Attributes,
     ))));
     assert!(app.workspace.shell.attributes_open);
-    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
     assert_eq!(
         app.workspace
             .project

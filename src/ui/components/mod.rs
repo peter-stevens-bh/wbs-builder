@@ -2,4 +2,5 @@ pub(crate) mod stdwidget_attribute_editor;
 pub(crate) mod stdwidget_choice;
 pub(crate) mod stdwidget_menu_bar;
 pub(crate) mod stdwidget_table;
+pub(crate) mod stdwidget_value_editor;
 pub(crate) mod stdwidget_wbs_table;

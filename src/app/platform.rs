@@ -40,7 +40,7 @@ impl WorkspaceState {
 
     pub(super) fn apply_imported_wbs(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String> {
         self.import(wbs)?;
-        if self.attribute_editor.is_some() {
+        if self.value_editor.draft.is_some() {
             self.close_attribute_editor();
         }
         Ok(())

@@ -6,7 +6,7 @@ Target: App handles window controls and delegates to a workspace; components own
 
 3. **Done — extract the menu bar.** Give it its own state, message enum, view and update; map messages to the workspace. Preserve keyboard navigation and focus.
 
-4. Extract the value editor and table. Move editing state and behavior to their respective components. Keep commits, validation and undo coordinated through the project; preserve resize, selection and insertion behavior.
+4. **Done — extract the value editor and table.** Move editing state and behavior to their respective components. Keep commits, validation and undo coordinated through the project; preserve resize, selection and insertion behavior.
 
 5. Complete the definitions editor boundary. Keep its existing draft and outcomes, but move its remaining controller behavior out of App. Preserve atomic saves and cancellation.
 
@@ -95,3 +95,14 @@ stable IDs. Step 1 did not change identity; the migration was made in step 2.
 - Existing keyboard, modal and browser focus coordination is preserved.
   Further event and task routing review and interactive verification remain in
   steps 6 and 7.
+
+## Step 4: value editor and table extraction
+
+- The value editor owns its draft, local input messages and draft undo; it
+  emits save, cancel and error outcomes for the workspace to coordinate.
+- The table component owns column sizing, pointer and resize state, selection
+  and its context menu. Its update handles local dismissal and emits outcomes
+  for operations requiring the workspace or project.
+- The workspace still coordinates validation, commits, project undo,
+  insertion, focus and modal safeguards. Further task-routing review and
+  interactive verification remain in steps 6 and 7.

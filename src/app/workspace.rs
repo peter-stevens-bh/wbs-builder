@@ -1,12 +1,15 @@
 use super::project::{Project, ProjectState};
-use crate::model::{
-    AttributeDefinitions, AttributeId, CellEdit, HierarchyCode, WorkBreakdownStructure,
+use crate::model::{AttributeDefinitions, AttributeId, CellEdit, WorkBreakdownStructure};
+use crate::ui::components::stdwidget_value_editor::{
+    AttributeEditor, AttributeTarget, ValueEditor,
 };
-use crate::ui::components::{stdwidget_attribute_editor, stdwidget_menu_bar};
+use crate::ui::components::stdwidget_wbs_table::{self as wbs_table, WbsTable};
+use crate::ui::components::{
+    stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor,
+};
 use crate::ui::menu::MenuBar;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
-use crate::view::wbs_table::{self, WbsTable};
-use crate::view::{org_chart, value_editor};
+use crate::view::org_chart;
 use iced::{Task, keyboard};
 
 #[derive(Debug, Clone)]
@@ -15,7 +18,7 @@ pub(crate) enum Message {
     Definition(stdwidget_attribute_editor::Event),
     Table(crate::ui::components::stdwidget_wbs_table::Event),
     Tree(org_chart::Event),
-    ValueEditor(value_editor::Event),
+    ValueEditor(stdwidget_value_editor::Event),
     Undo,
     PointerMoved(iced::Point),
     PointerReleased,
@@ -35,24 +38,6 @@ pub(super) enum ActionOutcome {
     DragWindow,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) enum AttributeTarget {
-    Existing {
-        code: HierarchyCode,
-        name: String,
-    },
-    Package {
-        code: HierarchyCode,
-        values: Vec<String>,
-    },
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct AttributeEditor {
-    pub(crate) target: AttributeTarget,
-    pub(crate) value: String,
-}
-
 pub(crate) struct WorkspaceState {
     pub(crate) shell: ShellState,
     pub(super) sync_focus: fn(ShellState),
@@ -60,10 +45,9 @@ pub(crate) struct WorkspaceState {
     pub(crate) definitions_draft: Option<stdwidget_attribute_editor::State>,
     pub(crate) import_status: ImportStatus,
     pub(crate) import_error: Option<String>,
-    pub(crate) attribute_editor: Option<AttributeEditor>,
+    pub(crate) value_editor: stdwidget_value_editor::State,
     pub(crate) attribute_error: Option<String>,
     pub(crate) table: wbs_table::State,
-    pub(super) draft_undo: Vec<String>,
 }
 
 pub(super) trait Workspace {
@@ -94,10 +78,9 @@ impl WorkspaceState {
             definitions_draft: None,
             import_status: ImportStatus::Idle,
             import_error: None,
-            attribute_editor: None,
+            value_editor: stdwidget_value_editor::State::default(),
             attribute_error: None,
             table: wbs_table::State::default(),
-            draft_undo: Vec::new(),
         }
     }
 
@@ -170,7 +153,7 @@ impl WorkspaceState {
         if self.shell.menu.open_menu.is_some() && self.inline_editor_open() {
             return self.menu_key(key, modifiers);
         }
-        if self.attribute_editor.is_some() {
+        if self.value_editor.draft.is_some() {
             return ActionOutcome::Handled(self.editor_key(key, modifiers));
         }
         self.menu_key(key, modifiers)
@@ -212,7 +195,7 @@ impl WorkspaceState {
             && self.inline_editor_open()
         {
             pending = self.save_attribute();
-            if self.attribute_editor.is_some() {
+            if self.value_editor.draft.is_some() {
                 return ActionOutcome::Handled(iced::widget::operation::focus("attribute-editor"));
             }
         }
@@ -308,7 +291,7 @@ impl WorkspaceState {
         &self,
         candidate: &mut WorkBreakdownStructure,
     ) -> Result<Vec<CellEdit>, String> {
-        let Some(editor) = &self.attribute_editor else {
+        let Some(editor) = &self.value_editor.draft else {
             return Ok(Vec::new());
         };
         let editor = canonical_editor(editor, &self.project.definitions)?;
@@ -357,26 +340,12 @@ impl Workspace for WorkspaceState {
             return Task::none();
         }
         match message {
-            Message::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
+            Message::OpenAddAttribute if self.value_editor.draft.is_none() => self.add_attribute(),
             Message::OpenAddAttribute => Task::none(),
             Message::Definition(event) => self.update_definitions(event),
             Message::Table(event) => self.update_table_view(event),
             Message::Tree(org_chart::Event::EditPackage(id)) => self.edit_package_by_id(id),
-            Message::ValueEditor(event) => match event {
-                value_editor::Event::AttributeInput(value) => {
-                    self.update_attribute_input(value);
-                    Task::none()
-                }
-                value_editor::Event::PackageInput {
-                    attribute_id,
-                    value,
-                } => self.update_package_input(attribute_id, value),
-                value_editor::Event::Save => self.save_attribute(),
-                value_editor::Event::Cancel => {
-                    self.close_attribute_editor();
-                    Task::none()
-                }
-            },
+            Message::ValueEditor(event) => self.update_value_editor(event),
             Message::Undo => self.undo(),
             Message::PointerMoved(position) => {
                 self.table.move_cursor(wbs_table::Position {
@@ -411,7 +380,7 @@ impl Workspace for WorkspaceState {
     }
 
     fn listens_for_editor_escape(&self) -> bool {
-        self.attribute_editor.is_some() || self.shell.attributes_open
+        self.value_editor.draft.is_some() || self.shell.attributes_open
     }
 
     fn listens_for_definition_keys(&self) -> bool {
@@ -439,7 +408,7 @@ impl Workspace for WorkspaceState {
 
     fn import(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String> {
         self.project.import(wbs)?;
-        self.draft_undo.clear();
+        self.value_editor.clear_undo();
         self.table
             .reset(self.project.wbs.as_ref().expect("imported WBS exists"));
         self.attribute_error = None;
@@ -478,7 +447,8 @@ impl Workspace for WorkspaceState {
 
     fn save_attribute(&mut self) -> Result<(), String> {
         let editor = self
-            .attribute_editor
+            .value_editor
+            .draft
             .as_ref()
             .ok_or("No attribute editor is open.")?;
         let editor = canonical_editor(editor, &self.project.definitions)?;
@@ -501,22 +471,16 @@ impl Workspace for WorkspaceState {
     }
 
     fn can_undo(&self) -> bool {
-        match &self.attribute_editor {
-            Some(editor) => {
-                matches!(editor.target, AttributeTarget::Existing { .. })
-                    && !self.draft_undo.is_empty()
-            }
-            None => self.project.undo_history.can_undo(),
+        if self.value_editor.draft.is_some() {
+            self.value_editor.can_undo()
+        } else {
+            self.project.undo_history.can_undo()
         }
     }
 
     fn undo(&mut self) -> Result<bool, String> {
-        if let Some(editor) = &mut self.attribute_editor {
-            if let Some(previous) = self.draft_undo.pop() {
-                editor.value = previous;
-                return Ok(true);
-            }
-            return Ok(false);
+        if self.value_editor.draft.is_some() {
+            return Ok(self.value_editor.undo());
         }
         if !self.project.undo_history.can_undo() {
             return Ok(false);

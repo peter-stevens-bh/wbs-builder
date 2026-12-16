@@ -2,7 +2,7 @@ use super::workspace::Workspace;
 use super::workspace::{Message, WorkspaceState};
 use crate::model::HierarchyCode;
 use crate::ui::ViewMode;
-use crate::view::wbs_table::WbsTable;
+use crate::ui::components::stdwidget_wbs_table::WbsTable;
 use iced::Task;
 
 impl WorkspaceState {
@@ -17,7 +17,7 @@ impl WorkspaceState {
         }
         let save = if self.inline_editor_open() {
             let save = self.save_attribute();
-            if self.attribute_editor.is_some() {
+            if self.value_editor.draft.is_some() {
                 return save;
             }
             save
@@ -44,13 +44,10 @@ impl WorkspaceState {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
         }
-        let Some(position) = self.table.cursor_position() else {
-            self.attribute_error = Some("The pointer position is not available.".to_owned());
+        if let Err(error) = self.table.open_row_menu(code) {
+            self.attribute_error = Some(error.to_owned());
             return Task::none();
-        };
-        self.table.stop_resize();
-        self.table.selected = Some(code);
-        self.table.context_menu = Some(position);
+        }
         self.shell.menu.open_menu = None;
         self.attribute_error = None;
         Task::none()

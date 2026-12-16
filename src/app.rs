@@ -16,12 +16,13 @@ mod table;
 mod view;
 pub(crate) mod workspace;
 #[cfg(test)]
+use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
+#[cfg(test)]
 use crate::ui::menu::reduce;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use crate::ui::menu::tab_exits;
 use events::{forward_definitions_key, forward_editor_escape, forward_event};
 use workspace::Workspace;
-pub(crate) use workspace::{AttributeEditor, AttributeTarget};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {

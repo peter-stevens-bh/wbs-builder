@@ -1,7 +1,10 @@
 use crate::app::workspace::{self, WorkspaceState};
-use crate::app::{App, AttributeEditor, AttributeTarget, Message};
+use crate::app::{App, Message};
 use crate::model::WorkBreakdownStructure;
-use crate::ui::components::{stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_wbs_table};
+use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
+use crate::ui::components::{
+    stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor, stdwidget_wbs_table,
+};
 use crate::ui::{Action, FocusTarget, ShellState, ViewMode};
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
@@ -12,7 +15,6 @@ use iced::{Border, Color, Element, Fill, Shadow, Theme, Vector, color};
 
 pub(crate) mod menu;
 pub(crate) mod org_chart;
-pub(crate) mod value_editor;
 pub(crate) mod wbs_table;
 
 #[derive(Debug, Clone)]
@@ -23,13 +25,13 @@ pub(crate) enum Event {
     Definition(stdwidget_attribute_editor::Event),
     Table(stdwidget_wbs_table::Event),
     Tree(org_chart::Event),
-    ValueEditor(value_editor::Event),
+    ValueEditor(stdwidget_value_editor::Event),
     #[cfg(target_os = "windows")]
     ResizeWindow(iced::window::Direction),
 }
 
 pub(crate) const INK: Color = color!(0xe5e5e5);
-const MUTED: Color = color!(0x9da7b3);
+pub(crate) const MUTED: Color = color!(0x9da7b3);
 pub(crate) const ACCENT: Color = color!(0x0078d4);
 pub(crate) const ACCENT_HOVER: Color = color!(0x094771);
 const ACCENT_FOCUS: Color = color!(0x3794ff);
@@ -87,7 +89,7 @@ impl<'a> ShellView<'a> {
             .attribute_error
             .clone()
             .or_else(|| workspace.import_error.clone());
-        let attribute_editor = workspace.attribute_editor.clone();
+        let attribute_editor = workspace.value_editor.draft.clone();
         let definitions_draft = workspace.definitions_draft.clone();
         let attribute_error = workspace.attribute_error.clone();
         let can_undo = workspace.can_undo();
@@ -224,7 +226,7 @@ fn shell(
         && !matches!(editor.target, AttributeTarget::Existing { .. })
     {
         layers = layers.push(modal_overlay(
-            value_editor::ValueEditorView::new(editor, attribute_error, wbs)
+            stdwidget_value_editor::ValueEditorView::new(editor, attribute_error, wbs)
                 .view()
                 .map(Event::ValueEditor),
         ));

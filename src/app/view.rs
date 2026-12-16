@@ -1,31 +1,28 @@
 use super::workspace::{self, WorkspaceState};
-use crate::ui::components::stdwidget_wbs_table::{ContextMenuEvent, Event as TableEvent};
+use crate::ui::components::stdwidget_value_editor::Event as EditorEvent;
+use crate::ui::components::stdwidget_wbs_table::{
+    Event as TableEvent, Outcome as TableOutcome, WbsTable,
+};
 use iced::Task;
 
 impl WorkspaceState {
     pub(super) fn update_table_view(&mut self, event: TableEvent) -> Task<workspace::Message> {
-        match event {
-            TableEvent::StartColumnResize(index) => self.start_column_resize(index),
-            TableEvent::OpenRowMenu(id) => match self.package_code(id) {
+        match self.table.update(event) {
+            TableOutcome::Handled => Task::none(),
+            TableOutcome::InsertRow(parent) => self.insert_row(parent),
+            TableOutcome::StartColumnResize(index) => self.start_column_resize(index),
+            TableOutcome::OpenRowMenu(id) => match self.package_code(id) {
                 Some(code) => self.open_row_menu(code),
                 None => Task::none(),
             },
-            TableEvent::ContextMenu(event) => match event {
-                ContextMenuEvent::Dismiss => {
-                    self.table.context_menu = None;
-                    Task::none()
-                }
-                ContextMenuEvent::InsertParent => self.insert_row(true),
-                ContextMenuEvent::InsertChild => self.insert_row(false),
-            },
-            TableEvent::EditAttribute {
+            TableOutcome::EditAttribute {
                 package_id,
                 attribute_id,
             } => match self.cell_address(package_id, attribute_id) {
                 Some((code, name)) => self.select_attribute(code, name),
                 None => Task::none(),
             },
-            TableEvent::CellInput {
+            TableOutcome::CellInput {
                 package_id,
                 attribute_id,
                 value,
@@ -35,13 +32,12 @@ impl WorkspaceState {
                 };
                 let focus = self.select_attribute(code.clone(), name.clone());
                 if self.editing_attribute(&code, &name) {
-                    self.update_attribute_input(value);
-                    Task::none()
+                    self.update_value_editor(EditorEvent::AttributeInput(value))
                 } else {
                     focus
                 }
             }
-            TableEvent::ToggleAttribute {
+            TableOutcome::ToggleAttribute {
                 package_id,
                 attribute_id,
                 value,
@@ -51,13 +47,15 @@ impl WorkspaceState {
                 };
                 let focus = self.select_attribute(code.clone(), name.clone());
                 if self.editing_attribute(&code, &name) {
-                    self.update_attribute_input(if value { "Yes" } else { "No" }.into());
-                    self.save_attribute()
+                    self.update_value_editor(EditorEvent::AttributeInput(
+                        if value { "Yes" } else { "No" }.into(),
+                    ))
+                    .chain(self.save_attribute())
                 } else {
                     focus
                 }
             }
-            TableEvent::ChooseAttribute {
+            TableOutcome::ChooseAttribute {
                 package_id,
                 attribute_id,
                 value,
@@ -67,13 +65,13 @@ impl WorkspaceState {
                 };
                 let focus = self.select_attribute(code.clone(), name.clone());
                 if self.editing_attribute(&code, &name) {
-                    self.update_attribute_input(value);
-                    self.save_attribute()
+                    self.update_value_editor(EditorEvent::AttributeInput(value))
+                        .chain(self.save_attribute())
                 } else {
                     focus
                 }
             }
-            TableEvent::SaveAttribute => self.save_attribute(),
+            TableOutcome::SaveAttribute => self.save_attribute(),
         }
     }
 }

@@ -1,10 +1,13 @@
-use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageData, WorkPackageId};
+use crate::model::{
+    AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
+    WorkPackageData, WorkPackageId,
+};
 use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::view::wbs_table::{
-    RowMenuAction, TableEditor, TableModel, TableRow, hierarchy_indentation,
+    RowMenuAction, TableEditor, TableModel, TableRow, hierarchy_depth, hierarchy_indentation,
 };
 use crate::view::{ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{
@@ -12,11 +15,175 @@ use iced::widget::{
 };
 use iced::{Element, Fill, Point, Size, Theme};
 
+const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Position {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    pub(crate) column_widths: Vec<f32>,
+    pub(crate) selected: Option<HierarchyCode>,
+    pub(crate) context_menu: Option<Position>,
+    cursor_position: Option<Position>,
+    column_drag: Option<(usize, f32, f32)>,
+}
+
+pub(crate) trait WbsTable {
+    fn update(&mut self, event: Event) -> Outcome;
+    fn reset(&mut self, wbs: &WorkBreakdownStructure);
+    fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions);
+    fn move_cursor(&mut self, position: Position);
+    fn stop_resize(&mut self);
+    fn start_resize(&mut self, index: usize) -> Result<(), &'static str>;
+    fn open_row_menu(&mut self, code: HierarchyCode) -> Result<(), &'static str>;
+}
+
+impl WbsTable for State {
+    fn update(&mut self, event: Event) -> Outcome {
+        match event {
+            Event::ContextMenu(ContextMenuEvent::Dismiss) => {
+                self.context_menu = None;
+                Outcome::Handled
+            }
+            Event::ContextMenu(ContextMenuEvent::InsertParent) => Outcome::InsertRow(true),
+            Event::ContextMenu(ContextMenuEvent::InsertChild) => Outcome::InsertRow(false),
+            Event::StartColumnResize(index) => Outcome::StartColumnResize(index),
+            Event::OpenRowMenu(id) => Outcome::OpenRowMenu(id),
+            Event::EditAttribute {
+                package_id,
+                attribute_id,
+            } => Outcome::EditAttribute {
+                package_id,
+                attribute_id,
+            },
+            Event::CellInput {
+                package_id,
+                attribute_id,
+                value,
+            } => Outcome::CellInput {
+                package_id,
+                attribute_id,
+                value,
+            },
+            Event::ToggleAttribute {
+                package_id,
+                attribute_id,
+                value,
+            } => Outcome::ToggleAttribute {
+                package_id,
+                attribute_id,
+                value,
+            },
+            Event::ChooseAttribute {
+                package_id,
+                attribute_id,
+                value,
+            } => Outcome::ChooseAttribute {
+                package_id,
+                attribute_id,
+                value,
+            },
+            Event::SaveAttribute => Outcome::SaveAttribute,
+        }
+    }
+
+    fn reset(&mut self, wbs: &WorkBreakdownStructure) {
+        let hierarchy_width = 320.0
+            + wbs
+                .iter()
+                .map(|node| hierarchy_indentation(hierarchy_depth(node)))
+                .fold(0.0, f32::max);
+        self.column_widths = std::iter::once(hierarchy_width)
+            .chain(std::iter::repeat_n(
+                ATTRIBUTE_COLUMN_WIDTH,
+                wbs.attribute_names().len(),
+            ))
+            .collect();
+        self.column_drag = None;
+        self.selected = None;
+        self.context_menu = None;
+    }
+
+    fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions) {
+        let mut widths = vec![self.column_widths[0]];
+        widths.extend(new.as_slice().iter().map(|definition| {
+            old.as_slice()
+                .iter()
+                .position(|old| old.id == definition.id)
+                .map_or(ATTRIBUTE_COLUMN_WIDTH, |index| {
+                    self.column_widths[index + 1]
+                })
+        }));
+        self.column_widths = widths;
+    }
+
+    fn move_cursor(&mut self, position: Position) {
+        self.cursor_position = Some(position);
+        if let Some((index, start, width)) = self.column_drag {
+            self.column_widths[index] = (width + position.x - start).max(80.0);
+        }
+    }
+
+    fn stop_resize(&mut self) {
+        self.column_drag = None;
+    }
+
+    fn start_resize(&mut self, index: usize) -> Result<(), &'static str> {
+        let (Some(width), Some(position)) = (self.column_widths.get(index), self.cursor_position)
+        else {
+            return Err("The column separator is not available.");
+        };
+        self.column_drag = Some((index, position.x, *width));
+        Ok(())
+    }
+
+    fn open_row_menu(&mut self, code: HierarchyCode) -> Result<(), &'static str> {
+        let position = self
+            .cursor_position
+            .ok_or("The pointer position is not available.")?;
+        self.stop_resize();
+        self.selected = Some(code);
+        self.context_menu = Some(position);
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     StartColumnResize(usize),
     OpenRowMenu(WorkPackageId),
     ContextMenu(ContextMenuEvent),
+    EditAttribute {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+    },
+    CellInput {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+        value: String,
+    },
+    ToggleAttribute {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+        value: bool,
+    },
+    ChooseAttribute {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+        value: String,
+    },
+    SaveAttribute,
+}
+
+pub(crate) enum Outcome {
+    Handled,
+    InsertRow(bool),
+    StartColumnResize(usize),
+    OpenRowMenu(WorkPackageId),
     EditAttribute {
         package_id: WorkPackageId,
         attribute_id: AttributeId,

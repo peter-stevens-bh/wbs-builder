@@ -1,7 +1,8 @@
-use super::{INK, MUTED, attribute_input_style, control_style, panel_style};
-use crate::app::{AttributeEditor, AttributeTarget};
-use crate::model::{AttributeId, AttributeType, WorkBreakdownStructure};
+use crate::model::{
+    AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
+};
 use crate::ui::components::stdwidget_choice;
+use crate::view::{INK, MUTED, attribute_input_style, control_style, panel_style};
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, color};
 
@@ -16,14 +17,125 @@ pub(crate) enum Event {
     Cancel,
 }
 
-pub(super) struct ValueEditorView<'a> {
+#[derive(Debug, Clone)]
+pub(crate) enum AttributeTarget {
+    Existing {
+        code: HierarchyCode,
+        name: String,
+    },
+    Package {
+        code: HierarchyCode,
+        values: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct AttributeEditor {
+    pub(crate) target: AttributeTarget,
+    pub(crate) value: String,
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    pub(crate) draft: Option<AttributeEditor>,
+    draft_undo: Vec<String>,
+}
+
+pub(crate) enum Outcome {
+    Changed,
+    Save,
+    Cancel,
+    Error(&'static str),
+}
+
+pub(crate) trait ValueEditor {
+    fn update(&mut self, event: Event, definitions: &AttributeDefinitions) -> Outcome;
+    fn open(&mut self, draft: AttributeEditor);
+    fn close(&mut self);
+    fn clear_undo(&mut self);
+    fn can_undo(&self) -> bool;
+    fn undo(&mut self) -> bool;
+}
+
+impl ValueEditor for State {
+    fn update(&mut self, event: Event, definitions: &AttributeDefinitions) -> Outcome {
+        match event {
+            Event::AttributeInput(value) => {
+                let Some(editor) = &mut self.draft else {
+                    return Outcome::Error("No attribute editor is open.");
+                };
+                if editor.value != value {
+                    self.draft_undo
+                        .push(std::mem::replace(&mut editor.value, value));
+                }
+                Outcome::Changed
+            }
+            Event::PackageInput {
+                attribute_id,
+                value,
+            } => {
+                let index = definitions
+                    .as_slice()
+                    .iter()
+                    .position(|definition| definition.id == attribute_id);
+                if let Some(AttributeEditor {
+                    target: AttributeTarget::Package { values, .. },
+                    ..
+                }) = &mut self.draft
+                    && let Some(index) = index
+                    && let Some(field) = values.get_mut(index)
+                {
+                    *field = value;
+                    Outcome::Changed
+                } else {
+                    Outcome::Error("The package attribute field is not available.")
+                }
+            }
+            Event::Save => Outcome::Save,
+            Event::Cancel => Outcome::Cancel,
+        }
+    }
+
+    fn open(&mut self, draft: AttributeEditor) {
+        self.draft_undo.clear();
+        self.draft = Some(draft);
+    }
+
+    fn close(&mut self) {
+        self.draft = None;
+        self.draft_undo.clear();
+    }
+
+    fn clear_undo(&mut self) {
+        self.draft_undo.clear();
+    }
+
+    fn can_undo(&self) -> bool {
+        self.draft
+            .as_ref()
+            .is_some_and(|editor| matches!(editor.target, AttributeTarget::Existing { .. }))
+            && !self.draft_undo.is_empty()
+    }
+
+    fn undo(&mut self) -> bool {
+        if let Some(editor) = &mut self.draft
+            && let Some(previous) = self.draft_undo.pop()
+        {
+            editor.value = previous;
+            return true;
+        }
+        false
+    }
+}
+
+pub(crate) struct ValueEditorView<'a> {
     editor: AttributeEditor,
     error: Option<String>,
     wbs: Option<&'a WorkBreakdownStructure>,
 }
 
 impl<'a> ValueEditorView<'a> {
-    pub(super) fn new(
+    pub(crate) fn new(
         editor: AttributeEditor,
         error: Option<String>,
         wbs: Option<&'a WorkBreakdownStructure>,
@@ -31,7 +143,7 @@ impl<'a> ValueEditorView<'a> {
         Self { editor, error, wbs }
     }
 
-    pub(super) fn view(self) -> Element<'static, Event> {
+    pub(crate) fn view(self) -> Element<'static, Event> {
         let Self { editor, error, wbs } = self;
         let title = match &editor.target {
             AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
@@ -160,4 +272,54 @@ fn actions() -> iced::widget::Row<'static, Event> {
             .on_press(Event::Save),
     ]
     .spacing(8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_owns_draft_undo_and_rejects_stale_package_fields() {
+        let mut definitions = AttributeDefinitions::default();
+        let id = definitions.insert_text(0, "Name").unwrap();
+        let code = HierarchyCode::parse("1").unwrap();
+        let mut editor = State::default();
+        editor.open(AttributeEditor {
+            target: AttributeTarget::Existing {
+                code: code.clone(),
+                name: "Name".into(),
+            },
+            value: "Before".into(),
+        });
+        assert!(matches!(
+            editor.update(Event::AttributeInput("After".into()), &definitions),
+            Outcome::Changed
+        ));
+        assert!(editor.can_undo());
+        assert!(editor.undo());
+        assert_eq!(editor.draft.as_ref().unwrap().value, "Before");
+        editor.open(AttributeEditor {
+            target: AttributeTarget::Package {
+                code,
+                values: vec!["Original".into()],
+            },
+            value: String::new(),
+        });
+        definitions.remove(0).unwrap();
+        assert!(matches!(
+            editor.update(
+                Event::PackageInput {
+                    attribute_id: id,
+                    value: "Changed".into()
+                },
+                &definitions
+            ),
+            Outcome::Error(_)
+        ));
+        assert!(matches!(
+            &editor.draft.as_ref().unwrap().target,
+            AttributeTarget::Package { values, .. } if values == &["Original"]
+        ));
+        assert!(!editor.can_undo());
+    }
 }

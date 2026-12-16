@@ -1,8 +1,11 @@
 use super::workspace::Workspace;
-use super::workspace::{AttributeEditor, AttributeTarget, Message, WorkspaceState};
+use super::workspace::{Message, WorkspaceState};
 use crate::model::{AttributeId, HierarchyCode, WorkPackageId};
+use crate::ui::components::stdwidget_value_editor::{
+    AttributeEditor, AttributeTarget, Event, Outcome, ValueEditor,
+};
+use crate::ui::components::stdwidget_wbs_table::WbsTable;
 use crate::ui::{FocusTarget, MenuId};
-use crate::view::wbs_table::WbsTable;
 use iced::{Task, keyboard};
 
 impl WorkspaceState {
@@ -79,34 +82,8 @@ impl WorkspaceState {
         })
     }
 
-    pub(super) fn update_package_input(
-        &mut self,
-        attribute_id: AttributeId,
-        value: String,
-    ) -> Task<Message> {
-        let index = self
-            .project
-            .definitions
-            .as_slice()
-            .iter()
-            .position(|definition| definition.id == attribute_id);
-        if let Some(AttributeEditor {
-            target: AttributeTarget::Package { values, .. },
-            ..
-        }) = &mut self.attribute_editor
-            && let Some(index) = index
-            && let Some(field) = values.get_mut(index)
-        {
-            *field = value;
-            self.attribute_error = None;
-        } else {
-            self.attribute_error = Some("The package attribute field is not available.".to_owned());
-        }
-        Task::none()
-    }
-
     pub(super) fn select_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
-        if let Some(editor) = &self.attribute_editor {
+        if let Some(editor) = &self.value_editor.draft {
             match &editor.target {
                 AttributeTarget::Existing {
                     code: current,
@@ -124,7 +101,7 @@ impl WorkspaceState {
     }
 
     pub(super) fn editing_attribute(&self, code: &HierarchyCode, name: &str) -> bool {
-        matches!(&self.attribute_editor, Some(AttributeEditor {
+        matches!(&self.value_editor.draft, Some(AttributeEditor {
             target: AttributeTarget::Existing { code: current, name: field }, ..
         }) if current == code && field == name)
     }
@@ -165,15 +142,21 @@ impl WorkspaceState {
         Task::none()
     }
 
-    pub(super) fn update_attribute_input(&mut self, value: String) {
-        if let Some(editor) = &mut self.attribute_editor {
-            if editor.value != value {
-                self.draft_undo
-                    .push(std::mem::replace(&mut editor.value, value));
+    pub(super) fn update_value_editor(&mut self, event: Event) -> Task<Message> {
+        match self.value_editor.update(event, &self.project.definitions) {
+            Outcome::Changed => {
+                self.attribute_error = None;
+                Task::none()
             }
-            self.attribute_error = None;
-        } else {
-            self.attribute_error = Some("No attribute editor is open.".to_owned());
+            Outcome::Save => self.save_attribute(),
+            Outcome::Cancel => {
+                self.close_attribute_editor();
+                Task::none()
+            }
+            Outcome::Error(error) => {
+                self.attribute_error = Some(error.to_owned());
+                Task::none()
+            }
         }
     }
 
@@ -207,7 +190,10 @@ impl WorkspaceState {
             self.close_attribute_editor();
         } else if key == keyboard::Key::Named(keyboard::key::Named::Enter)
             && matches!(
-                self.attribute_editor.as_ref().map(|editor| &editor.target),
+                self.value_editor
+                    .draft
+                    .as_ref()
+                    .map(|editor| &editor.target),
                 Some(AttributeTarget::Existing { .. })
             )
         {
@@ -229,7 +215,7 @@ impl WorkspaceState {
         let Some(AttributeEditor {
             target: AttributeTarget::Existing { code, name },
             ..
-        }) = &self.attribute_editor
+        }) = &self.value_editor.draft
         else {
             return Task::none();
         };
@@ -272,7 +258,7 @@ impl WorkspaceState {
             return focus;
         }
         let save = self.save_attribute();
-        if self.attribute_editor.is_some() {
+        if self.value_editor.draft.is_some() {
             return save;
         }
         if reverse {
@@ -296,15 +282,13 @@ impl WorkspaceState {
         self.shell.menu.open_menu = None;
         self.shell.menu.focused_target = None;
         self.attribute_error = None;
-        self.draft_undo.clear();
-        self.attribute_editor = Some(editor);
+        self.value_editor.open(editor);
         (self.sync_focus)(self.shell);
         crate::startup::sync_attribute_editor(true);
     }
 
     pub(super) fn close_attribute_editor(&mut self) {
-        self.attribute_editor = None;
-        self.draft_undo.clear();
+        self.value_editor.close();
         self.attribute_error = None;
         crate::startup::sync_attribute_editor(false);
         self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
@@ -313,13 +297,16 @@ impl WorkspaceState {
 
     pub(super) fn inline_editor_open(&self) -> bool {
         matches!(
-            self.attribute_editor.as_ref().map(|editor| &editor.target),
+            self.value_editor
+                .draft
+                .as_ref()
+                .map(|editor| &editor.target),
             Some(AttributeTarget::Existing { .. })
         )
     }
 
     pub(super) fn modal_editor_open(&self) -> bool {
-        self.attribute_editor.is_some() && !self.inline_editor_open()
+        self.value_editor.draft.is_some() && !self.inline_editor_open()
     }
 
     pub(crate) fn can_undo(&self) -> bool {

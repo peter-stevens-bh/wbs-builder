@@ -1,17 +1,10 @@
-use crate::app::{AttributeEditor, AttributeTarget};
 use crate::model::{
-    AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
-    WorkPackageData,
+    AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
 };
+use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
 use tree_struct::Node;
 
-const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Position {
-    pub(crate) x: f32,
-    pub(crate) y: f32,
-}
+pub(crate) use crate::ui::components::stdwidget_wbs_table::Position;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowMenuAction {
@@ -113,85 +106,11 @@ impl<'a> TableModel<'a> {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct State {
-    pub(crate) column_widths: Vec<f32>,
-    pub(crate) selected: Option<HierarchyCode>,
-    pub(crate) context_menu: Option<Position>,
-    cursor_position: Option<Position>,
-    column_drag: Option<(usize, f32, f32)>,
-}
-
-pub(crate) trait WbsTable {
-    fn reset(&mut self, wbs: &WorkBreakdownStructure);
-    fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions);
-    fn move_cursor(&mut self, position: Position);
-    fn stop_resize(&mut self);
-    fn cursor_position(&self) -> Option<Position>;
-    fn start_resize(&mut self, index: usize) -> Result<(), &'static str>;
-}
-
-impl WbsTable for State {
-    fn reset(&mut self, wbs: &WorkBreakdownStructure) {
-        let hierarchy_width = 320.0
-            + wbs
-                .iter()
-                .map(|node| hierarchy_indentation(hierarchy_depth(node)))
-                .fold(0.0, f32::max);
-        self.column_widths = std::iter::once(hierarchy_width)
-            .chain(std::iter::repeat_n(
-                ATTRIBUTE_COLUMN_WIDTH,
-                wbs.attribute_names().len(),
-            ))
-            .collect();
-        self.column_drag = None;
-        self.selected = None;
-        self.context_menu = None;
-    }
-
-    fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions) {
-        let mut widths = vec![self.column_widths[0]];
-        widths.extend(new.as_slice().iter().map(|definition| {
-            old.as_slice()
-                .iter()
-                .position(|old| old.id == definition.id)
-                .map_or(ATTRIBUTE_COLUMN_WIDTH, |index| {
-                    self.column_widths[index + 1]
-                })
-        }));
-        self.column_widths = widths;
-    }
-
-    fn move_cursor(&mut self, position: Position) {
-        self.cursor_position = Some(position);
-        if let Some((index, start, width)) = self.column_drag {
-            self.column_widths[index] = (width + position.x - start).max(80.0);
-        }
-    }
-
-    fn stop_resize(&mut self) {
-        self.column_drag = None;
-    }
-
-    fn cursor_position(&self) -> Option<Position> {
-        self.cursor_position
-    }
-
-    fn start_resize(&mut self, index: usize) -> Result<(), &'static str> {
-        let (Some(width), Some(position)) = (self.column_widths.get(index), self.cursor_position)
-        else {
-            return Err("The column separator is not available.");
-        };
-        self.column_drag = Some((index, position.x, *width));
-        Ok(())
-    }
-}
-
 pub(crate) fn hierarchy_indentation(depth: usize) -> f32 {
     (depth as f32 * 24.0).min(480.0)
 }
 
-fn hierarchy_depth(node: &Node<WorkPackageData>) -> usize {
+pub(crate) fn hierarchy_depth(node: &Node<WorkPackageData>) -> usize {
     let mut depth = 0;
     let mut parent = node.parent();
     while let Some(node) = parent {
