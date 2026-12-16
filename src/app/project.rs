@@ -1,4 +1,18 @@
-use crate::model::{AttributeDefinitions, AttributeId, EditHistory, WorkBreakdownStructure};
+use crate::model::{
+    AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode, WorkBreakdownStructure,
+};
+
+pub(super) enum Edit {
+    Single {
+        code: HierarchyCode,
+        name: String,
+        value: String,
+    },
+    Package {
+        code: HierarchyCode,
+        values: Vec<String>,
+    },
+}
 
 #[derive(Default)]
 pub(crate) struct ProjectState {
@@ -15,6 +29,15 @@ pub(super) trait Project {
     ) -> Result<(), String>;
 
     fn import(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String>;
+    fn save_edit(&mut self, edit: &Edit) -> Result<(), String>;
+    fn insert_row(
+        &mut self,
+        code: &HierarchyCode,
+        parent: bool,
+        pending: Option<&Edit>,
+    ) -> Result<HierarchyCode, String>;
+    fn can_undo(&self) -> bool;
+    fn undo(&mut self) -> Result<bool, String>;
 }
 
 impl Project for ProjectState {
@@ -46,6 +69,118 @@ impl Project for ProjectState {
         self.wbs = Some(wbs);
         Ok(())
     }
+
+    fn save_edit(&mut self, edit: &Edit) -> Result<(), String> {
+        let wbs = self
+            .wbs
+            .as_mut()
+            .ok_or("The work breakdown is no longer available.")?;
+        let changes = apply_edit(wbs, edit)?;
+        self.undo_history.record(changes);
+        Ok(())
+    }
+
+    fn insert_row(
+        &mut self,
+        code: &HierarchyCode,
+        parent: bool,
+        pending: Option<&Edit>,
+    ) -> Result<HierarchyCode, String> {
+        let mut candidate = self
+            .wbs
+            .clone()
+            .ok_or("The work breakdown is no longer available.")?;
+        let changes = match pending {
+            Some(edit) => apply_edit(&mut candidate, edit)?,
+            None => Vec::new(),
+        };
+        let insertion = if parent {
+            candidate.insert_parent(code)
+        } else {
+            candidate.insert_first_child(code)
+        }
+        .map_err(|error| error.to_string())?;
+        self.wbs = Some(candidate);
+        self.undo_history.record(changes);
+        self.undo_history.remap_codes(&insertion.changed_codes);
+        Ok(insertion.inserted_code)
+    }
+
+    fn can_undo(&self) -> bool {
+        self.undo_history.can_undo()
+    }
+
+    fn undo(&mut self) -> Result<bool, String> {
+        if !self.undo_history.can_undo() {
+            return Ok(false);
+        }
+        let wbs = self
+            .wbs
+            .as_mut()
+            .ok_or("The work breakdown is no longer available.")?;
+        self.undo_history
+            .undo(wbs)
+            .map_err(|error| error.to_string())?;
+        Ok(true)
+    }
+}
+
+fn apply_edit(wbs: &mut WorkBreakdownStructure, edit: &Edit) -> Result<Vec<CellEdit>, String> {
+    let mut changes = edit_changes(edit, wbs);
+    match edit {
+        Edit::Single { code, name, value } => wbs.set_attribute(code, name, value.clone()),
+        Edit::Package { code, values } => wbs.set_attributes(code, values.clone()),
+    }
+    .map_err(|error| error.to_string())?;
+    for edit in &mut changes {
+        edit.after = wbs
+            .attribute_by_id(&edit.code, edit.attribute_id)
+            .expect("successfully saved attribute exists")
+            .to_owned();
+    }
+    changes.retain(|edit| edit.before != edit.after);
+    Ok(changes)
+}
+
+fn edit_changes(edit: &Edit, wbs: &WorkBreakdownStructure) -> Vec<CellEdit> {
+    let (code, values) = match edit {
+        Edit::Single { code, name, value } => {
+            return wbs
+                .definitions()
+                .as_slice()
+                .iter()
+                .find(|definition| definition.name == *name)
+                .and_then(|definition| {
+                    wbs.attribute_by_id(code, definition.id)
+                        .filter(|old| *old != value.as_str())
+                        .map(|old| {
+                            vec![CellEdit {
+                                code: code.clone(),
+                                attribute_id: definition.id,
+                                before: old.to_owned(),
+                                after: value.clone(),
+                            }]
+                        })
+                })
+                .unwrap_or_default();
+        }
+        Edit::Package { code, values } => (code, values),
+    };
+    wbs.definitions()
+        .as_slice()
+        .iter()
+        .zip(values)
+        .filter_map(|(definition, after)| {
+            wbs.attribute_by_id(code, definition.id)
+                .filter(|before| *before != after)
+                .map(|before| CellEdit {
+                    code: code.clone(),
+                    attribute_id: definition.id,
+                    before: before.to_owned(),
+                    after: after.clone(),
+                })
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
-use super::project::{Project, ProjectState};
-use crate::model::{AttributeDefinitions, AttributeId, CellEdit, WorkBreakdownStructure};
+use super::project::{Edit, Project, ProjectState};
+use crate::model::{AttributeDefinitions, AttributeId, WorkBreakdownStructure};
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_menu_bar::{KeyAction, MenuBar};
 use crate::ui::components::stdwidget_value_editor::{
@@ -224,25 +224,6 @@ impl WorkspaceState {
         self.shell.menu.open_menu = None;
         self.shell.menu.focused_target = Some(FocusTarget::Window(control));
     }
-
-    fn apply_pending_edit(
-        &self,
-        candidate: &mut WorkBreakdownStructure,
-    ) -> Result<Vec<CellEdit>, String> {
-        let Some(editor) = &self.value_editor.draft else {
-            return Ok(Vec::new());
-        };
-        let editor = canonical_editor(editor, &self.project.definitions)?;
-        let AttributeTarget::Existing { code, name } = &editor.target else {
-            return Err("Finish the current editor before inserting a row.".to_owned());
-        };
-        let mut changes = editor_changes(&editor, candidate);
-        candidate
-            .set_attribute(code, name, editor.value.clone())
-            .map_err(|error| error.to_string())?;
-        normalize_history_changes(&mut changes, candidate);
-        Ok(changes)
-    }
 }
 
 impl Workspace for WorkspaceState {
@@ -362,24 +343,23 @@ impl Workspace for WorkspaceState {
             .selected
             .as_ref()
             .ok_or("No work package is selected.")?;
-        let mut candidate = self
-            .project
-            .wbs
-            .clone()
-            .ok_or("The work breakdown is no longer available.")?;
-        let changes = self.apply_pending_edit(&mut candidate)?;
-        let insertion = if parent {
-            candidate.insert_parent(code)
-        } else {
-            candidate.insert_first_child(code)
+        if self.project.wbs.is_none() {
+            return Err("The work breakdown is no longer available.".to_owned());
         }
-        .map_err(|error| error.to_string())?;
-        self.project.wbs = Some(candidate);
-        self.project.undo_history.record(changes);
-        self.project
-            .undo_history
-            .remap_codes(&insertion.changed_codes);
-        self.table.selected = Some(insertion.inserted_code);
+        let pending = self
+            .value_editor
+            .draft
+            .as_ref()
+            .map(|editor| {
+                editor
+                    .canonical(&self.project.definitions)
+                    .map(project_edit)
+            })
+            .transpose()?;
+        if matches!(pending, Some(Edit::Package { .. })) {
+            return Err("Finish the current editor before inserting a row.".to_owned());
+        }
+        self.table.selected = Some(self.project.insert_row(code, parent, pending.as_ref())?);
         Ok(())
     }
 
@@ -389,30 +369,15 @@ impl Workspace for WorkspaceState {
             .draft
             .as_ref()
             .ok_or("No attribute editor is open.")?;
-        let editor = canonical_editor(editor, &self.project.definitions)?;
-        let wbs = self
-            .project
-            .wbs
-            .as_mut()
-            .ok_or("The work breakdown is no longer available.")?;
-        let mut changes = editor_changes(&editor, wbs);
-        match &editor.target {
-            AttributeTarget::Existing { code, name } => {
-                wbs.set_attribute(code, name, editor.value.clone())
-            }
-            AttributeTarget::Package { code, values } => wbs.set_attributes(code, values.clone()),
-        }
-        .map_err(|error| error.to_string())?;
-        normalize_history_changes(&mut changes, wbs);
-        self.project.undo_history.record(changes);
-        Ok(())
+        let edit = project_edit(editor.canonical(&self.project.definitions)?);
+        self.project.save_edit(&edit)
     }
 
     fn can_undo(&self) -> bool {
         if self.value_editor.draft.is_some() {
             self.value_editor.can_undo()
         } else {
-            self.project.undo_history.can_undo()
+            self.project.can_undo()
         }
     }
 
@@ -420,100 +385,19 @@ impl Workspace for WorkspaceState {
         if self.value_editor.draft.is_some() {
             return Ok(self.value_editor.undo());
         }
-        if !self.project.undo_history.can_undo() {
-            return Ok(false);
-        }
-        let wbs = self
-            .project
-            .wbs
-            .as_mut()
-            .ok_or("The work breakdown is no longer available.")?;
-        self.project
-            .undo_history
-            .undo(wbs)
-            .map_err(|error| error.to_string())?;
-        Ok(true)
+        self.project.undo()
     }
 }
 
-fn canonical_editor(
-    editor: &AttributeEditor,
-    definitions: &AttributeDefinitions,
-) -> Result<AttributeEditor, String> {
-    let mut editor = editor.clone();
-    match &mut editor.target {
-        AttributeTarget::Existing { name, .. } => {
-            let definition = definitions
-                .as_slice()
-                .iter()
-                .find(|definition| definition.name == *name)
-                .ok_or_else(|| format!("Attribute '{name}' is no longer available."))?;
-            editor.value = crate::ui::number_locale::parse(&definition.kind, &editor.value)
-                .map_err(|error| format!("'{name}': {error}"))?;
-        }
-        AttributeTarget::Package { values, .. } => {
-            if values.len() != definitions.as_slice().len() {
-                return Err("The package attribute fields are no longer available.".to_owned());
-            }
-            for (definition, value) in definitions.as_slice().iter().zip(values.iter_mut()) {
-                *value = crate::ui::number_locale::parse(&definition.kind, value)
-                    .map_err(|error| format!("'{}': {error}", definition.name))?;
-            }
-        }
+fn project_edit(editor: AttributeEditor) -> Edit {
+    match editor.target {
+        AttributeTarget::Existing { code, name } => Edit::Single {
+            code,
+            name,
+            value: editor.value,
+        },
+        AttributeTarget::Package { code, values } => Edit::Package { code, values },
     }
-    Ok(editor)
-}
-
-fn editor_changes(editor: &AttributeEditor, wbs: &WorkBreakdownStructure) -> Vec<CellEdit> {
-    let (code, values) = match &editor.target {
-        AttributeTarget::Existing { code, name } => {
-            return wbs
-                .definitions()
-                .as_slice()
-                .iter()
-                .find(|definition| definition.name == *name)
-                .and_then(|definition| {
-                    wbs.attribute_by_id(code, definition.id)
-                        .filter(|old| *old != editor.value)
-                        .map(|old| {
-                            vec![CellEdit {
-                                code: code.clone(),
-                                attribute_id: definition.id,
-                                before: old.to_owned(),
-                                after: editor.value.clone(),
-                            }]
-                        })
-                })
-                .unwrap_or_default();
-        }
-
-        AttributeTarget::Package { code, values } => (code, values),
-    };
-    wbs.definitions()
-        .as_slice()
-        .iter()
-        .zip(values)
-        .filter_map(|(definition, after)| {
-            wbs.attribute_by_id(code, definition.id)
-                .filter(|before| *before != after)
-                .map(|before| CellEdit {
-                    code: code.clone(),
-                    attribute_id: definition.id,
-                    before: before.to_owned(),
-                    after: after.clone(),
-                })
-        })
-        .collect()
-}
-
-fn normalize_history_changes(changes: &mut Vec<CellEdit>, wbs: &WorkBreakdownStructure) {
-    for edit in changes.iter_mut() {
-        edit.after = wbs
-            .attribute_by_id(&edit.code, edit.attribute_id)
-            .expect("successfully saved attribute exists")
-            .to_owned();
-    }
-    changes.retain(|edit| edit.before != edit.after);
 }
 
 #[cfg(test)]

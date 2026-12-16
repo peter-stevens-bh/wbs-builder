@@ -2077,13 +2077,14 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
             .attribute(&root, "Abstract"),
         Some("No")
     );
-    let _ = app.update(Message::View(ViewEvent::Table(
+    let task = app.update(crate::view::route_event(ViewEvent::Table(
         TableEvent::ToggleAttribute {
             package_id: package_id(&app, &root),
             attribute_id: attribute_id(&app, "Abstract"),
             value: true,
         },
     )));
+    assert_eq!(task.units(), 1);
     assert_eq!(
         app.workspace
             .project
@@ -2170,7 +2171,7 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
             value: value.into(),
         }))
     };
-    let _ = app.update(select("Open"));
+    assert_eq!(app.update(select("Open")).units(), 1);
     assert_eq!(
         app.workspace
             .project
@@ -2206,7 +2207,7 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
         attribute_id: attribute_id(&app, "Amount"),
         value: "invalid".into(),
     })));
-    let _ = app.update(select("Done"));
+    assert_eq!(app.update(select("Done")).units(), 1);
     assert!(app.workspace.attribute_error.is_some());
     assert_eq!(
         app.workspace

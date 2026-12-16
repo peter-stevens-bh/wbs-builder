@@ -35,6 +35,33 @@ pub(crate) struct AttributeEditor {
     pub(crate) value: String,
 }
 
+impl AttributeEditor {
+    pub(crate) fn canonical(&self, definitions: &AttributeDefinitions) -> Result<Self, String> {
+        let mut editor = self.clone();
+        match &mut editor.target {
+            AttributeTarget::Existing { name, .. } => {
+                let definition = definitions
+                    .as_slice()
+                    .iter()
+                    .find(|definition| definition.name == *name)
+                    .ok_or_else(|| format!("Attribute '{name}' is no longer available."))?;
+                editor.value = crate::ui::number_locale::parse(&definition.kind, &editor.value)
+                    .map_err(|error| format!("'{name}': {error}"))?;
+            }
+            AttributeTarget::Package { values, .. } => {
+                if values.len() != definitions.as_slice().len() {
+                    return Err("The package attribute fields are no longer available.".to_owned());
+                }
+                for (definition, value) in definitions.as_slice().iter().zip(values.iter_mut()) {
+                    *value = crate::ui::number_locale::parse(&definition.kind, value)
+                        .map_err(|error| format!("'{}': {error}", definition.name))?;
+                }
+            }
+        }
+        Ok(editor)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) draft: Option<AttributeEditor>,

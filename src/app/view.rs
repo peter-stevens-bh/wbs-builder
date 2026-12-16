@@ -1,4 +1,5 @@
 use super::workspace::{self, WorkspaceState};
+use crate::model::{AttributeId, WorkPackageId};
 use crate::ui::components::stdwidget_value_editor::Event as EditorEvent;
 use crate::ui::components::stdwidget_wbs_table::{
     Event as TableEvent, Outcome as TableOutcome, WbsTable,
@@ -26,54 +27,45 @@ impl WorkspaceState {
                 package_id,
                 attribute_id,
                 value,
-            } => {
-                let Some((code, name)) = self.cell_address(package_id, attribute_id) else {
-                    return Task::none();
-                };
-                let focus = self.select_attribute(code.clone(), name.clone());
-                if self.editing_attribute(&code, &name) {
-                    focus.chain(self.update_value_editor(EditorEvent::AttributeInput(value)))
-                } else {
-                    focus
-                }
-            }
+            } => self.update_table_cell(package_id, attribute_id, value, false),
             TableOutcome::ToggleAttribute {
                 package_id,
                 attribute_id,
                 value,
-            } => {
-                let Some((code, name)) = self.cell_address(package_id, attribute_id) else {
-                    return Task::none();
-                };
-                let focus = self.select_attribute(code.clone(), name.clone());
-                if self.editing_attribute(&code, &name) {
-                    focus
-                        .chain(self.update_value_editor(EditorEvent::AttributeInput(
-                            if value { "Yes" } else { "No" }.into(),
-                        )))
-                        .chain(self.save_attribute())
-                } else {
-                    focus
-                }
-            }
+            } => self.update_table_cell(
+                package_id,
+                attribute_id,
+                if value { "Yes" } else { "No" }.into(),
+                true,
+            ),
             TableOutcome::ChooseAttribute {
                 package_id,
                 attribute_id,
                 value,
-            } => {
-                let Some((code, name)) = self.cell_address(package_id, attribute_id) else {
-                    return Task::none();
-                };
-                let focus = self.select_attribute(code.clone(), name.clone());
-                if self.editing_attribute(&code, &name) {
-                    focus
-                        .chain(self.update_value_editor(EditorEvent::AttributeInput(value)))
-                        .chain(self.save_attribute())
-                } else {
-                    focus
-                }
-            }
+            } => self.update_table_cell(package_id, attribute_id, value, true),
             TableOutcome::SaveAttribute => self.save_attribute(),
+        }
+    }
+
+    fn update_table_cell(
+        &mut self,
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+        value: String,
+        save: bool,
+    ) -> Task<workspace::Message> {
+        let Some((code, name)) = self.cell_address(package_id, attribute_id) else {
+            return Task::none();
+        };
+        let focus = self.select_attribute(code.clone(), name.clone());
+        if !self.editing_attribute(&code, &name) {
+            return focus;
+        }
+        let update = focus.chain(self.update_value_editor(EditorEvent::AttributeInput(value)));
+        if save {
+            update.chain(self.save_attribute())
+        } else {
+            update
         }
     }
 }

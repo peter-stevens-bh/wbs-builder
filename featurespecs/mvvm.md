@@ -49,7 +49,7 @@ task is unnecessary; do not introduce a ViewModel for every widget.
    handles it and returns an outcome. Run focused tests after each extraction;
    preserve keyboard, modal and undo behavior.
 
-4. **Clarify workspace routing.** Reduce
+4. **Done - clarify workspace routing.** Reduce
    [workspace.rs](../src/app/workspace.rs) to delegation and cross-feature
    decisions. Preserve `Element::map` and `Task::map` at every boundary.
    **Before -> after:** mixed local and cross-feature branches -> explicit child
@@ -162,3 +162,24 @@ races, subscription identity and browser callback lifetime.
 - Final validation: formatting, 159 Rust tests, strict native and WebAssembly
   Clippy, and the WebAssembly build passed. Interactive native and browser
   verification remains outstanding, as recorded in step 2.
+
+## Step 4: workspace routing
+
+- The value editor canonicalizes its own locale-aware drafts. The workspace
+  translates those drafts into UI-independent project edits, then delegates
+  saving, atomic insertion and committed undo to
+  [ProjectState](../src/app/project.rs). It retains selection, draft-undo and
+  cross-feature coordination. A failed insertion still leaves the WBS and
+  history unchanged.
+- Table input, toggle and choice outcomes now share one workspace coordination
+  path. A table event maps through `view::Event::Table` and
+  `workspace::Message::Table`, reaches the table update, and then routes its
+  outcome to the value editor; focus and save tasks remain chained and mapped
+  back through `App::update`. Modal guards and stale-ID checks remain in place.
+- Existing tests cover atomic saves, insertion, undo, stale events and modal
+  dispatch. Added task-unit assertions for successful toggle and choice saves
+  and for a rejected cell switch; these verify that focus operations reach the
+  app, not that focus is visually correct.
+- `cargo fmt --all -- --check`, `cargo test --locked` (159 tests), strict native
+  and WebAssembly Clippy, and native and WebAssembly builds passed. No new
+  interactive verification was performed; the limitations in step 2 remain.
