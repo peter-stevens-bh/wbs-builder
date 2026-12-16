@@ -5,5 +5,6 @@ dist/
 !/.specify/memory/
 /.specify/memory/*
 !/.specify/memory/constitution.md
-.github/
+/.github/*
+!/.github/skills/
 specs

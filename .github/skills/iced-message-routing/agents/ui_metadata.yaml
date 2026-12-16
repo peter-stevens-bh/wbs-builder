@@ -1,0 +1,3 @@
+interface:
+  display_name: "Iced Message Routing"
+  short_description: "Iced Message Routing for Iced 0.14"
