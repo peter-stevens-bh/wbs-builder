@@ -32,7 +32,7 @@ impl WorkspaceState {
                 };
                 let focus = self.select_attribute(code.clone(), name.clone());
                 if self.editing_attribute(&code, &name) {
-                    self.update_value_editor(EditorEvent::AttributeInput(value))
+                    focus.chain(self.update_value_editor(EditorEvent::AttributeInput(value)))
                 } else {
                     focus
                 }
@@ -47,10 +47,11 @@ impl WorkspaceState {
                 };
                 let focus = self.select_attribute(code.clone(), name.clone());
                 if self.editing_attribute(&code, &name) {
-                    self.update_value_editor(EditorEvent::AttributeInput(
-                        if value { "Yes" } else { "No" }.into(),
-                    ))
-                    .chain(self.save_attribute())
+                    focus
+                        .chain(self.update_value_editor(EditorEvent::AttributeInput(
+                            if value { "Yes" } else { "No" }.into(),
+                        )))
+                        .chain(self.save_attribute())
                 } else {
                     focus
                 }
@@ -65,7 +66,8 @@ impl WorkspaceState {
                 };
                 let focus = self.select_attribute(code.clone(), name.clone());
                 if self.editing_attribute(&code, &name) {
-                    self.update_value_editor(EditorEvent::AttributeInput(value))
+                    focus
+                        .chain(self.update_value_editor(EditorEvent::AttributeInput(value)))
                         .chain(self.save_attribute())
                 } else {
                     focus

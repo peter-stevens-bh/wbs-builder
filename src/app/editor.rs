@@ -253,7 +253,7 @@ impl WorkspaceState {
         if let Some((code, name)) = next.map(|index| cells[index].clone()) {
             let focus = self.select_attribute(code.clone(), name.clone());
             if self.editing_attribute(&code, &name) {
-                return iced::widget::operation::focus("attribute-editor");
+                return focus.chain(iced::widget::operation::focus("attribute-editor"));
             }
             return focus;
         }

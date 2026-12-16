@@ -10,7 +10,7 @@ Target: App handles window controls and delegates to a workspace; components own
 
 5. **Done — complete the definitions editor boundary.** Keep its existing draft and outcomes, but move its remaining controller behavior out of App. Preserve atomic saves and cancellation.
 
-6. Route events and tasks. Explicitly delegate updates and map child tasks at every boundary. Review currently discarded tasks and preserve native and browser import completion paths.
+6. **Done — route events and tasks.** Explicitly delegate updates and map child tasks at every boundary. Review currently discarded tasks and preserve native and browser import completion paths.
 
 7. Verify each slice. Run focused tests after each extraction; finish with formatting, full tests, Clippy, and a WebAssembly build. Exercise focus, keyboard, dialogs, undo, resizing and import on native and browser where possible.
 
@@ -118,3 +118,16 @@ stable IDs. Step 1 did not change identity; the migration was made in step 2.
 - Modal coordination and focus tasks remain with the workspace. A broader
   event and task-routing review and interactive verification remain in steps
   6 and 7.
+
+## Step 6: event and task routing
+
+- Menu, definitions, table, tree and value-editor events are mapped into shell
+  events and explicitly delegated by App to the workspace and relevant
+  component. Components return synchronous outcomes; workspace tasks are
+  mapped into App messages.
+- Selection and save tasks are retained when subsequent editor updates or
+  focus operations are required rather than being discarded.
+- Native file selection returns `ImportSelected` through the workspace task;
+  browser callbacks are consumed by `PollImport`. Both use the same import
+  result handler. Browser interaction still needs manual verification in
+  step 7.

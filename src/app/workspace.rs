@@ -154,7 +154,9 @@ impl WorkspaceState {
         {
             pending = self.save_attribute();
             if self.value_editor.draft.is_some() {
-                return ActionOutcome::Handled(iced::widget::operation::focus("attribute-editor"));
+                return ActionOutcome::Handled(
+                    pending.chain(iced::widget::operation::focus("attribute-editor")),
+                );
             }
         }
         if action == Action::Execute(CommandId::Undo)

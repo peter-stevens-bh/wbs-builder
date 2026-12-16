@@ -669,6 +669,53 @@ fn opening_row_menu_without_pointer_preserves_selection() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn import_request_task_and_completion_route_through_workspace() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = app.update(crate::view::route_event(ViewEvent::Menu(
+        crate::ui::components::stdwidget_menu_bar::Message::Action(Action::Toggle(MenuId::File)),
+    )));
+    let request = app.update(crate::view::route_event(ViewEvent::Menu(
+        crate::ui::components::stdwidget_menu_bar::Message::Action(Action::Execute(
+            CommandId::Import,
+        )),
+    )));
+    assert_eq!(request.units(), 1);
+    assert_eq!(app.workspace.import_status, ImportStatus::Idle);
+
+    let picker = app.update(Message::Workspace(workspace::Message::OpenImport));
+    assert_eq!(picker.units(), 1);
+    assert_eq!(app.workspace.import_status, ImportStatus::Reading);
+    let _ = app.update(Message::Workspace(workspace::Message::ImportSelected(Err(
+        "No workbook was selected.".into(),
+    ))));
+    assert_eq!(app.workspace.import_status, ImportStatus::Error);
+    assert_eq!(
+        app.workspace.import_error.as_deref(),
+        Some("No workbook was selected.")
+    );
+}
+
+#[test]
+fn definition_focus_and_pointer_release_tasks_reach_app() {
+    let mut app = attribute_app();
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let insert = crate::view::route_event(ViewEvent::Definition(definitions_editor::Event::Insert));
+    assert!(matches!(
+        &insert,
+        Message::Workspace(workspace::Message::Definition(
+            definitions_editor::Event::Insert
+        ))
+    ));
+    assert_eq!(app.update(insert).units(), 1);
+    assert_eq!(
+        app.update(Message::Workspace(workspace::Message::PointerReleased))
+            .units(),
+        1
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.workspace.import_status = ImportStatus::Reading;
