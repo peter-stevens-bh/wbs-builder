@@ -1,0 +1,3 @@
+interface:
+  display_name: "Iced ELM MVVM Architecture"
+  short_description: "Design and refactor modular Iced 0.14 Rust applications"
