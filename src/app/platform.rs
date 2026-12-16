@@ -1,19 +1,16 @@
-use super::events::{forward_definitions_key, forward_editor_escape, forward_event};
-use super::workspace::Workspace;
-use super::{App, Message};
+use super::workspace::{self, Workspace, WorkspaceState};
 use crate::import::parse_xls;
 use crate::model::WorkBreakdownStructure;
 use crate::ui::ImportStatus;
-use iced::{Subscription, Task, window};
-use std::time::Duration;
+use iced::Task;
 
-impl App {
-    pub(super) fn open_import(&mut self) -> Task<Message> {
-        if self.workspace.import_status == ImportStatus::Reading {
+impl WorkspaceState {
+    pub(super) fn open_import(&mut self) -> Task<workspace::Message> {
+        if self.import_status == ImportStatus::Reading {
             return Task::none();
         }
         self.shell.open_menu = None;
-        self.workspace.import_status = ImportStatus::Reading;
+        self.import_status = ImportStatus::Reading;
         #[cfg(target_arch = "wasm32")]
         {
             crate::startup::open_file_picker();
@@ -21,68 +18,10 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Task::perform(crate::startup::pick_workbook(), Message::ImportSelected)
-        }
-    }
-
-    pub(super) fn first_frame(&mut self) -> Task<Message> {
-        if !self.frame_seen {
-            self.frame_seen = true;
-            (self.on_ready)();
-            #[cfg(target_os = "windows")]
-            return window::oldest().map(Message::WindowIdentified);
-        }
-        Task::none()
-    }
-
-    pub(crate) fn subscription(&self) -> Subscription<Message> {
-        let events = iced::event::listen_with(forward_event);
-        // TextInput captures Escape to unfocus, but the modal must also close.
-        let editor_escape =
-            if self.workspace.attribute_editor.is_some() || self.shell.attributes_open {
-                iced::event::listen_with(forward_editor_escape)
-            } else {
-                Subscription::none()
-            };
-        let definitions_keys = if self.shell.attributes_open {
-            iced::event::listen_with(forward_definitions_key)
-        } else {
-            Subscription::none()
-        };
-        let import_poll =
-            iced::time::every(Duration::from_millis(100)).map(|_| Message::PollImport);
-        let browser_undo = crate::startup::undo_subscription().map(|_| Message::Undo);
-        if self.frame_seen {
-            Subscription::batch([
-                events,
-                import_poll,
-                editor_escape,
-                definitions_keys,
-                browser_undo,
-            ])
-        } else {
-            Subscription::batch([
-                events,
-                import_poll,
-                editor_escape,
-                definitions_keys,
-                browser_undo,
-                window::frames().map(|_| Message::FirstFrame),
-            ])
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    pub(super) fn window_action(
-        &self,
-        action: impl FnOnce(window::Id) -> Task<Message>,
-    ) -> Task<Message> {
-        match self.window_id {
-            Some(id) => action(id),
-            None => {
-                eprintln!("Cannot perform window action: the window is not available.");
-                Task::none()
-            }
+            Task::perform(
+                crate::startup::pick_workbook(),
+                workspace::Message::ImportSelected,
+            )
         }
     }
 
@@ -93,15 +32,15 @@ impl App {
         {
             Ok(()) => {}
             Err(error) => {
-                self.workspace.import_status = ImportStatus::Error;
-                self.workspace.import_error = Some(error);
+                self.import_status = ImportStatus::Error;
+                self.import_error = Some(error);
             }
         }
     }
 
     pub(super) fn apply_imported_wbs(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String> {
-        self.workspace.import(wbs)?;
-        if self.workspace.attribute_editor.is_some() {
+        self.import(wbs)?;
+        if self.attribute_editor.is_some() {
             self.close_attribute_editor();
         }
         Ok(())

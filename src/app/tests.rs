@@ -15,14 +15,14 @@ fn application_uses_injected_project_definitions() {
     let mut app = App::new(|| {}, |_| {}, project);
 
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
-    assert!(app.shell.attributes_open);
+    assert!(app.workspace.shell.attributes_open);
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Renamed".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         app.workspace.project.definitions.as_slice()[0].name,
         "Renamed"
@@ -35,17 +35,17 @@ fn title_bar_switches_both_ways_from_view_menu() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.window_id = Some(window::Id::unique());
 
-    assert!(!app.shell.expanded);
+    assert!(!app.workspace.shell.expanded);
     let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
         MenuId::View,
     ))));
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleExpanded,
     ))));
-    assert!(app.shell.expanded);
-    assert_eq!(app.shell.open_menu, None);
+    assert!(app.workspace.shell.expanded);
+    assert_eq!(app.workspace.shell.open_menu, None);
     assert_eq!(
-        app.shell.focused_target,
+        app.workspace.shell.focused_target,
         Some(FocusTarget::Menu(MenuId::View))
     );
 
@@ -55,15 +55,15 @@ fn title_bar_switches_both_ways_from_view_menu() {
     let _ = app.update(Message::View(ViewEvent::Action(Action::MoveCommand(true))));
     let _ = app.update(Message::View(ViewEvent::Action(Action::MoveCommand(true))));
     assert_eq!(
-        app.shell.focused_target,
+        app.workspace.shell.focused_target,
         Some(FocusTarget::Command(CommandId::ToggleExpanded))
     );
     let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
-    assert!(!app.shell.expanded);
-    assert_eq!(app.shell.open_menu, None);
-    reduce(&mut app.shell, Action::FocusEntered(true));
-    reduce(&mut app.shell, Action::Tab(false));
-    assert_eq!(app.shell.focused_target, None);
+    assert!(!app.workspace.shell.expanded);
+    assert_eq!(app.workspace.shell.open_menu, None);
+    reduce(&mut app.workspace.shell, Action::FocusEntered(true));
+    reduce(&mut app.workspace.shell, Action::Tab(false));
+    assert_eq!(app.workspace.shell.focused_target, None);
 }
 
 #[cfg(target_os = "windows")]
@@ -76,14 +76,14 @@ fn title_bar_does_not_change_without_window_or_view_menu() {
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleExpanded,
     ))));
-    assert!(!app.shell.expanded);
+    assert!(!app.workspace.shell.expanded);
 
     app.window_id = Some(window::Id::unique());
-    app.shell.open_menu = None;
+    app.workspace.shell.open_menu = None;
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleExpanded,
     ))));
-    assert!(!app.shell.expanded);
+    assert!(!app.workspace.shell.expanded);
 }
 
 #[test]
@@ -101,18 +101,20 @@ fn failed_import_preserves_existing_work_packages() {
         .unwrap(),
     );
     let before = app.workspace.project.wbs.clone();
-    app.apply_import_result(Err("Selected file could not be read.".to_owned()));
+    app.workspace
+        .apply_import_result(Err("Selected file could not be read.".to_owned()));
     assert_eq!(app.workspace.project.wbs, before);
     assert_eq!(app.workspace.import_status, ImportStatus::Error);
     assert!(app.workspace.import_error.is_some());
-    app.apply_import_result(Ok(b"not a workbook".to_vec()));
+    app.workspace
+        .apply_import_result(Ok(b"not a workbook".to_vec()));
     assert_eq!(app.workspace.project.wbs, before);
     assert_eq!(app.workspace.import_status, ImportStatus::Error);
 }
 
 fn attribute_app() -> App {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
-    app.apply_import_result(Ok(include_bytes!(concat!(
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
     ))
@@ -152,7 +154,7 @@ fn nested_table_and_definition_events_preserve_modal_dispatch() {
     );
 
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
-    assert!(app.shell.attributes_open);
+    assert!(app.workspace.shell.attributes_open);
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
         code,
     ))));
@@ -160,7 +162,33 @@ fn nested_table_and_definition_events_preserve_modal_dispatch() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
     )));
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
+}
+
+#[test]
+fn workspace_messages_respect_definition_modal_and_restore_focus() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    assert!(app.workspace.shell.attributes_open);
+    let _ = app.update(Message::Workspace(workspace::Message::Table(
+        TableEvent::EditAttribute {
+            code,
+            name: "Abstract".into(),
+        },
+    )));
+    assert!(app.workspace.attribute_editor.is_none());
+
+    let _ = app.update(crate::view::route_event(ViewEvent::Definition(
+        definitions_editor::Event::Cancel,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(app.workspace.definitions_draft.is_none());
+    assert_eq!(
+        app.workspace.shell.focused_target,
+        Some(FocusTarget::Menu(MenuId::Edit))
+    );
 }
 
 #[test]
@@ -371,9 +399,10 @@ fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
         "Draft"
     );
     let replacement = app.workspace.project.wbs.clone().unwrap();
-    app.apply_import_result(Err("cancelled".to_owned()));
+    app.workspace
+        .apply_import_result(Err("cancelled".to_owned()));
     assert!(app.workspace.table.selected.is_some());
-    app.apply_imported_wbs(replacement).unwrap();
+    app.workspace.apply_imported_wbs(replacement).unwrap();
     assert!(app.workspace.table.selected.is_none());
     assert!(app.workspace.table.context_menu.is_none());
 }
@@ -401,11 +430,13 @@ fn opening_row_menu_without_pointer_preserves_selection() {
 fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.workspace.import_status = ImportStatus::Reading;
-    let _ = app.update(Message::ImportSelected(Ok(include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test_resources/import_valid.xlsx"
-    ))
-    .to_vec())));
+    let _ = app.update(Message::Workspace(workspace::Message::ImportSelected(Ok(
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/test_resources/import_valid.xlsx"
+        ))
+        .to_vec(),
+    ))));
     assert_eq!(app.workspace.import_status, ImportStatus::Imported);
     assert_eq!(
         app.workspace.project.wbs.as_ref().unwrap().iter().count(),
@@ -417,7 +448,9 @@ fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
         "The selected workbook could not be read.",
     ] {
         app.workspace.import_status = ImportStatus::Reading;
-        let _ = app.update(Message::ImportSelected(Err(error.to_owned())));
+        let _ = app.update(Message::Workspace(workspace::Message::ImportSelected(Err(
+            error.to_owned(),
+        ))));
         assert_eq!(app.workspace.project.wbs, before);
         assert_eq!(app.workspace.import_status, ImportStatus::Error);
         assert_eq!(app.workspace.import_error.as_deref(), Some(error));
@@ -631,7 +664,7 @@ fn undo_distinguishes_draft_from_committed_edits() {
             .attribute(&code, "Abstract"),
         Some("Project")
     );
-    assert!(!app.can_undo());
+    assert!(!app.workspace.can_undo());
 }
 
 #[test]
@@ -667,7 +700,7 @@ fn tab_commits_current_cell_before_selecting_the_next() {
             .attribute(&code, "Abstract"),
         Some("Changed")
     );
-    assert!(app.editing_attribute(&code, "Description"));
+    assert!(app.workspace.editing_attribute(&code, "Description"));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Draft".into()),
     )));
@@ -684,7 +717,7 @@ fn tab_commits_current_cell_before_selecting_the_next() {
             .attribute(&code, "Description"),
         Some("Draft")
     );
-    assert!(app.editing_attribute(&code, "Abstract"));
+    assert!(app.workspace.editing_attribute(&code, "Abstract"));
 }
 
 #[test]
@@ -721,7 +754,7 @@ fn input_from_another_cell_cannot_overwrite_the_active_cell() {
             .attribute(&code, "Abstract"),
         Some("Changed")
     );
-    assert!(app.editing_attribute(&code, "Description"));
+    assert!(app.workspace.editing_attribute(&code, "Description"));
     assert_eq!(
         app.workspace.attribute_editor.as_ref().unwrap().value,
         "New description"
@@ -751,7 +784,7 @@ fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
         )));
         let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     }
-    app.apply_import_result(Err("Cancelled".into()));
+    app.workspace.apply_import_result(Err("Cancelled".into()));
     for expected in ["First", "Project"] {
         let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
             MenuId::Edit,
@@ -769,7 +802,7 @@ fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
             Some(expected)
         );
     }
-    assert!(!app.can_undo());
+    assert!(!app.workspace.can_undo());
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
         code,
         name: "Abstract".into(),
@@ -778,12 +811,12 @@ fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
         ValueEvent::AttributeInput("New".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    app.apply_import_result(Ok(include_bytes!(concat!(
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
     ))
     .to_vec()));
-    assert!(!app.can_undo());
+    assert!(!app.workspace.can_undo());
 }
 
 #[test]
@@ -814,7 +847,7 @@ fn failed_undo_reports_error_and_keeps_history() {
         .unwrap()
         .set_attribute(&code, "Abstract", "Other".into())
         .unwrap();
-    let _ = app.undo();
+    let _ = app.workspace.undo();
     assert!(
         app.workspace
             .attribute_error
@@ -831,7 +864,7 @@ fn failed_undo_reports_error_and_keeps_history() {
             .attribute(&code, "Abstract"),
         Some("Other")
     );
-    assert!(app.can_undo());
+    assert!(app.workspace.can_undo());
 }
 
 #[test]
@@ -860,7 +893,7 @@ fn package_edit_undo_restores_all_changed_fields_together() {
         )));
     }
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    let _ = app.undo();
+    let _ = app.workspace.undo();
     assert_eq!(app.workspace.project.wbs, before);
 }
 
@@ -1028,12 +1061,13 @@ fn column_widths_survive_view_switches_additions_and_failed_imports() {
         app.workspace.table.column_widths,
         [500.0, 240.0, 240.0, 240.0]
     );
-    app.apply_import_result(Err("Cancelled".to_owned()));
+    app.workspace
+        .apply_import_result(Err("Cancelled".to_owned()));
     assert_eq!(
         app.workspace.table.column_widths,
         [500.0, 240.0, 240.0, 240.0]
     );
-    app.apply_import_result(Ok(include_bytes!(concat!(
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
     ))
@@ -1042,7 +1076,7 @@ fn column_widths_survive_view_switches_additions_and_failed_imports() {
         app.workspace.table.column_widths,
         [defaults[0], defaults[1], defaults[2], 240.0]
     );
-    assert_eq!(app.shell.view_mode, ViewMode::Tree);
+    assert_eq!(app.workspace.shell.view_mode, ViewMode::Tree);
 }
 
 #[test]
@@ -1085,7 +1119,7 @@ fn package_editor_escape_discards_all_drafts() {
     ));
     assert_eq!(app.workspace.project.wbs, before);
     assert!(app.workspace.attribute_editor.is_none());
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         &app.workspace.project.definitions,
         before.as_ref().unwrap().definitions()
@@ -1215,7 +1249,7 @@ fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
                 .error
                 .is_some()
         );
-        assert!(app.shell.attributes_open);
+        assert!(app.workspace.shell.attributes_open);
         assert_eq!(app.workspace.project.wbs, before);
     }
     let _ = app.update(Message::View(ViewEvent::Definition(
@@ -1232,7 +1266,7 @@ fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         app.workspace
             .project
@@ -1272,7 +1306,7 @@ fn cancelling_attribute_edits_does_not_change_data() {
     let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
         MenuId::Help,
     ))));
-    assert_eq!(app.shell.open_menu, Some(MenuId::Help));
+    assert_eq!(app.workspace.shell.open_menu, Some(MenuId::Help));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
     assert_eq!(app.workspace.project.wbs, before);
     assert!(app.workspace.attribute_editor.is_none());
@@ -1299,7 +1333,7 @@ fn cancelling_attribute_edits_does_not_change_data() {
     ));
     assert_eq!(app.workspace.project.wbs, before);
     assert!(app.workspace.attribute_editor.is_none());
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         &app.workspace.project.definitions,
         before.as_ref().unwrap().definitions()
@@ -1320,7 +1354,7 @@ fn attribute_definitions_can_be_saved_without_a_workbook() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         app.workspace.project.definitions.as_slice()[0].name,
         "Owner"
@@ -1533,7 +1567,7 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
         wbs.iter()
             .all(|node| !node.content.attributes().contains_key(&removed_id))
     );
-    assert!(!app.can_undo());
+    assert!(!app.workspace.can_undo());
 }
 
 #[test]
@@ -1582,7 +1616,7 @@ fn removing_last_definition_discards_its_history_and_works_without_a_workbook() 
             .iter()
             .all(|node| node.content.attributes().is_empty())
     );
-    assert!(!app.can_undo());
+    assert!(!app.workspace.can_undo());
     assert_eq!(app.workspace.table.column_widths.len(), 1);
 
     let mut empty_app = App::new(|| {}, |_| {}, project::ProjectState::default());
@@ -1828,7 +1862,7 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
     }
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     let code = app
         .workspace
         .project
@@ -1893,7 +1927,7 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
             .attribute(&code, "Status"),
         Some("Open")
     );
-    assert!(app.editing_attribute(&code, "Amount"));
+    assert!(app.workspace.editing_attribute(&code, "Amount"));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
 
     let _ = app.update(Message::View(ViewEvent::Tree(
@@ -1967,7 +2001,7 @@ fn currency_values_work_in_both_editors_and_undo() {
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
     }
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     let code = app
         .workspace
         .project
@@ -2110,7 +2144,7 @@ fn number_values_work_in_both_editors_and_undo() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
         code: code.clone(),
         name: "Amount".into(),
@@ -2145,7 +2179,7 @@ fn number_values_work_in_both_editors_and_undo() {
 #[test]
 fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
-    app.apply_import_result(Ok(include_bytes!(concat!(
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
     ))
@@ -2403,7 +2437,7 @@ fn workbook_import_matches_current_names_after_rename() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    app.apply_import_result(Ok(include_bytes!(concat!(
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
     ))
@@ -2462,7 +2496,7 @@ fn package_edit_undo_survives_a_definition_rename() {
         wbs.attribute(&code, "Description"),
         Some("Project description")
     );
-    assert!(!app.can_undo());
+    assert!(!app.workspace.can_undo());
 }
 
 #[test]
@@ -2484,7 +2518,7 @@ fn definition_keyboard_shortcuts_select_insert_and_save() {
         keyboard::Key::Named(keyboard::key::Named::F9),
         keyboard::Modifiers::empty(),
     );
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
         app.workspace
             .project
@@ -2522,7 +2556,7 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
         "/test_resources/import_valid.xlsx"
     ))
     .to_vec();
-    app.apply_import_result(Ok(bytes.clone()));
+    app.workspace.apply_import_result(Ok(bytes.clone()));
     let ids = app
         .workspace
         .project
@@ -2557,7 +2591,7 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
         wbs.root().children()[0].parent().unwrap(),
         wbs.root()
     ));
-    app.apply_import_result(Ok(bytes));
+    app.workspace.apply_import_result(Ok(bytes));
     assert_eq!(
         app.workspace
             .project
@@ -2636,26 +2670,26 @@ fn view_menu_supports_keyboard_navigation() {
 fn view_switching_preserves_data_and_supports_keyboard_activation() {
     let mut app = attribute_app();
     let before = app.workspace.project.wbs.clone();
-    assert_eq!(app.shell.view_mode, ViewMode::Grid);
+    assert_eq!(app.workspace.shell.view_mode, ViewMode::Grid);
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleTree,
     ))));
-    assert_eq!(app.shell.view_mode, ViewMode::Grid);
+    assert_eq!(app.workspace.shell.view_mode, ViewMode::Grid);
     for expected in [ViewMode::Tree, ViewMode::Grid] {
         let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
             MenuId::View,
         ))));
-        app.shell.focused_target = Some(FocusTarget::Command(CommandId::ToggleTree));
+        app.workspace.shell.focused_target = Some(FocusTarget::Command(CommandId::ToggleTree));
         let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
-        assert_eq!(app.shell.view_mode, expected);
-        assert_eq!(app.shell.open_menu, None);
+        assert_eq!(app.workspace.shell.view_mode, expected);
+        assert_eq!(app.workspace.shell.open_menu, None);
         assert_eq!(app.workspace.project.wbs, before);
     }
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleTree,
     ))));
-    assert_eq!(app.shell.view_mode, ViewMode::Grid);
+    assert_eq!(app.workspace.shell.view_mode, ViewMode::Grid);
 }
 
 #[test]
@@ -2711,33 +2745,36 @@ fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
         let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
             CommandId::Attributes,
         ))));
-        assert!(!app.shell.attributes_open);
+        assert!(!app.workspace.shell.attributes_open);
 
         let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
             MenuId::Edit,
         ))));
         let _ = app.update(Message::View(ViewEvent::Action(Action::MoveCommand(true))));
         let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
-        assert!(app.shell.attributes_open);
-        assert_eq!(app.shell.open_menu, None);
-        assert_eq!(app.shell.focused_target, Some(FocusTarget::AttributesClose));
-        assert!(!tab_exits(app.shell, false));
-        assert!(!tab_exits(app.shell, true));
+        assert!(app.workspace.shell.attributes_open);
+        assert_eq!(app.workspace.shell.open_menu, None);
+        assert_eq!(
+            app.workspace.shell.focused_target,
+            Some(FocusTarget::AttributesClose)
+        );
+        assert!(!tab_exits(app.workspace.shell, false));
+        assert!(!tab_exits(app.workspace.shell, true));
 
         let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
             MenuId::View,
         ))));
         let _ = app.update(Message::View(ViewEvent::Action(Action::Tab(false))));
         let _ = app.update(Message::Undo);
-        assert!(app.shell.attributes_open);
-        assert_eq!(app.shell.open_menu, None);
+        assert!(app.workspace.shell.attributes_open);
+        assert_eq!(app.workspace.shell.open_menu, None);
         assert_eq!(app.workspace.project.wbs, before);
         assert_eq!(app.workspace.table.column_widths, widths);
 
         let _ = app.update(Message::View(ViewEvent::Action(Action::CloseAttributes)));
-        assert!(!app.shell.attributes_open);
+        assert!(!app.workspace.shell.attributes_open);
         assert_eq!(
-            app.shell.focused_target,
+            app.workspace.shell.focused_target,
             Some(FocusTarget::Menu(MenuId::Edit))
         );
         assert_eq!(app.workspace.project.wbs, before);
@@ -2761,7 +2798,7 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::Attributes,
     ))));
-    assert!(app.shell.attributes_open);
+    assert!(app.workspace.shell.attributes_open);
     assert!(app.workspace.attribute_editor.is_none());
     assert_eq!(
         app.workspace
@@ -2772,7 +2809,7 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
             .attribute(&code, "Abstract"),
         Some("Updated")
     );
-    assert!(app.can_undo());
+    assert!(app.workspace.can_undo());
     let _ = app.update(Message::Undo);
     assert_eq!(
         app.workspace
@@ -2788,9 +2825,9 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
         keyboard::Key::Named(keyboard::key::Named::Escape),
         keyboard::Modifiers::default(),
     );
-    assert!(!app.shell.attributes_open);
+    assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
-        app.shell.focused_target,
+        app.workspace.shell.focused_target,
         Some(FocusTarget::Menu(MenuId::Edit))
     );
     let _ = app.update(Message::Undo);

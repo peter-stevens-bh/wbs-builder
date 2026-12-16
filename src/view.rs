@@ -1,3 +1,4 @@
+use crate::app::workspace::{self, WorkspaceState};
 use crate::app::{App, AttributeEditor, AttributeTarget, Message};
 use crate::model::WorkBreakdownStructure;
 #[cfg(target_os = "windows")]
@@ -54,32 +55,51 @@ const CHECKMARK: &str = "\u{f00c}";
 const RESIZE_BORDER: f32 = 5.0;
 
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
-    ShellView { app }.view().map(Message::View)
+    ShellView {
+        workspace: &app.workspace,
+        #[cfg(target_os = "windows")]
+        maximized: app.maximized,
+    }
+    .view()
+    .map(route_event)
+}
+
+pub(crate) fn route_event(event: Event) -> Message {
+    let message = match event {
+        Event::OpenAddAttribute => workspace::Message::OpenAddAttribute,
+        Event::Definition(event) => workspace::Message::Definition(event),
+        Event::Table(event) => workspace::Message::Table(event),
+        Event::Tree(event) => workspace::Message::Tree(event),
+        Event::ValueEditor(event) => workspace::Message::ValueEditor(event),
+        event => return Message::View(event),
+    };
+    Message::Workspace(message)
 }
 
 struct ShellView<'a> {
-    app: &'a App,
+    workspace: &'a WorkspaceState,
+    #[cfg(target_os = "windows")]
+    maximized: bool,
 }
 
 impl<'a> ShellView<'a> {
     fn view(self) -> Element<'a, Event> {
-        let app = self.app;
-        let state = app.shell;
-        let wbs = app.workspace.project.wbs.as_ref();
-        let column_widths = &app.workspace.table.column_widths;
-        let import_error = app
-            .workspace
+        let workspace = self.workspace;
+        let state = workspace.shell;
+        let wbs = workspace.project.wbs.as_ref();
+        let column_widths = &workspace.table.column_widths;
+        let import_error = workspace
             .attribute_error
             .clone()
-            .or_else(|| app.workspace.import_error.clone());
-        let attribute_editor = app.workspace.attribute_editor.clone();
-        let definitions_draft = app.workspace.definitions_draft.clone();
-        let attribute_error = app.workspace.attribute_error.clone();
-        let can_undo = app.can_undo();
-        let selected = app.workspace.table.selected.clone();
-        let context_menu = app.workspace.table.context_menu;
+            .or_else(|| workspace.import_error.clone());
+        let attribute_editor = workspace.attribute_editor.clone();
+        let definitions_draft = workspace.definitions_draft.clone();
+        let attribute_error = workspace.attribute_error.clone();
+        let can_undo = workspace.can_undo();
+        let selected = workspace.table.selected.clone();
+        let context_menu = workspace.table.context_menu;
         #[cfg(target_os = "windows")]
-        let maximized = app.maximized;
+        let maximized = self.maximized;
         responsive(move |size| {
             shell(
                 state,

@@ -1,19 +1,18 @@
 use super::workspace::Workspace;
-use super::{App, AttributeEditor, AttributeTarget, Message};
+use super::workspace::{AttributeEditor, AttributeTarget, Message, WorkspaceState};
 use crate::model::HierarchyCode;
 use crate::ui::{FocusTarget, MenuId};
 use crate::view::wbs_table::WbsTable;
 use iced::{Task, keyboard};
 
-impl App {
+impl WorkspaceState {
     pub(super) fn edit_package(&mut self, code: HierarchyCode) -> Task<Message> {
-        let Some(wbs) = self.workspace.project.wbs.as_ref() else {
-            self.workspace.attribute_error =
-                Some("The work breakdown is no longer available.".to_owned());
+        let Some(wbs) = self.project.wbs.as_ref() else {
+            self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
         let Some(node) = wbs.node(&code) else {
-            self.workspace.attribute_error = Some(format!("Work package '{code}' does not exist."));
+            self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
         };
         let values = wbs
@@ -29,7 +28,7 @@ impl App {
         let values = match values {
             Ok(values) => values,
             Err(error) => {
-                self.workspace.attribute_error = Some(error);
+                self.attribute_error = Some(error);
                 return Task::none();
             }
         };
@@ -43,28 +42,26 @@ impl App {
         if let Some(AttributeEditor {
             target: AttributeTarget::Package { values, .. },
             ..
-        }) = &mut self.workspace.attribute_editor
+        }) = &mut self.attribute_editor
             && let Some(field) = values.get_mut(index)
         {
             *field = value;
-            self.workspace.attribute_error = None;
+            self.attribute_error = None;
         } else {
-            self.workspace.attribute_error =
-                Some("The package attribute field is not available.".to_owned());
+            self.attribute_error = Some("The package attribute field is not available.".to_owned());
         }
         Task::none()
     }
 
     pub(super) fn select_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
-        if let Some(editor) = &self.workspace.attribute_editor {
+        if let Some(editor) = &self.attribute_editor {
             match &editor.target {
                 AttributeTarget::Existing {
                     code: current,
                     name: field,
                 } if *current == code && *field == name => return Task::none(),
                 AttributeTarget::Existing { .. } => {
-                    let _ = self.save_attribute();
-                    if self.workspace.attribute_editor.is_some() {
+                    if !self.commit_attribute() {
                         return iced::widget::operation::focus("attribute-editor");
                     }
                 }
@@ -75,39 +72,37 @@ impl App {
     }
 
     pub(super) fn editing_attribute(&self, code: &HierarchyCode, name: &str) -> bool {
-        matches!(&self.workspace.attribute_editor, Some(AttributeEditor {
+        matches!(&self.attribute_editor, Some(AttributeEditor {
             target: AttributeTarget::Existing { code: current, name: field }, ..
         }) if current == code && field == name)
     }
 
     pub(super) fn edit_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
-        let Some(wbs) = &self.workspace.project.wbs else {
-            self.workspace.attribute_error =
+        let Some(wbs) = &self.project.wbs else {
+            self.attribute_error =
                 Some("Import a work breakdown before editing attributes.".to_owned());
             return Task::none();
         };
         let Some(value) = wbs.attribute(&code, &name) else {
-            self.workspace.attribute_error = Some(format!(
+            self.attribute_error = Some(format!(
                 "Attribute '{name}' for work package '{code}' does not exist."
             ));
             return Task::none();
         };
         let Some(definition) = self
-            .workspace
             .project
             .definitions
             .as_slice()
             .iter()
             .find(|definition| definition.name == name)
         else {
-            self.workspace.attribute_error =
-                Some(format!("Attribute '{name}' is no longer available."));
+            self.attribute_error = Some(format!("Attribute '{name}' is no longer available."));
             return Task::none();
         };
         let value = match crate::ui::number_locale::display(&definition.kind, value) {
             Ok(value) => value,
             Err(error) => {
-                self.workspace.attribute_error = Some(format!("'{name}': {error}"));
+                self.attribute_error = Some(format!("'{name}': {error}"));
                 return Task::none();
             }
         };
@@ -118,29 +113,35 @@ impl App {
         Task::none()
     }
 
-    pub(super) fn update_attribute_input(&mut self, value: String) -> Task<Message> {
-        if let Some(editor) = &mut self.workspace.attribute_editor {
+    pub(super) fn update_attribute_input(&mut self, value: String) {
+        if let Some(editor) = &mut self.attribute_editor {
             if editor.value != value {
-                self.workspace
-                    .draft_undo
+                self.draft_undo
                     .push(std::mem::replace(&mut editor.value, value));
             }
-            self.workspace.attribute_error = None;
+            self.attribute_error = None;
         } else {
-            self.workspace.attribute_error = Some("No attribute editor is open.".to_owned());
+            self.attribute_error = Some("No attribute editor is open.".to_owned());
         }
-        Task::none()
     }
 
     pub(super) fn save_attribute(&mut self) -> Task<Message> {
-        match self.workspace.save_attribute() {
+        if self.commit_attribute() {
+            iced::widget::operation::focus("no-active-input")
+        } else {
+            Task::none()
+        }
+    }
+
+    pub(super) fn commit_attribute(&mut self) -> bool {
+        match Workspace::save_attribute(self) {
             Ok(()) => {
                 self.close_attribute_editor();
-                iced::widget::operation::focus("no-active-input")
+                true
             }
             Err(error) => {
-                self.workspace.attribute_error = Some(error);
-                Task::none()
+                self.attribute_error = Some(error);
+                false
             }
         }
     }
@@ -154,10 +155,7 @@ impl App {
             self.close_attribute_editor();
         } else if key == keyboard::Key::Named(keyboard::key::Named::Enter)
             && matches!(
-                self.workspace
-                    .attribute_editor
-                    .as_ref()
-                    .map(|editor| &editor.target),
+                self.attribute_editor.as_ref().map(|editor| &editor.target),
                 Some(AttributeTarget::Existing { .. })
             )
         {
@@ -179,13 +177,12 @@ impl App {
         let Some(AttributeEditor {
             target: AttributeTarget::Existing { code, name },
             ..
-        }) = &self.workspace.attribute_editor
+        }) = &self.attribute_editor
         else {
             return Task::none();
         };
-        let Some(wbs) = &self.workspace.project.wbs else {
-            self.workspace.attribute_error =
-                Some("The work breakdown is no longer available.".to_owned());
+        let Some(wbs) = &self.project.wbs else {
+            self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
             return Task::none();
         };
         let names: Vec<_> = wbs
@@ -207,8 +204,7 @@ impl App {
             .iter()
             .position(|(candidate, field)| candidate == code && field == name)
         else {
-            self.workspace.attribute_error =
-                Some("The edited cell is no longer available.".to_owned());
+            self.attribute_error = Some("The edited cell is no longer available.".to_owned());
             return Task::none();
         };
         let next = if reverse {
@@ -224,7 +220,7 @@ impl App {
             return focus;
         }
         let save = self.save_attribute();
-        if self.workspace.attribute_editor.is_some() {
+        if self.attribute_editor.is_some() {
             return save;
         }
         if reverse {
@@ -240,24 +236,24 @@ impl App {
     }
 
     pub(super) fn set_attribute_editor(&mut self, editor: AttributeEditor) {
-        self.workspace.table.stop_resize();
-        self.workspace.table.context_menu = None;
+        self.table.stop_resize();
+        self.table.context_menu = None;
         if let AttributeTarget::Existing { code, .. } = &editor.target {
-            self.workspace.table.selected = Some(code.clone());
+            self.table.selected = Some(code.clone());
         }
         self.shell.open_menu = None;
         self.shell.focused_target = None;
-        self.workspace.attribute_error = None;
-        self.workspace.draft_undo.clear();
-        self.workspace.attribute_editor = Some(editor);
+        self.attribute_error = None;
+        self.draft_undo.clear();
+        self.attribute_editor = Some(editor);
         (self.sync_focus)(self.shell);
         crate::startup::sync_attribute_editor(true);
     }
 
     pub(super) fn close_attribute_editor(&mut self) {
-        self.workspace.attribute_editor = None;
-        self.workspace.draft_undo.clear();
-        self.workspace.attribute_error = None;
+        self.attribute_editor = None;
+        self.draft_undo.clear();
+        self.attribute_error = None;
         crate::startup::sync_attribute_editor(false);
         self.shell.focused_target = Some(FocusTarget::Menu(MenuId::File));
         (self.sync_focus)(self.shell);
@@ -265,27 +261,24 @@ impl App {
 
     pub(super) fn inline_editor_open(&self) -> bool {
         matches!(
-            self.workspace
-                .attribute_editor
-                .as_ref()
-                .map(|editor| &editor.target),
+            self.attribute_editor.as_ref().map(|editor| &editor.target),
             Some(AttributeTarget::Existing { .. })
         )
     }
 
     pub(super) fn modal_editor_open(&self) -> bool {
-        self.workspace.attribute_editor.is_some() && !self.inline_editor_open()
+        self.attribute_editor.is_some() && !self.inline_editor_open()
     }
 
     pub(crate) fn can_undo(&self) -> bool {
-        self.workspace.can_undo()
+        Workspace::can_undo(self)
     }
 
     pub(super) fn undo(&mut self) -> Task<Message> {
-        match self.workspace.undo() {
-            Ok(true) => self.workspace.attribute_error = None,
+        match Workspace::undo(self) {
+            Ok(true) => self.attribute_error = None,
             Ok(false) => {}
-            Err(error) => self.workspace.attribute_error = Some(error),
+            Err(error) => self.attribute_error = Some(error),
         }
         Task::none()
     }

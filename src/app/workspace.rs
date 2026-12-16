@@ -2,9 +2,46 @@ use super::project::{Project, ProjectState};
 use crate::model::{
     AttributeDefinitions, AttributeId, CellEdit, HierarchyCode, WorkBreakdownStructure,
 };
-use crate::ui::ImportStatus;
 use crate::ui::components::stdwidget_attribute_editor;
+use crate::ui::menu::MenuBar;
+use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
 use crate::view::wbs_table::{self, WbsTable};
+use crate::view::{org_chart, value_editor};
+use iced::{Task, keyboard};
+
+#[derive(Debug, Clone)]
+pub(crate) enum Message {
+    OpenAddAttribute,
+    Definition(stdwidget_attribute_editor::Event),
+    Table(crate::ui::components::stdwidget_wbs_table::Event),
+    Tree(org_chart::Event),
+    ValueEditor(value_editor::Event),
+    Undo,
+    PointerMoved(iced::Point),
+    PointerReleased,
+    OpenImport,
+    #[cfg(not(target_arch = "wasm32"))]
+    ImportSelected(Result<Vec<u8>, String>),
+    PollImport,
+}
+
+pub(super) enum KeyOutcome {
+    Handled(Task<Message>),
+    Menu(keyboard::Key, keyboard::Modifiers),
+}
+
+pub(super) enum MenuOutcome {
+    Action(Action),
+    #[cfg(target_os = "windows")]
+    Window(crate::ui::WindowControl),
+    Ignored,
+}
+
+pub(super) enum ActionOutcome {
+    Handled(Task<Message>),
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    ToggleExpanded,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) enum AttributeTarget {
@@ -25,6 +62,8 @@ pub(crate) struct AttributeEditor {
 }
 
 pub(crate) struct WorkspaceState {
+    pub(crate) shell: ShellState,
+    pub(super) sync_focus: fn(ShellState),
     pub(crate) project: ProjectState,
     pub(crate) definitions_draft: Option<stdwidget_attribute_editor::State>,
     pub(crate) import_status: ImportStatus,
@@ -49,8 +88,10 @@ pub(super) trait Workspace {
 }
 
 impl WorkspaceState {
-    pub(super) fn new(project: ProjectState) -> Self {
+    pub(super) fn new(project: ProjectState, sync_focus: fn(ShellState)) -> Self {
         Self {
+            shell: ShellState::default(),
+            sync_focus,
             project,
             definitions_draft: None,
             import_status: ImportStatus::Idle,
@@ -60,6 +101,265 @@ impl WorkspaceState {
             table: wbs_table::State::default(),
             draft_undo: Vec::new(),
         }
+    }
+
+    pub(super) fn update(&mut self, message: Message) -> Task<Message> {
+        if self.shell.attributes_open
+            && !matches!(
+                &message,
+                Message::Definition(_)
+                    | Message::PollImport
+                    | Message::PointerMoved(_)
+                    | Message::PointerReleased
+            )
+        {
+            return Task::none();
+        }
+        match message {
+            Message::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
+            Message::OpenAddAttribute => Task::none(),
+            Message::Definition(event) => self.update_definitions(event),
+            Message::Table(event) => self.update_table_view(event),
+            Message::Tree(org_chart::Event::EditPackage(code)) => self.edit_package(code),
+            Message::ValueEditor(event) => match event {
+                value_editor::Event::AttributeInput(value) => {
+                    self.update_attribute_input(value);
+                    Task::none()
+                }
+                value_editor::Event::PackageInput { index, value } => {
+                    self.update_package_input(index, value)
+                }
+                value_editor::Event::Save => self.save_attribute(),
+                value_editor::Event::Cancel => {
+                    self.close_attribute_editor();
+                    Task::none()
+                }
+            },
+            Message::Undo => self.undo(),
+            Message::PointerMoved(position) => {
+                self.table.move_cursor(wbs_table::Position {
+                    x: position.x,
+                    y: position.y,
+                });
+                Task::none()
+            }
+            Message::PointerReleased => {
+                self.table.stop_resize();
+                if self.shell.attributes_open {
+                    Task::done(Message::Definition(
+                        stdwidget_attribute_editor::Event::CancelDrag,
+                    ))
+                } else {
+                    Task::none()
+                }
+            }
+            Message::OpenImport => self.open_import(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::ImportSelected(result) => {
+                self.apply_import_result(result);
+                Task::none()
+            }
+            Message::PollImport => {
+                if let Some(result) = crate::startup::take_import_result() {
+                    self.apply_import_result(result);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    pub(super) fn handle_key(
+        &mut self,
+        key: keyboard::Key,
+        modifiers: keyboard::Modifiers,
+    ) -> KeyOutcome {
+        use keyboard::{Key, key::Named};
+        if self.shell.attributes_open {
+            let confirming = self
+                .definitions_draft
+                .as_ref()
+                .is_some_and(stdwidget_attribute_editor::State::confirming_removal);
+            let event = if confirming {
+                match key.as_ref() {
+                    Key::Named(Named::Escape) => {
+                        Some(stdwidget_attribute_editor::Event::CancelRemove)
+                    }
+                    Key::Named(Named::Enter) => {
+                        Some(stdwidget_attribute_editor::Event::ConfirmRemove)
+                    }
+                    _ => None,
+                }
+            } else {
+                match key.as_ref() {
+                    Key::Named(Named::Escape) => Some(stdwidget_attribute_editor::Event::Cancel),
+                    Key::Named(Named::ArrowUp) if modifiers.control() && modifiers.shift() => {
+                        Some(stdwidget_attribute_editor::Event::Reorder(true))
+                    }
+                    Key::Named(Named::ArrowDown) if modifiers.control() && modifiers.shift() => {
+                        Some(stdwidget_attribute_editor::Event::Reorder(false))
+                    }
+                    Key::Named(Named::ArrowUp) if modifiers.control() => {
+                        Some(stdwidget_attribute_editor::Event::Move(true))
+                    }
+                    Key::Named(Named::ArrowDown) if modifiers.control() => {
+                        Some(stdwidget_attribute_editor::Event::Move(false))
+                    }
+                    Key::Character("i" | "I") if modifiers.control() => {
+                        Some(stdwidget_attribute_editor::Event::Insert)
+                    }
+                    Key::Character("d" | "D") if modifiers.control() => {
+                        Some(stdwidget_attribute_editor::Event::Remove)
+                    }
+                    Key::Named(Named::F4) => Some(stdwidget_attribute_editor::Event::Remove),
+                    Key::Named(Named::F2) => Some(stdwidget_attribute_editor::Event::Insert),
+                    Key::Named(Named::Enter) if modifiers.control() => {
+                        Some(stdwidget_attribute_editor::Event::Save)
+                    }
+                    Key::Named(Named::F9) => Some(stdwidget_attribute_editor::Event::Save),
+                    Key::Named(Named::Tab) => {
+                        Some(stdwidget_attribute_editor::Event::Move(modifiers.shift()))
+                    }
+                    _ => None,
+                }
+            };
+            return KeyOutcome::Handled(match event {
+                Some(event) => self.update(Message::Definition(event)),
+                None => Task::none(),
+            });
+        }
+        if self.table.context_menu.is_some() && key == Key::Named(Named::Escape) {
+            self.table.context_menu = None;
+            return KeyOutcome::Handled(Task::none());
+        }
+        if super::events::is_undo_shortcut(&key, modifiers) {
+            return KeyOutcome::Handled(self.update(Message::Undo));
+        }
+        if self.shell.open_menu.is_some() && self.inline_editor_open() {
+            return KeyOutcome::Menu(key, modifiers);
+        }
+        if self.attribute_editor.is_some() {
+            return KeyOutcome::Handled(self.editor_key(key, modifiers));
+        }
+        KeyOutcome::Menu(key, modifiers)
+    }
+
+    pub(super) fn handle_action(&mut self, action: Action) -> ActionOutcome {
+        if action == Action::FocusLeft {
+            self.table.stop_resize();
+        }
+        if self.shell.attributes_open {
+            return ActionOutcome::Handled(self.handle_modal_action(action));
+        }
+        let action = if action == Action::Activate
+            && let Some(FocusTarget::Command(command)) = self.shell.focused_target
+            && self.shell.open_menu.is_some()
+        {
+            Action::Execute(command)
+        } else {
+            action
+        };
+        let mut pending = Task::none();
+        if action == Action::Execute(CommandId::Attributes)
+            && self.shell.open_menu == Some(MenuId::Edit)
+            && self.import_status == ImportStatus::Reading
+        {
+            self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
+            return ActionOutcome::Handled(Task::none());
+        }
+        if action == Action::Execute(CommandId::Attributes)
+            && self.shell.open_menu == Some(MenuId::Edit)
+            && self.inline_editor_open()
+        {
+            pending = self.save_attribute();
+            if self.attribute_editor.is_some() {
+                return ActionOutcome::Handled(iced::widget::operation::focus("attribute-editor"));
+            }
+        }
+        if action == Action::Execute(CommandId::Undo) && self.shell.open_menu == Some(MenuId::Edit)
+        {
+            self.shell.close_menu();
+            let editing = self.inline_editor_open();
+            let undo = self.update(Message::Undo);
+            return ActionOutcome::Handled(if editing {
+                undo.chain(iced::widget::operation::focus("attribute-editor"))
+            } else {
+                undo
+            });
+        }
+        if action == Action::Execute(CommandId::ToggleTree)
+            && self.shell.open_menu == Some(MenuId::View)
+            && self.inline_editor_open()
+            && !self.commit_attribute()
+        {
+            return ActionOutcome::Handled(Task::none());
+        }
+        if action == Action::Execute(CommandId::Import) {
+            return ActionOutcome::Handled(Task::done(Message::OpenImport));
+        }
+        #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+        if action == Action::Execute(CommandId::ToggleExpanded)
+            && self.shell.open_menu == Some(MenuId::View)
+            && !self.shell.about_open
+        {
+            return ActionOutcome::ToggleExpanded;
+        }
+        self.shell.apply_action(action);
+        if self.shell.attributes_open {
+            self.definitions_draft = Some(stdwidget_attribute_editor::State::new(
+                &self.project.definitions,
+            ));
+            crate::startup::sync_attribute_editor(true);
+            self.table.stop_resize();
+            self.table.context_menu = None;
+        }
+        if self.shell.view_mode != ViewMode::Grid {
+            self.table.stop_resize();
+        }
+        (self.sync_focus)(self.shell);
+        ActionOutcome::Handled(pending)
+    }
+
+    pub(super) fn menu_key(
+        &self,
+        key: keyboard::Key,
+        modifiers: keyboard::Modifiers,
+    ) -> MenuOutcome {
+        if modifiers.control() || modifiers.alt() || modifiers.logo() {
+            return MenuOutcome::Ignored;
+        }
+        use keyboard::{Key, key::Named};
+        let action = match key.as_ref() {
+            Key::Named(Named::Tab) => Action::Tab(modifiers.shift()),
+            Key::Named(Named::ArrowLeft) => Action::MoveMenu(true),
+            Key::Named(Named::ArrowRight) => Action::MoveMenu(false),
+            Key::Named(Named::ArrowUp) => Action::MoveCommand(true),
+            Key::Named(Named::ArrowDown) => Action::MoveCommand(false),
+            Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
+                #[cfg(target_os = "windows")]
+                if let Some(FocusTarget::Window(control)) = self.shell.focused_target {
+                    return MenuOutcome::Window(control);
+                }
+                Action::Activate
+            }
+            Key::Named(Named::Escape) => Action::Escape,
+            _ => return MenuOutcome::Ignored,
+        };
+        MenuOutcome::Action(action)
+    }
+
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    pub(super) fn toggle_expanded(&mut self) -> bool {
+        self.shell.expanded = !self.shell.expanded;
+        self.shell.open_menu = None;
+        self.shell.focused_target = Some(FocusTarget::Menu(MenuId::View));
+        (self.sync_focus)(self.shell);
+        self.shell.expanded
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn select_window_control(&mut self, control: crate::ui::WindowControl) {
+        self.shell.open_menu = None;
+        self.shell.focused_target = Some(FocusTarget::Window(control));
     }
 
     fn apply_pending_edit(
@@ -285,7 +585,7 @@ mod tests {
         let code = HierarchyCode::parse("1").unwrap();
         let root = NodeBuilder::new(WorkPackageSeed::new(code, vec!["long".into()])).build();
         let wbs = WorkBreakdownStructure::new(root, vec!["Name".into()]).unwrap();
-        let mut workspace = WorkspaceState::new(ProjectState::default());
+        let mut workspace = WorkspaceState::new(ProjectState::default(), |_| {});
         workspace.import(wbs).unwrap();
         let original_wbs = workspace.project.wbs.clone();
         let original_definitions = workspace.project.definitions.clone();

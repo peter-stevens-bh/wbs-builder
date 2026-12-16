@@ -1,36 +1,34 @@
 use super::workspace::Workspace;
-use super::{App, Message};
+use super::workspace::{Message, WorkspaceState};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
+use crate::ui::menu::MenuBar;
 use crate::ui::{Action, FocusTarget, ImportStatus};
 use crate::view::wbs_table::WbsTable;
 use iced::Task;
 
-impl App {
+impl WorkspaceState {
     pub(super) fn add_attribute(&mut self) -> Task<Message> {
         if self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
-        if self.workspace.import_status == ImportStatus::Reading {
-            self.workspace.attribute_error =
-                Some("Wait for the workbook import to finish.".to_owned());
+        if self.import_status == ImportStatus::Reading {
+            self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
             return Task::none();
         }
         self.shell.open_menu = None;
         self.shell.attributes_open = true;
         self.shell.focused_target = Some(FocusTarget::AttributesClose);
-        self.workspace.definitions_draft = Some(definitions_editor::State::new(
-            &self.workspace.project.definitions,
-        ));
-        self.workspace.table.stop_resize();
-        self.workspace.table.context_menu = None;
+        self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
+        self.table.stop_resize();
+        self.table.context_menu = None;
         crate::startup::sync_attribute_editor(true);
         (self.sync_focus)(self.shell);
         Task::none()
     }
 
     pub(super) fn update_definitions(&mut self, event: definitions_editor::Event) -> Task<Message> {
-        let Some(draft) = self.workspace.definitions_draft.as_mut() else {
+        let Some(draft) = self.definitions_draft.as_mut() else {
             return Task::none();
         };
         match draft.update(event) {
@@ -38,17 +36,29 @@ impl App {
             definitions_editor::Outcome::FocusName(index) => {
                 iced::widget::operation::focus(format!("definition-input-{index}"))
             }
-            definitions_editor::Outcome::Cancel => self.handle_action(Action::CloseAttributes),
+            definitions_editor::Outcome::Cancel => {
+                self.handle_modal_action(Action::CloseAttributes)
+            }
             definitions_editor::Outcome::Save(definitions, removed) => {
-                if let Err(error) = self.workspace.apply_definitions(definitions, &removed) {
-                    if let Some(draft) = &mut self.workspace.definitions_draft {
+                if let Err(error) = self.apply_definitions(definitions, &removed) {
+                    if let Some(draft) = &mut self.definitions_draft {
                         draft.error = Some(error);
                     }
                     return Task::none();
                 }
-                self.workspace.attribute_error = None;
-                self.handle_action(Action::CloseAttributes)
+                self.attribute_error = None;
+                self.handle_modal_action(Action::CloseAttributes)
             }
         }
+    }
+
+    pub(super) fn handle_modal_action(&mut self, action: Action) -> Task<Message> {
+        self.shell.apply_action(action);
+        if !self.shell.attributes_open {
+            self.definitions_draft = None;
+            crate::startup::sync_attribute_editor(false);
+        }
+        (self.sync_focus)(self.shell);
+        Task::none()
     }
 }

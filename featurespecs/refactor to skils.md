@@ -48,8 +48,18 @@ before migration. Step 1 does not change existing identity or import behavior.
 ## Step 2: workspace extraction progress
 
 - The workspace owns the injected project, editor drafts, import state, and
-  table state. Definition application, import reconciliation, saving values,
-  tree insertion, and undo are delegated through its trait.
-- Remaining: move workspace event dispatch, modal and keyboard coordination,
-  and component message/task routing out of App. Keep window controls in App.
-  Do not mark this step complete until those boundaries are in place.
+  table and shell state. Definition application, import reconciliation, saving
+  values, tree insertion, and undo are delegated through its trait.
+- Workspace-local messages now dispatch definition, table, tree and value-editor
+  events. Returned tasks are mapped back through the App boundary. The workspace
+  also owns the existing editor, table and definition workflows, modal and
+  keyboard coordination, pointer tracking, and import orchestration. Native
+  import completion and browser polling return through workspace messages.
+- The shell view reads workspace state rather than reaching into App.
+- The shell maps workspace events into the workspace message variant; native
+  window actions remain in App. App's implementation is consolidated in its
+  defining file, with menu and keyboard behavior delegated to the workspace.
+- Remaining: reduce App's modal guard and shell coupling, and settle the
+  workspace update trait contract without exposing hierarchy codes as entity
+  identifiers. Do not mark this step complete until those boundaries are in
+  place.
