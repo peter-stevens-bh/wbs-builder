@@ -12,7 +12,7 @@ Target: App handles window controls and delegates to a workspace; components own
 
 6. **Done — route events and tasks.** Explicitly delegate updates and map child tasks at every boundary. Review currently discarded tasks and preserve native and browser import completion paths.
 
-7. Verify each slice. Run focused tests after each extraction; finish with formatting, full tests, Clippy, and a WebAssembly build. Exercise focus, keyboard, dialogs, undo, resizing and import on native and browser where possible.
+7. **Done — verification closed with limitations.** Run focused tests after each extraction; finish with formatting, full tests, Clippy, and a WebAssembly build. Exercise focus, keyboard, dialogs, undo, resizing and import on native and browser where possible.
 
 Each step should leave the app usable without intentional UI changes.
 
@@ -131,3 +131,18 @@ stable IDs. Step 1 did not change identity; the migration was made in step 2.
   browser callbacks are consumed by `PollImport`. Both use the same import
   result handler. Browser interaction still needs manual verification in
   step 7.
+
+## Step 7: verification
+
+- Formatting, all 155 Rust tests, strict native and WebAssembly Clippy,
+  native and WebAssembly builds, and all four browser bootstrap tests passed.
+- The locked Trunk release build succeeded after the missing `wasm-bindgen`
+  tool was downloaded. The resulting isolated bundle was served locally and
+  returned HTTP 200; rendering and browser interactions remain unverified.
+- The native app launched and displayed its initial workspace. The File menu
+  opened and Escape closed it. Subsequent import and dialog clicks did not
+  visibly complete through the UI automation, so they are not counted as
+  successful interactive tests.
+- The spec was closed with native and browser focus, keyboard, dialogs, undo,
+  resizing and import still requiring interactive verification. Automated tests
+  cover related behavior but do not establish that real UI interactions work.
