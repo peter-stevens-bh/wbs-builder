@@ -1041,6 +1041,42 @@ mod tests {
     }
 
     #[test]
+    fn package_ids_survive_cloning_and_hierarchy_changes() {
+        let mut wbs = sample_wbs();
+        let original: HashMap<_, _> = wbs
+            .iter()
+            .map(|node| (node.content.hierarchy_code.clone(), node.content.id()))
+            .collect();
+        let unique: HashSet<_> = original.values().copied().collect();
+        assert_eq!(unique.len(), original.len());
+        assert_eq!(wbs.clone(), wbs);
+
+        let parent = wbs.insert_parent(&code("1.2")).unwrap();
+        for (old_code, id) in &original {
+            let current = parent.changed_codes.get(old_code).unwrap_or(old_code);
+            assert_eq!(wbs.node(current).unwrap().content.id(), *id);
+        }
+        let inserted_parent = wbs.node(&parent.inserted_code).unwrap().content.id();
+        assert!(!unique.contains(&inserted_parent));
+
+        let before_child = wbs.clone();
+        let child = wbs.insert_first_child(&code("1")).unwrap();
+        for node in before_child.iter() {
+            let current = child
+                .changed_codes
+                .get(&node.content.hierarchy_code)
+                .unwrap_or(&node.content.hierarchy_code);
+            assert_eq!(wbs.node(current).unwrap().content.id(), node.content.id());
+        }
+        let inserted_child = wbs.node(&child.inserted_code).unwrap().content.id();
+        assert!(!unique.contains(&inserted_child));
+        assert_ne!(inserted_child, inserted_parent);
+        let before_failure = wbs.clone();
+        assert!(wbs.insert_parent(&code("9")).is_err());
+        assert_eq!(wbs, before_failure);
+    }
+
+    #[test]
     fn inserting_parent_preserves_siblings_and_moves_selected_subtree() {
         let mut wbs = sample_wbs();
         let result = wbs.insert_parent(&code("1.2")).unwrap();

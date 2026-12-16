@@ -141,6 +141,8 @@ mod tests {
         .unwrap();
         let mut history = EditHistory::default();
         let attribute_id = wbs.definitions().as_slice()[0].id;
+        let first_id = wbs.node(&code("1.1")).unwrap().content.id();
+        let second_id = wbs.node(&code("1.2")).unwrap().content.id();
         for old in ["1.1", "1.2"] {
             wbs.set_attribute(&code(old), "Name", format!("{old} edited"))
                 .unwrap();
@@ -154,8 +156,10 @@ mod tests {
         let result = wbs.insert_first_child(&code("1")).unwrap();
         history.remap_codes(&result.changed_codes);
         assert_eq!(history.undo(&mut wbs), Ok(true));
+        assert_eq!(wbs.node(&code("1.3")).unwrap().content.id(), second_id);
         assert_eq!(wbs.attribute(&code("1.3"), "Name"), Some("1.2"));
         assert_eq!(history.undo(&mut wbs), Ok(true));
+        assert_eq!(wbs.node(&code("1.2")).unwrap().content.id(), first_id);
         assert_eq!(wbs.attribute(&code("1.2"), "Name"), Some("1.1"));
         assert_eq!(wbs.attribute(&code("1.1"), "Name"), Some(""));
         assert_eq!(history.undo(&mut wbs), Ok(false));

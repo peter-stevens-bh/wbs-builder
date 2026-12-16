@@ -1,11 +1,52 @@
 use super::workspace::Workspace;
 use super::workspace::{AttributeEditor, AttributeTarget, Message, WorkspaceState};
-use crate::model::HierarchyCode;
+use crate::model::{AttributeId, HierarchyCode, WorkPackageId};
 use crate::ui::{FocusTarget, MenuId};
 use crate::view::wbs_table::WbsTable;
 use iced::{Task, keyboard};
 
 impl WorkspaceState {
+    pub(super) fn edit_package_by_id(&mut self, id: WorkPackageId) -> Task<Message> {
+        match self.package_code(id) {
+            Some(code) => self.edit_package(code),
+            None => Task::none(),
+        }
+    }
+
+    pub(super) fn package_code(&mut self, id: WorkPackageId) -> Option<HierarchyCode> {
+        let code = self.project.wbs.as_ref().and_then(|wbs| {
+            wbs.iter()
+                .find(|node| node.content.id() == id)
+                .map(|node| node.content.hierarchy_code.clone())
+        });
+        if code.is_none() {
+            self.attribute_error = Some("The work package is no longer available.".to_owned());
+        }
+        code
+    }
+
+    pub(super) fn cell_address(
+        &mut self,
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+    ) -> Option<(HierarchyCode, String)> {
+        let code = self.package_code(package_id)?;
+        let name = self
+            .project
+            .definitions
+            .as_slice()
+            .iter()
+            .find(|definition| definition.id == attribute_id)
+            .map(|definition| definition.name.clone());
+        match name {
+            Some(name) => Some((code, name)),
+            None => {
+                self.attribute_error = Some("The attribute is no longer available.".to_owned());
+                None
+            }
+        }
+    }
+
     pub(super) fn edit_package(&mut self, code: HierarchyCode) -> Task<Message> {
         let Some(wbs) = self.project.wbs.as_ref() else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
@@ -38,11 +79,22 @@ impl WorkspaceState {
         })
     }
 
-    pub(super) fn update_package_input(&mut self, index: usize, value: String) -> Task<Message> {
+    pub(super) fn update_package_input(
+        &mut self,
+        attribute_id: AttributeId,
+        value: String,
+    ) -> Task<Message> {
+        let index = self
+            .project
+            .definitions
+            .as_slice()
+            .iter()
+            .position(|definition| definition.id == attribute_id);
         if let Some(AttributeEditor {
             target: AttributeTarget::Package { values, .. },
             ..
         }) = &mut self.attribute_editor
+            && let Some(index) = index
             && let Some(field) = values.get_mut(index)
         {
             *field = value;

@@ -2,7 +2,7 @@ Target: App handles window controls and delegates to a workspace; components own
 
 1. **Done — establish boundaries.** Define component traits, dependency injection, and semantic outcomes. Check identifier contracts against the constitution; work packages currently use hierarchy codes rather than UUID-backed IDs.
 
-2. **In progress — extract the workspace.** Move project coordination and cross-component workflows out of App, retaining modal and import safeguards.
+2. **Done — extract the workspace.** Move project coordination and cross-component workflows out of App, retaining modal and import safeguards.
 
 3. Extract the menu bar. Give it its own state, message enum, view and update; map messages to the workspace. Preserve keyboard navigation and focus.
 
@@ -36,16 +36,30 @@ Each step should leave the app usable without intentional UI changes.
 
 ### Identifier constraint
 
-`AttributeId` is UUID-backed. Work-package operations currently address packages
-by `HierarchyCode`, which can change during insertion and is not UUID-backed.
-The existing `WorkPackage` trait exposes this code, and table messages use it
-to identify packages. This needs resolution before exposing work-package
-identifiers through new component trait contracts. A stable, distinct
-UUID-backed work-package ID is the constitution-compatible direction; its
-lifecycle across import, insertion, and undo must be specified and tested
-before migration. Step 1 does not change existing identity or import behavior.
+`AttributeId` and `WorkPackageId` are distinct UUID-backed types.
+`HierarchyCode` remains mutable ordering and import data; internal tree and
+undo operations still use it, but workspace-facing table and tree messages use
+stable IDs. Step 1 did not change identity; the migration was made in step 2.
 
-## Step 2: workspace extraction progress
+### Work-package identity lifecycle
+
+- Each work package in a newly constructed or successfully imported WBS gets a
+  distinct UUID-backed `WorkPackageId`. Reimport creates a new set of IDs, as
+  importing already replaces the WBS and clears selection and undo history.
+- Cloning a WBS for transactional edits preserves IDs. Inserting a parent or
+  child allocates an ID only for the new package; existing packages retain their
+  IDs even when their hierarchy codes change. Undo must continue to affect the
+  same package after insertion.
+- A failed import or edit preserves the existing WBS and IDs. An event carrying
+  an ID from a replaced WBS must never act on a different package with the same
+  hierarchy code; it must report that the package is unavailable.
+- Hierarchy codes remain user-visible ordering and import data, not stable
+  identity. No workbook schema or import matching semantics change.
+- `WorkPackage` now exposes `id()` rather than `hierarchy_code()`; concrete
+  `WorkPackageData` retains a hierarchy-code accessor. Trait consumers using
+  the old method must migrate.
+
+## Step 2: workspace extraction
 
 - The workspace owns the injected project, editor drafts, import state, and
   table and shell state. Definition application, import reconciliation, saving
@@ -59,7 +73,13 @@ before migration. Step 1 does not change existing identity or import behavior.
 - The shell maps workspace events into the workspace message variant; native
   window actions remain in App. App's implementation is consolidated in its
   defining file, with menu and keyboard behavior delegated to the workspace.
-- Remaining: reduce App's modal guard and shell coupling, and settle the
-  workspace update trait contract without exposing hierarchy codes as entity
-  identifiers. Do not mark this step complete until those boundaries are in
-  place.
+- The workspace owns modal decisions, including whether window messages are
+  permitted; App delegates keyboard outcomes and performs window operations.
+- `WorkPackageId` lifecycle is implemented and tested. Tree and table messages
+  use stable IDs, and package-editor input uses `AttributeId`; stale package
+  and attribute events report an error rather than editing replacements.
+  Existing undo history continues to remap hierarchy codes.
+- Workspace update is exposed through its trait, with returned tasks mapped
+  into App messages. Subscription and modal decisions belong to the workspace.
+- Remaining component extraction, message routing review and interactive
+  validation are tracked in steps 3–7.

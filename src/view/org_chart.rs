@@ -1,5 +1,5 @@
 use super::{ACCENT, INK, PANEL};
-use crate::model::{AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData};
+use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
 use iced::widget::{Space, button, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
@@ -13,7 +13,7 @@ const MARGIN: f32 = 16.0;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    EditPackage(HierarchyCode),
+    EditPackage(WorkPackageId),
 }
 
 pub(super) struct OrgChartView<'a> {
@@ -176,7 +176,7 @@ fn chart_node(
     let body = button(body)
         .padding(0)
         .style(|_, status| super::control_style(status, false, false))
-        .on_press(Event::EditPackage(node.package.hierarchy_code));
+        .on_press(Event::EditPackage(node.package.id()));
     positioned(body, node.bounds.position())
 }
 

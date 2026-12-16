@@ -123,6 +123,77 @@ fn attribute_app() -> App {
     app
 }
 
+fn package_id(app: &App, code: &HierarchyCode) -> crate::model::WorkPackageId {
+    app.workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .node(code)
+        .unwrap()
+        .content
+        .id()
+}
+
+fn attribute_id(app: &App, name: &str) -> crate::model::AttributeId {
+    app.workspace
+        .project
+        .definitions
+        .as_slice()
+        .iter()
+        .find(|definition| definition.name == name)
+        .unwrap()
+        .id
+}
+
+fn attribute_id_at(app: &App, index: usize) -> crate::model::AttributeId {
+    app.workspace.project.definitions.as_slice()[index].id
+}
+
+#[test]
+fn import_replaces_package_ids_only_after_success() {
+    let mut app = attribute_app();
+    let original = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .id();
+
+    app.workspace.apply_import_result(Err("cancelled".into()));
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .id(),
+        original
+    );
+
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test_resources/import_valid.xlsx"
+    ))
+    .to_vec()));
+    assert_ne!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .id(),
+        original
+    );
+}
+
 fn move_pointer(app: &mut App, position: Point) {
     let _ = app.update(Message::Event(
         Event::Mouse(mouse::Event::CursorMoved { position }),
@@ -138,8 +209,8 @@ fn nested_table_and_definition_events_preserve_modal_dispatch() {
     let mut app = attribute_app();
     let code = HierarchyCode::parse("1.2").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
-        code: code.clone(),
-        name: "Abstract".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
         value: "Updated".into(),
     })));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
@@ -156,7 +227,7 @@ fn nested_table_and_definition_events_preserve_modal_dispatch() {
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     assert!(app.workspace.shell.attributes_open);
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        code,
+        package_id(&app, &code),
     ))));
     assert!(app.workspace.table.context_menu.is_none());
     let _ = app.update(Message::View(ViewEvent::Definition(
@@ -174,8 +245,8 @@ fn workspace_messages_respect_definition_modal_and_restore_focus() {
     assert!(app.workspace.shell.attributes_open);
     let _ = app.update(Message::Workspace(workspace::Message::Table(
         TableEvent::EditAttribute {
-            code,
-            name: "Abstract".into(),
+            package_id: package_id(&app, &code),
+            attribute_id: attribute_id(&app, "Abstract"),
         },
     )));
     assert!(app.workspace.attribute_editor.is_none());
@@ -191,6 +262,36 @@ fn workspace_messages_respect_definition_modal_and_restore_focus() {
     );
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+fn definition_modal_blocks_window_messages_until_closed() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let original_window = window::Id::unique();
+    let replacement_window = window::Id::unique();
+    app.window_id = Some(original_window);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+
+    let _ = app.update(Message::View(ViewEvent::WindowControl(
+        WindowControl::Close,
+    )));
+    let _ = app.update(Message::MaximizedChanged(true));
+    let _ = app.update(Message::WindowIdentified(Some(replacement_window)));
+    assert_eq!(app.window_id, Some(original_window));
+    assert!(!app.maximized);
+    assert_eq!(
+        app.workspace.shell.focused_target,
+        Some(FocusTarget::AttributesClose)
+    );
+
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Cancel,
+    )));
+    let _ = app.update(Message::MaximizedChanged(true));
+    let _ = app.update(Message::WindowIdentified(Some(replacement_window)));
+    assert!(app.maximized);
+    assert_eq!(app.window_id, Some(replacement_window));
+}
+
 #[test]
 fn nested_tree_and_value_editor_events_edit_a_package() {
     use crate::view::{Event as ViewEvent, org_chart, value_editor};
@@ -198,11 +299,11 @@ fn nested_tree_and_value_editor_events_edit_a_package() {
     let mut app = attribute_app();
     let code = HierarchyCode::parse("1.2").unwrap();
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         value_editor::Event::PackageInput {
-            index: 0,
+            attribute_id: attribute_id_at(&app, 0),
             value: "Updated".into(),
         },
     )));
@@ -222,6 +323,146 @@ fn nested_tree_and_value_editor_events_edit_a_package() {
 }
 
 #[test]
+fn tree_event_tracks_package_after_hierarchy_changes() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let id = package_id(&app, &code);
+    app.workspace
+        .project
+        .wbs
+        .as_mut()
+        .unwrap()
+        .insert_parent(&code)
+        .unwrap();
+
+    let _ = app.update(Message::Workspace(workspace::Message::Tree(
+        org_chart::Event::EditPackage(id),
+    )));
+    assert!(matches!(
+        &app.workspace.attribute_editor,
+        Some(AttributeEditor {
+            target: AttributeTarget::Package { code, .. },
+            ..
+        }) if *code == HierarchyCode::parse("1.2.1").unwrap()
+    ));
+}
+
+#[test]
+fn stale_tree_event_cannot_edit_reimported_package() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let old_id = package_id(&app, &code);
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test_resources/import_valid.xlsx"
+    ))
+    .to_vec()));
+
+    let _ = app.update(Message::Workspace(workspace::Message::Tree(
+        org_chart::Event::EditPackage(old_id),
+    )));
+    assert!(app.workspace.attribute_editor.is_none());
+    assert_eq!(
+        app.workspace.attribute_error.as_deref(),
+        Some("The work package is no longer available.")
+    );
+}
+
+#[test]
+fn table_event_tracks_renumbered_package_and_renamed_attribute() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let event = TableEvent::CellInput {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
+        value: "Updated".into(),
+    };
+    app.workspace
+        .project
+        .wbs
+        .as_mut()
+        .unwrap()
+        .insert_parent(&code)
+        .unwrap();
+    let mut definitions = app.workspace.project.definitions.clone();
+    let names = definitions
+        .as_slice()
+        .iter()
+        .map(|definition| {
+            if definition.name == "Abstract" {
+                "Heading".to_owned()
+            } else {
+                definition.name.clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    definitions.rename_all(&names).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+
+    let _ = app.update(Message::Workspace(workspace::Message::Table(event)));
+    let _ = app.update(Message::Workspace(workspace::Message::Table(
+        TableEvent::SaveAttribute,
+    )));
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&HierarchyCode::parse("1.2.1").unwrap(), "Heading"),
+        Some("Updated")
+    );
+}
+
+#[test]
+fn stale_table_events_cannot_edit_replaced_packages_or_attributes() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let old_package = package_id(&app, &code);
+    let old_attribute = attribute_id(&app, "Abstract");
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test_resources/import_valid.xlsx"
+    ))
+    .to_vec()));
+
+    let _ = app.update(Message::Workspace(workspace::Message::Table(
+        TableEvent::EditAttribute {
+            package_id: old_package,
+            attribute_id: old_attribute,
+        },
+    )));
+    assert!(app.workspace.attribute_editor.is_none());
+    assert_eq!(
+        app.workspace.attribute_error.as_deref(),
+        Some("The work package is no longer available.")
+    );
+
+    let mut definitions = app.workspace.project.definitions.clone();
+    let index = definitions
+        .as_slice()
+        .iter()
+        .position(|definition| definition.id == old_attribute)
+        .unwrap();
+    definitions.remove(index).unwrap();
+    definitions.insert_text(index, "Abstract").unwrap();
+    app.workspace
+        .apply_definitions(definitions, &[old_attribute])
+        .unwrap();
+    let _ = app.update(Message::Workspace(workspace::Message::Table(
+        TableEvent::EditAttribute {
+            package_id: package_id(&app, &code),
+            attribute_id: old_attribute,
+        },
+    )));
+    assert!(app.workspace.attribute_editor.is_none());
+    assert_eq!(
+        app.workspace.attribute_error.as_deref(),
+        Some("The attribute is no longer available.")
+    );
+}
+
+#[test]
 fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
     let mut app = attribute_app();
     let root = HierarchyCode::parse("1.2").unwrap();
@@ -229,15 +470,15 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
     let moved = HierarchyCode::parse("1.2.1.1").unwrap();
     let widths = app.workspace.table.column_widths.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: child,
-        name: "Abstract".to_owned(),
+        package_id: package_id(&app, &child),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Updated".to_owned()),
     )));
     move_pointer(&mut app, Point::new(220.0, 170.0));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        root.clone(),
+        package_id(&app, &root),
     ))));
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&root));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
@@ -275,8 +516,8 @@ fn adding_first_child_selects_it_and_remaps_previous_undo() {
     let old_child = HierarchyCode::parse("1.2.1").unwrap();
     let moved_child = HierarchyCode::parse("1.2.2").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: old_child.clone(),
-        name: "Abstract".to_owned(),
+        package_id: package_id(&app, &old_child),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Changed".to_owned()),
@@ -284,7 +525,7 @@ fn adding_first_child_selects_it_and_remaps_previous_undo() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     move_pointer(&mut app, Point::new(100.0, 180.0));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        root,
+        package_id(&app, &root),
     ))));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
         ContextMenuEvent::InsertChild,
@@ -317,15 +558,15 @@ fn failed_insertion_preserves_pending_draft_tree_and_history() {
     let root = HierarchyCode::parse("1.2").unwrap();
     let child = HierarchyCode::parse("1.2.1").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: child,
-        name: "Abstract".to_owned(),
+        package_id: package_id(&app, &child),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Draft".to_owned()),
     )));
     move_pointer(&mut app, Point::new(100.0, 180.0));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        root,
+        package_id(&app, &root),
     ))));
     app.workspace.table.selected = Some(HierarchyCode::parse("9").unwrap());
     let before = app.workspace.project.wbs.clone();
@@ -352,15 +593,15 @@ fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
     let mut app = attribute_app();
     let root = HierarchyCode::parse("1.2").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: root.clone(),
-        name: "Abstract".to_owned(),
+        package_id: package_id(&app, &root),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Draft".to_owned()),
     )));
     move_pointer(&mut app, Point::new(100.25, 180.75));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        root.clone(),
+        package_id(&app, &root),
     ))));
     assert_eq!(
         app.workspace.table.context_menu,
@@ -388,7 +629,7 @@ fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
         "Draft"
     );
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        root,
+        package_id(&app, &root),
     ))));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
         ContextMenuEvent::Dismiss,
@@ -414,7 +655,7 @@ fn opening_row_menu_without_pointer_preserves_selection() {
     app.workspace.table.selected = Some(selected.clone());
 
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        HierarchyCode::parse("1.2").unwrap(),
+        package_id(&app, &HierarchyCode::parse("1.2").unwrap()),
     ))));
 
     assert_eq!(app.workspace.table.selected, Some(selected));
@@ -482,8 +723,8 @@ fn attribute_editor_adds_and_edits_values_only_on_save() {
     );
     let code = wbs.root().children()[0].content.hierarchy_code.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Owner".to_owned(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Owner"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Team".to_owned()),
@@ -512,10 +753,12 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
         .content
         .hierarchy_code
         .clone();
+    let edited_package = package_id(&app, &code);
+    let edited_attribute = attribute_id(&app, "Abstract");
     let edit = || {
         Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-            code: code.clone(),
-            name: "Abstract".to_owned(),
+            package_id: edited_package,
+            attribute_id: edited_attribute,
         }))
     };
     let _ = app.update(edit());
@@ -533,8 +776,8 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
     )));
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Description".to_owned(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Description"),
     })));
     assert_eq!(
         app.workspace.attribute_editor.as_ref().unwrap().value,
@@ -609,10 +852,12 @@ fn undo_distinguishes_draft_from_committed_edits() {
         .content
         .hierarchy_code
         .clone();
+    let edited_package = package_id(&app, &code);
+    let edited_attribute = attribute_id(&app, "Abstract");
     let edit = || {
         Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-            code: code.clone(),
-            name: "Abstract".into(),
+            package_id: edited_package,
+            attribute_id: edited_attribute,
         }))
     };
     let undo = |app: &mut App| {
@@ -681,8 +926,8 @@ fn tab_commits_current_cell_before_selecting_the_next() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Abstract".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Changed".into()),
@@ -734,15 +979,15 @@ fn input_from_another_cell_cannot_overwrite_the_active_cell() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Abstract".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Changed".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
-        code: code.clone(),
-        name: "Description".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Description"),
         value: "New description".into(),
     })));
     assert_eq!(
@@ -776,8 +1021,8 @@ fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
         .clone();
     for value in ["First", "Second"] {
         let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-            code: code.clone(),
-            name: "Abstract".into(),
+            package_id: package_id(&app, &code),
+            attribute_id: attribute_id(&app, "Abstract"),
         })));
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::AttributeInput(value.into()),
@@ -804,8 +1049,8 @@ fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
     }
     assert!(!app.workspace.can_undo());
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code,
-        name: "Abstract".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("New".into()),
@@ -833,8 +1078,8 @@ fn failed_undo_reports_error_and_keeps_history() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Abstract".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Saved".into()),
@@ -882,12 +1127,12 @@ fn package_edit_undo_restores_all_changed_fields_together() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     for index in 0..2 {
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::PackageInput {
-                index,
+                attribute_id: attribute_id_at(&app, index),
                 value: format!("New {index}"),
             },
         )));
@@ -973,8 +1218,8 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
         .unwrap()
         .to_owned();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Count".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Count"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("not an integer".into()),
@@ -1094,12 +1339,12 @@ fn package_editor_escape_discards_all_drafts() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     for index in 0..2 {
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::PackageInput {
-                index,
+                attribute_id: attribute_id_at(&app, index),
                 value: "Discard".to_owned(),
             },
         )));
@@ -1140,7 +1385,7 @@ fn hierarchy_only_package_can_open_and_save_without_changing_its_code() {
     );
     let before = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     assert!(app.workspace.attribute_editor.is_some());
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
@@ -1165,17 +1410,17 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
     let before = app.workspace.project.wbs.clone();
     for cancel in [true, false] {
         let _ = app.update(Message::View(ViewEvent::Tree(
-            org_chart::Event::EditPackage(code.clone()),
+            org_chart::Event::EditPackage(package_id(&app, &code)),
         )));
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::PackageInput {
-                index: 0,
+                attribute_id: attribute_id_at(&app, 0),
                 value: "Changed".to_owned(),
             },
         )));
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::PackageInput {
-                index: 1,
+                attribute_id: attribute_id_at(&app, 1),
                 value: String::new(),
             },
         )));
@@ -1213,12 +1458,12 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
         before.as_ref().unwrap().child_codes(&code)
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     let saved = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
-            index: 9,
+            attribute_id: crate::model::AttributeId::new(),
             value: "Invalid".to_owned(),
         },
     )));
@@ -1293,8 +1538,8 @@ fn cancelling_attribute_edits_does_not_change_data() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code,
-        name: "Abstract".to_owned(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     assert_eq!(
         app.workspace.attribute_editor.as_ref().unwrap().value,
@@ -1388,8 +1633,8 @@ fn inserting_in_middle_preserves_values_widths_and_cell_undo() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Abstract".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Updated".into()),
@@ -1468,12 +1713,12 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
         .cloned()
         .collect();
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(root.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &root)),
     )));
     for (index, value) in [(0, "New title"), (1, "New details")] {
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::PackageInput {
-                index,
+                attribute_id: attribute_id_at(&app, index),
                 value: value.into(),
             },
         )));
@@ -1584,8 +1829,8 @@ fn removing_last_definition_discards_its_history_and_works_without_a_workbook() 
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: root,
-        name: "Abstract".into(),
+        package_id: package_id(&app, &root),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Updated".into()),
@@ -1756,8 +2001,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     }
     let root = codes[0].clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: root.clone(),
-        name: "Abstract".into(),
+        package_id: package_id(&app, &root),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("1".into()),
@@ -1791,8 +2036,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     );
     let _ = app.update(Message::View(ViewEvent::Table(
         TableEvent::ToggleAttribute {
-            code: root.clone(),
-            name: "Abstract".into(),
+            package_id: package_id(&app, &root),
+            attribute_id: attribute_id(&app, "Abstract"),
             value: true,
         },
     )));
@@ -1816,11 +2061,11 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
         Some("No")
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(root.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &root)),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
-            index: 0,
+            attribute_id: attribute_id_at(&app, 0),
             value: "Yes".into(),
         },
     )));
@@ -1873,10 +2118,12 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
         .content
         .hierarchy_code
         .clone();
+    let selected_package = package_id(&app, &code);
+    let selected_attribute = attribute_id(&app, "Status");
     let select = |value: &str| {
         Message::View(ViewEvent::Table(TableEvent::ChooseAttribute {
-            code: code.clone(),
-            name: "Status".into(),
+            package_id: selected_package,
+            attribute_id: selected_attribute,
             value: value.into(),
         }))
     };
@@ -1912,8 +2159,8 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
     );
 
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
-        code: code.clone(),
-        name: "Amount".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Amount"),
         value: "invalid".into(),
     })));
     let _ = app.update(select("Done"));
@@ -1931,11 +2178,11 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
 
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
-            index: 2,
+            attribute_id: attribute_id_at(&app, 2),
             value: "".into(),
         },
     )));
@@ -1959,11 +2206,11 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
         Some("Open")
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
-            index: 2,
+            attribute_id: attribute_id_at(&app, 2),
             value: "Done".into(),
         },
     )));
@@ -2014,8 +2261,8 @@ fn currency_values_work_in_both_editors_and_undo() {
         .clone();
     let kind = app.workspace.project.definitions.as_slice()[2].kind.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
-        code: code.clone(),
-        name: "Cost".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Cost"),
         value: crate::ui::number_locale::display(&kind, "1.235").unwrap(),
     })));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
@@ -2029,11 +2276,11 @@ fn currency_values_work_in_both_editors_and_undo() {
         Some("1.24")
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
-            index: 2,
+            attribute_id: attribute_id_at(&app, 2),
             value: crate::ui::number_locale::display(&kind, "-2.345").unwrap(),
         },
     )));
@@ -2089,8 +2336,8 @@ fn number_values_work_in_both_editors_and_undo() {
     let kind = app.workspace.project.definitions.as_slice()[2].kind.clone();
     let localized = crate::ui::number_locale::display(&kind, "1.235").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Amount".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Amount"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput(localized),
@@ -2106,11 +2353,11 @@ fn number_values_work_in_both_editors_and_undo() {
         Some("1.24")
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
-            index: 2,
+            attribute_id: attribute_id_at(&app, 2),
             value: crate::ui::number_locale::display(&kind, "-2.345").unwrap(),
         },
     )));
@@ -2146,8 +2393,8 @@ fn number_values_work_in_both_editors_and_undo() {
     )));
     assert!(!app.workspace.shell.attributes_open);
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Amount".into(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Amount"),
     })));
     let invalid = crate::ui::number_locale::display(&kind, "1.234").unwrap();
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
@@ -2226,8 +2473,8 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
         Some("0")
     );
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: root.clone(),
-        name: "Count".into(),
+        package_id: package_id(&app, &root),
+        attribute_id: attribute_id(&app, "Count"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("006".into()),
@@ -2331,8 +2578,8 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
         ("Description", "Updated details"),
     ] {
         let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-            code: root.clone(),
-            name: name.into(),
+            package_id: package_id(&app, &root),
+            attribute_id: attribute_id(&app, name),
         })));
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::AttributeInput(value.into()),
@@ -2471,12 +2718,12 @@ fn package_edit_undo_survives_a_definition_rename() {
         .hierarchy_code
         .clone();
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::EditPackage(code.clone()),
+        org_chart::Event::EditPackage(package_id(&app, &code)),
     )));
     for (index, value) in [(0, "New title"), (1, "New details")] {
         let _ = app.update(Message::View(ViewEvent::ValueEditor(
             ValueEvent::PackageInput {
-                index,
+                attribute_id: attribute_id_at(&app, index),
                 value: value.into(),
             },
         )));
@@ -2786,8 +3033,8 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
     let mut app = attribute_app();
     let code = HierarchyCode::parse("1.2").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        code: code.clone(),
-        name: "Abstract".to_owned(),
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Updated".to_owned()),

@@ -25,22 +25,12 @@ pub(crate) enum Message {
     PollImport,
 }
 
-pub(super) enum KeyOutcome {
-    Handled(Task<Message>),
-    Menu(keyboard::Key, keyboard::Modifiers),
-}
-
-pub(super) enum MenuOutcome {
-    Action(Action),
-    #[cfg(target_os = "windows")]
-    Window(crate::ui::WindowControl),
-    Ignored,
-}
-
 pub(super) enum ActionOutcome {
     Handled(Task<Message>),
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     ToggleExpanded,
+    #[cfg(target_os = "windows")]
+    Window(crate::ui::WindowControl),
 }
 
 #[derive(Debug, Clone)]
@@ -75,6 +65,11 @@ pub(crate) struct WorkspaceState {
 }
 
 pub(super) trait Workspace {
+    fn update(&mut self, message: Message) -> Task<Message>;
+    fn listens_for_editor_escape(&self) -> bool;
+    fn listens_for_definition_keys(&self) -> bool;
+    #[cfg(target_os = "windows")]
+    fn permits_window_message(&self) -> bool;
     fn apply_definitions(
         &mut self,
         definitions: AttributeDefinitions,
@@ -103,76 +98,11 @@ impl WorkspaceState {
         }
     }
 
-    pub(super) fn update(&mut self, message: Message) -> Task<Message> {
-        if self.shell.attributes_open
-            && !matches!(
-                &message,
-                Message::Definition(_)
-                    | Message::PollImport
-                    | Message::PointerMoved(_)
-                    | Message::PointerReleased
-            )
-        {
-            return Task::none();
-        }
-        match message {
-            Message::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
-            Message::OpenAddAttribute => Task::none(),
-            Message::Definition(event) => self.update_definitions(event),
-            Message::Table(event) => self.update_table_view(event),
-            Message::Tree(org_chart::Event::EditPackage(code)) => self.edit_package(code),
-            Message::ValueEditor(event) => match event {
-                value_editor::Event::AttributeInput(value) => {
-                    self.update_attribute_input(value);
-                    Task::none()
-                }
-                value_editor::Event::PackageInput { index, value } => {
-                    self.update_package_input(index, value)
-                }
-                value_editor::Event::Save => self.save_attribute(),
-                value_editor::Event::Cancel => {
-                    self.close_attribute_editor();
-                    Task::none()
-                }
-            },
-            Message::Undo => self.undo(),
-            Message::PointerMoved(position) => {
-                self.table.move_cursor(wbs_table::Position {
-                    x: position.x,
-                    y: position.y,
-                });
-                Task::none()
-            }
-            Message::PointerReleased => {
-                self.table.stop_resize();
-                if self.shell.attributes_open {
-                    Task::done(Message::Definition(
-                        stdwidget_attribute_editor::Event::CancelDrag,
-                    ))
-                } else {
-                    Task::none()
-                }
-            }
-            Message::OpenImport => self.open_import(),
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::ImportSelected(result) => {
-                self.apply_import_result(result);
-                Task::none()
-            }
-            Message::PollImport => {
-                if let Some(result) = crate::startup::take_import_result() {
-                    self.apply_import_result(result);
-                }
-                Task::none()
-            }
-        }
-    }
-
     pub(super) fn handle_key(
         &mut self,
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
-    ) -> KeyOutcome {
+    ) -> ActionOutcome {
         use keyboard::{Key, key::Named};
         if self.shell.attributes_open {
             let confirming = self
@@ -222,25 +152,33 @@ impl WorkspaceState {
                     _ => None,
                 }
             };
-            return KeyOutcome::Handled(match event {
+            return ActionOutcome::Handled(match event {
                 Some(event) => self.update(Message::Definition(event)),
                 None => Task::none(),
             });
         }
         if self.table.context_menu.is_some() && key == Key::Named(Named::Escape) {
             self.table.context_menu = None;
-            return KeyOutcome::Handled(Task::none());
+            return ActionOutcome::Handled(Task::none());
         }
         if super::events::is_undo_shortcut(&key, modifiers) {
-            return KeyOutcome::Handled(self.update(Message::Undo));
+            return ActionOutcome::Handled(self.update(Message::Undo));
         }
         if self.shell.open_menu.is_some() && self.inline_editor_open() {
-            return KeyOutcome::Menu(key, modifiers);
+            return self.menu_key(key, modifiers);
         }
         if self.attribute_editor.is_some() {
-            return KeyOutcome::Handled(self.editor_key(key, modifiers));
+            return ActionOutcome::Handled(self.editor_key(key, modifiers));
         }
-        KeyOutcome::Menu(key, modifiers)
+        self.menu_key(key, modifiers)
+    }
+
+    pub(super) fn handle_view_action(&mut self, action: Action) -> ActionOutcome {
+        if self.modal_editor_open() {
+            ActionOutcome::Handled(Task::none())
+        } else {
+            self.handle_action(action)
+        }
     }
 
     pub(super) fn handle_action(&mut self, action: Action) -> ActionOutcome {
@@ -320,12 +258,12 @@ impl WorkspaceState {
     }
 
     pub(super) fn menu_key(
-        &self,
+        &mut self,
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
-    ) -> MenuOutcome {
+    ) -> ActionOutcome {
         if modifiers.control() || modifiers.alt() || modifiers.logo() {
-            return MenuOutcome::Ignored;
+            return ActionOutcome::Handled(Task::none());
         }
         use keyboard::{Key, key::Named};
         let action = match key.as_ref() {
@@ -337,14 +275,14 @@ impl WorkspaceState {
             Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
                 #[cfg(target_os = "windows")]
                 if let Some(FocusTarget::Window(control)) = self.shell.focused_target {
-                    return MenuOutcome::Window(control);
+                    return ActionOutcome::Window(control);
                 }
                 Action::Activate
             }
             Key::Named(Named::Escape) => Action::Escape,
-            _ => return MenuOutcome::Ignored,
+            _ => return ActionOutcome::Handled(Task::none()),
         };
-        MenuOutcome::Action(action)
+        self.handle_action(action)
     }
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -383,6 +321,85 @@ impl WorkspaceState {
 }
 
 impl Workspace for WorkspaceState {
+    fn update(&mut self, message: Message) -> Task<Message> {
+        if self.shell.attributes_open
+            && !matches!(
+                &message,
+                Message::Definition(_)
+                    | Message::PollImport
+                    | Message::PointerMoved(_)
+                    | Message::PointerReleased
+            )
+        {
+            return Task::none();
+        }
+        match message {
+            Message::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
+            Message::OpenAddAttribute => Task::none(),
+            Message::Definition(event) => self.update_definitions(event),
+            Message::Table(event) => self.update_table_view(event),
+            Message::Tree(org_chart::Event::EditPackage(id)) => self.edit_package_by_id(id),
+            Message::ValueEditor(event) => match event {
+                value_editor::Event::AttributeInput(value) => {
+                    self.update_attribute_input(value);
+                    Task::none()
+                }
+                value_editor::Event::PackageInput {
+                    attribute_id,
+                    value,
+                } => self.update_package_input(attribute_id, value),
+                value_editor::Event::Save => self.save_attribute(),
+                value_editor::Event::Cancel => {
+                    self.close_attribute_editor();
+                    Task::none()
+                }
+            },
+            Message::Undo => self.undo(),
+            Message::PointerMoved(position) => {
+                self.table.move_cursor(wbs_table::Position {
+                    x: position.x,
+                    y: position.y,
+                });
+                Task::none()
+            }
+            Message::PointerReleased => {
+                self.table.stop_resize();
+                if self.shell.attributes_open {
+                    Task::done(Message::Definition(
+                        stdwidget_attribute_editor::Event::CancelDrag,
+                    ))
+                } else {
+                    Task::none()
+                }
+            }
+            Message::OpenImport => self.open_import(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::ImportSelected(result) => {
+                self.apply_import_result(result);
+                Task::none()
+            }
+            Message::PollImport => {
+                if let Some(result) = crate::startup::take_import_result() {
+                    self.apply_import_result(result);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    fn listens_for_editor_escape(&self) -> bool {
+        self.attribute_editor.is_some() || self.shell.attributes_open
+    }
+
+    fn listens_for_definition_keys(&self) -> bool {
+        self.shell.attributes_open
+    }
+
+    #[cfg(target_os = "windows")]
+    fn permits_window_message(&self) -> bool {
+        !self.shell.attributes_open
+    }
+
     fn apply_definitions(
         &mut self,
         definitions: AttributeDefinitions,

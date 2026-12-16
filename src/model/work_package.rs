@@ -1,13 +1,30 @@
 use super::{AttributeId, HierarchyCode};
 use std::collections::HashMap;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WorkPackageId(Uuid);
+
+impl WorkPackageId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl Default for WorkPackageId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 pub trait WorkPackage {
-    fn hierarchy_code(&self) -> &HierarchyCode;
+    fn id(&self) -> WorkPackageId;
     fn attributes(&self) -> &HashMap<AttributeId, String>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkPackageData {
+    id: WorkPackageId,
     pub hierarchy_code: HierarchyCode,
     pub(super) attributes: HashMap<AttributeId, String>,
 }
@@ -15,6 +32,7 @@ pub struct WorkPackageData {
 impl WorkPackageData {
     pub fn new(hierarchy_code: HierarchyCode, attributes: HashMap<AttributeId, String>) -> Self {
         Self {
+            id: WorkPackageId::new(),
             hierarchy_code,
             attributes,
         }
@@ -23,11 +41,19 @@ impl WorkPackageData {
     pub fn attributes(&self) -> &HashMap<AttributeId, String> {
         &self.attributes
     }
+
+    pub fn id(&self) -> WorkPackageId {
+        self.id
+    }
+
+    pub fn hierarchy_code(&self) -> &HierarchyCode {
+        &self.hierarchy_code
+    }
 }
 
 impl WorkPackage for WorkPackageData {
-    fn hierarchy_code(&self) -> &HierarchyCode {
-        &self.hierarchy_code
+    fn id(&self) -> WorkPackageId {
+        self.id
     }
 
     fn attributes(&self) -> &HashMap<AttributeId, String> {

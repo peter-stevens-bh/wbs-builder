@@ -1,6 +1,6 @@
 use super::{INK, MUTED, attribute_input_style, control_style, panel_style};
 use crate::app::{AttributeEditor, AttributeTarget};
-use crate::model::{AttributeType, WorkBreakdownStructure};
+use crate::model::{AttributeId, AttributeType, WorkBreakdownStructure};
 use crate::ui::components::stdwidget_choice;
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, color};
@@ -8,7 +8,10 @@ use iced::{Element, Fill, color};
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     AttributeInput(String),
-    PackageInput { index: usize, value: String },
+    PackageInput {
+        attribute_id: AttributeId,
+        value: String,
+    },
     Save,
     Cancel,
 }
@@ -74,6 +77,7 @@ fn package_editor_fields(
         for (index, (definition, value)) in
             wbs.definitions().as_slice().iter().zip(values).enumerate()
         {
+            let attribute_id = definition.id;
             if let AttributeType::Choice { choices } = &definition.kind {
                 fields = fields.push(
                     column![
@@ -81,7 +85,10 @@ fn package_editor_fields(
                         stdwidget_choice::ChoiceView::new(choices, value)
                             .view()
                             .map(move |stdwidget_choice::Event::Selected(value)| {
-                                Event::PackageInput { index, value }
+                                Event::PackageInput {
+                                    attribute_id,
+                                    value,
+                                }
                             }),
                     ]
                     .spacing(4),
@@ -91,14 +98,19 @@ fn package_editor_fields(
                     column![
                         text(definition.name.clone()).size(14).color(INK),
                         checkbox(value == "Yes").on_toggle(move |checked| Event::PackageInput {
-                            index,
+                            attribute_id,
                             value: if checked { "Yes" } else { "No" }.into(),
                         }),
                     ]
                     .spacing(4),
                 );
             } else {
-                fields = fields.push(package_attribute_field(index, &definition.name, value));
+                fields = fields.push(package_attribute_field(
+                    index,
+                    attribute_id,
+                    &definition.name,
+                    value,
+                ));
             }
         }
     }
@@ -108,7 +120,12 @@ fn package_editor_fields(
     scrollable(fields).height(300).into()
 }
 
-fn package_attribute_field(index: usize, name: &str, value: &str) -> Element<'static, Event> {
+fn package_attribute_field(
+    index: usize,
+    attribute_id: AttributeId,
+    name: &str,
+    value: &str,
+) -> Element<'static, Event> {
     column![
         text(name.to_owned()).size(14).color(INK),
         text_input("Attribute value", value)
@@ -117,7 +134,10 @@ fn package_attribute_field(index: usize, name: &str, value: &str) -> Element<'st
             } else {
                 format!("package-attribute-{index}")
             })
-            .on_input(move |value| Event::PackageInput { index, value })
+            .on_input(move |value| Event::PackageInput {
+                attribute_id,
+                value
+            })
             .on_submit(Event::Save)
             .padding(12)
             .size(16)

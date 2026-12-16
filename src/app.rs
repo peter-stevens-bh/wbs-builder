@@ -20,6 +20,7 @@ use crate::ui::menu::reduce;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use crate::ui::menu::tab_exits;
 use events::{forward_definitions_key, forward_editor_escape, forward_event};
+use workspace::Workspace;
 pub(crate) use workspace::{AttributeEditor, AttributeTarget};
 
 #[derive(Debug, Clone)]
@@ -63,45 +64,29 @@ impl App {
     }
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        if self.workspace.shell.attributes_open
-            && !matches!(
-                &message,
-                Message::View(crate::view::Event::Definition(_) | crate::view::Event::Action(_))
-                    | Message::Workspace(
-                        workspace::Message::Definition(_)
-                            | workspace::Message::PollImport
-                            | workspace::Message::PointerMoved(_)
-                            | workspace::Message::PointerReleased
-                    )
-                    | Message::Event(..)
-                    | Message::Undo
-                    | Message::FirstFrame
-            )
-        {
-            return Task::none();
-        }
         match message {
             Message::View(event) => self.update_view(event),
             Message::Workspace(event) => self.workspace.update(event).map(Message::Workspace),
             Message::Event(event, id) => self.handle_event(event, id),
-            Message::Undo if self.workspace.shell.attributes_open => Task::none(),
             Message::Undo => self
                 .workspace
                 .update(workspace::Message::Undo)
                 .map(Message::Workspace),
             #[cfg(target_os = "windows")]
-            Message::MaximizedChanged(maximized) => {
+            Message::MaximizedChanged(maximized) if self.workspace.permits_window_message() => {
                 self.maximized = maximized;
                 Task::none()
             }
             #[cfg(target_os = "windows")]
-            Message::WindowIdentified(id) => {
+            Message::WindowIdentified(id) if self.workspace.permits_window_message() => {
                 if id.is_none() {
                     eprintln!("Cannot identify the application window.");
                 }
                 self.window_id = id;
                 Task::none()
             }
+            #[cfg(target_os = "windows")]
+            Message::MaximizedChanged(_) | Message::WindowIdentified(_) => Task::none(),
             Message::FirstFrame => self.first_frame(),
         }
     }
@@ -144,30 +129,22 @@ impl App {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> Task<Message> {
-        match self.workspace.handle_key(key, modifiers) {
-            workspace::KeyOutcome::Handled(task) => task.map(Message::Workspace),
-            workspace::KeyOutcome::Menu(key, modifiers) => self.menu_key(key, modifiers),
-        }
-    }
-
-    pub(super) fn menu_key(
-        &mut self,
-        key: keyboard::Key,
-        modifiers: keyboard::Modifiers,
-    ) -> Task<Message> {
-        match self.workspace.menu_key(key, modifiers) {
-            workspace::MenuOutcome::Action(action) => self.handle_action(action),
-            #[cfg(target_os = "windows")]
-            workspace::MenuOutcome::Window(control) => self.control_window(control),
-            workspace::MenuOutcome::Ignored => Task::none(),
-        }
+        let outcome = self.workspace.handle_key(key, modifiers);
+        self.apply_action_outcome(outcome)
     }
 
     pub(super) fn handle_action(&mut self, action: Action) -> Task<Message> {
-        match self.workspace.handle_action(action) {
+        let outcome = self.workspace.handle_action(action);
+        self.apply_action_outcome(outcome)
+    }
+
+    fn apply_action_outcome(&mut self, outcome: workspace::ActionOutcome) -> Task<Message> {
+        match outcome {
             workspace::ActionOutcome::Handled(task) => task.map(Message::Workspace),
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             workspace::ActionOutcome::ToggleExpanded => self.toggle_expanded(),
+            #[cfg(target_os = "windows")]
+            workspace::ActionOutcome::Window(control) => self.control_window(control),
         }
     }
 
@@ -214,13 +191,12 @@ impl App {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let events = iced::event::listen_with(forward_event);
         // TextInput captures Escape to unfocus, but the modal must also close.
-        let editor_escape =
-            if self.workspace.attribute_editor.is_some() || self.workspace.shell.attributes_open {
-                iced::event::listen_with(forward_editor_escape)
-            } else {
-                Subscription::none()
-            };
-        let definitions_keys = if self.workspace.shell.attributes_open {
+        let editor_escape = if self.workspace.listens_for_editor_escape() {
+            iced::event::listen_with(forward_editor_escape)
+        } else {
+            Subscription::none()
+        };
+        let definitions_keys = if self.workspace.listens_for_definition_keys() {
             iced::event::listen_with(forward_definitions_key)
         } else {
             Subscription::none()
@@ -264,35 +240,30 @@ impl App {
 
     pub(super) fn update_view(&mut self, event: ViewEvent) -> Task<Message> {
         match event {
-            ViewEvent::Action(_) if self.workspace.modal_editor_open() => Task::none(),
-            ViewEvent::Action(action) => self.handle_action(action),
-            ViewEvent::OpenAddAttribute => self
-                .workspace
-                .update(workspace::Message::OpenAddAttribute)
-                .map(Message::Workspace),
-            ViewEvent::Definition(event) => self
-                .workspace
-                .update(workspace::Message::Definition(event))
-                .map(Message::Workspace),
-            ViewEvent::Table(event) => self
-                .workspace
-                .update(workspace::Message::Table(event))
-                .map(Message::Workspace),
-            ViewEvent::Tree(event) => self
-                .workspace
-                .update(workspace::Message::Tree(event))
-                .map(Message::Workspace),
-            ViewEvent::ValueEditor(event) => self
-                .workspace
-                .update(workspace::Message::ValueEditor(event))
-                .map(Message::Workspace),
+            ViewEvent::Action(action) => {
+                let outcome = self.workspace.handle_view_action(action);
+                self.apply_action_outcome(outcome)
+            }
+            event @ (ViewEvent::OpenAddAttribute
+            | ViewEvent::Definition(_)
+            | ViewEvent::Table(_)
+            | ViewEvent::Tree(_)
+            | ViewEvent::ValueEditor(_)) => self.update(crate::view::route_event(event)),
             #[cfg(target_os = "windows")]
-            ViewEvent::WindowControl(control) => self.control_window(control),
+            ViewEvent::WindowControl(control) if self.workspace.permits_window_message() => {
+                self.control_window(control)
+            }
             #[cfg(target_os = "windows")]
-            ViewEvent::DragWindow => self.window_action(window::drag),
+            ViewEvent::DragWindow if self.workspace.permits_window_message() => {
+                self.window_action(window::drag)
+            }
             #[cfg(target_os = "windows")]
-            ViewEvent::ResizeWindow(direction) => {
+            ViewEvent::ResizeWindow(direction) if self.workspace.permits_window_message() => {
                 self.window_action(|id| window::drag_resize(id, direction))
+            }
+            #[cfg(target_os = "windows")]
+            ViewEvent::WindowControl(_) | ViewEvent::DragWindow | ViewEvent::ResizeWindow(_) => {
+                Task::none()
             }
         }
     }

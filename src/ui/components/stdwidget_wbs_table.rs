@@ -1,4 +1,4 @@
-use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageData};
+use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageData, WorkPackageId};
 use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
@@ -15,25 +15,25 @@ use iced::{Element, Fill, Point, Size, Theme};
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     StartColumnResize(usize),
-    OpenRowMenu(HierarchyCode),
+    OpenRowMenu(WorkPackageId),
     ContextMenu(ContextMenuEvent),
     EditAttribute {
-        code: HierarchyCode,
-        name: String,
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
     },
     CellInput {
-        code: HierarchyCode,
-        name: String,
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
         value: String,
     },
     ToggleAttribute {
-        code: HierarchyCode,
-        name: String,
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
         value: bool,
     },
     ChooseAttribute {
-        code: HierarchyCode,
-        name: String,
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
         value: String,
     },
     SaveAttribute,
@@ -158,7 +158,7 @@ fn hierarchy_code_cell(
     .padding([8, 12])
     .style(move |_| row_style(selected));
     mouse_area(cell)
-        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
+        .on_right_press(Event::OpenRowMenu(package.id()))
         .into()
 }
 
@@ -172,14 +172,14 @@ fn attribute_cell(
 ) -> Element<'static, Event> {
     if let AttributeType::Choice { choices } = kind {
         let code = package.hierarchy_code.clone();
-        let name = name.to_owned();
+        let package_id = package.id();
         let selected = selected == Some(&code);
         let input = stdwidget_choice::ChoiceView::new(choices, &package.attributes()[&id])
             .view()
             .map(
                 move |stdwidget_choice::Event::Selected(value)| Event::ChooseAttribute {
-                    code: code.clone(),
-                    name: name.clone(),
+                    package_id,
+                    attribute_id: id,
                     value,
                 },
             );
@@ -189,17 +189,17 @@ fn attribute_cell(
                 .width(Fill)
                 .style(move |_| row_style(selected)),
         )
-        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
+        .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
     }
     if *kind == AttributeType::YesNo {
         let code = package.hierarchy_code.clone();
-        let name = name.to_owned();
+        let package_id = package.id();
         let selected = selected == Some(&code);
         let input = checkbox(package.attributes()[&id] == "Yes").on_toggle(move |value| {
             Event::ToggleAttribute {
-                code: code.clone(),
-                name: name.clone(),
+                package_id,
+                attribute_id: id,
                 value,
             }
         });
@@ -209,7 +209,7 @@ fn attribute_cell(
                 .width(Fill)
                 .style(move |_| row_style(selected)),
         )
-        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
+        .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
     }
     let active = editor.is_some_and(|editor| {
@@ -226,12 +226,11 @@ fn attribute_cell(
             Err(error) => format!("Number display error: {error}"),
         },
     };
-    let code = package.hierarchy_code.clone();
-    let field = name.to_owned();
+    let package_id = package.id();
     let mut input = text_input("", &value)
         .on_input(move |value| Event::CellInput {
-            code: code.clone(),
-            name: field.clone(),
+            package_id,
+            attribute_id: id,
             value,
         })
         .on_submit(Event::SaveAttribute)
@@ -246,8 +245,8 @@ fn attribute_cell(
         input.into(),
         editor.is_none_or(|editor| matches!(editor, TableEditor::Inline { .. })),
         Event::EditAttribute {
-            code: package.hierarchy_code.clone(),
-            name: name.to_owned(),
+            package_id,
+            attribute_id: id,
         },
     );
     let selected = selected == Some(&package.hierarchy_code);
@@ -255,7 +254,7 @@ fn attribute_cell(
         .width(Fill)
         .style(move |_| row_style(selected));
     mouse_area(cell)
-        .on_right_press(Event::OpenRowMenu(package.hierarchy_code.clone()))
+        .on_right_press(Event::OpenRowMenu(package.id()))
         .into()
 }
 
