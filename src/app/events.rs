@@ -18,7 +18,7 @@ impl App {
         let _ = id;
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                self.table.move_cursor(wbs_table::Position {
+                self.workspace.table.move_cursor(wbs_table::Position {
                     x: position.x,
                     y: position.y,
                 });
@@ -27,7 +27,7 @@ impl App {
             Event::Mouse(
                 mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
             ) => {
-                self.table.stop_resize();
+                self.workspace.table.stop_resize();
                 if self.shell.attributes_open {
                     Task::done(Message::View(crate::view::Event::Definition(
                         definitions_editor::Event::CancelDrag,
@@ -44,7 +44,7 @@ impl App {
                 self.handle_action(Action::FocusEntered(crate::startup::entry_reverse()))
             }
             Event::Window(window::Event::Unfocused) => {
-                self.table.stop_resize();
+                self.workspace.table.stop_resize();
                 self.handle_action(Action::FocusLeft)
             }
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
@@ -61,6 +61,7 @@ impl App {
     ) -> Task<Message> {
         if self.shell.attributes_open {
             if self
+                .workspace
                 .definitions_draft
                 .as_ref()
                 .is_some_and(definitions_editor::State::confirming_removal)
@@ -119,10 +120,10 @@ impl App {
                 _ => Task::none(),
             };
         }
-        if self.table.context_menu.is_some()
+        if self.workspace.table.context_menu.is_some()
             && key == keyboard::Key::Named(keyboard::key::Named::Escape)
         {
-            self.table.context_menu = None;
+            self.workspace.table.context_menu = None;
             return Task::none();
         }
         if is_undo_shortcut(&key, modifiers) {
@@ -131,7 +132,7 @@ impl App {
         if self.shell.open_menu.is_some() && self.inline_editor_open() {
             return self.menu_key(key, modifiers);
         }
-        if self.attribute_editor.is_some() {
+        if self.workspace.attribute_editor.is_some() {
             return self.editor_key(key, modifiers);
         }
         self.menu_key(key, modifiers)
@@ -172,7 +173,7 @@ impl App {
         if self.shell.attributes_open {
             self.shell.apply_action(action);
             if !self.shell.attributes_open {
-                self.definitions_draft = None;
+                self.workspace.definitions_draft = None;
                 crate::startup::sync_attribute_editor(false);
             }
             (self.sync_focus)(self.shell);
@@ -189,9 +190,10 @@ impl App {
         let mut pending = Task::none();
         if action == Action::Execute(CommandId::Attributes)
             && self.shell.open_menu == Some(MenuId::Edit)
-            && self.import_status == ImportStatus::Reading
+            && self.workspace.import_status == ImportStatus::Reading
         {
-            self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
+            self.workspace.attribute_error =
+                Some("Wait for the workbook import to finish.".to_owned());
             return Task::none();
         }
         if action == Action::Execute(CommandId::Attributes)
@@ -199,7 +201,7 @@ impl App {
             && self.inline_editor_open()
         {
             pending = self.save_attribute();
-            if self.attribute_editor.is_some() {
+            if self.workspace.attribute_editor.is_some() {
                 return iced::widget::operation::focus("attribute-editor");
             }
         }
@@ -219,7 +221,7 @@ impl App {
             && self.inline_editor_open()
         {
             let _ = self.save_attribute();
-            if self.attribute_editor.is_some() {
+            if self.workspace.attribute_editor.is_some() {
                 return Task::none();
             }
         }
@@ -244,14 +246,15 @@ impl App {
         }
         self.shell.apply_action(action);
         if self.shell.attributes_open {
-            self.definitions_draft =
-                Some(definitions_editor::State::new(&self.project.definitions));
+            self.workspace.definitions_draft = Some(definitions_editor::State::new(
+                &self.workspace.project.definitions,
+            ));
             crate::startup::sync_attribute_editor(true);
-            self.table.stop_resize();
-            self.table.context_menu = None;
+            self.workspace.table.stop_resize();
+            self.workspace.table.context_menu = None;
         }
         if self.shell.view_mode != ViewMode::Grid {
-            self.table.stop_resize();
+            self.workspace.table.stop_resize();
         }
         (self.sync_focus)(self.shell);
         pending

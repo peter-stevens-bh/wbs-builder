@@ -1,4 +1,4 @@
-use super::project::Project;
+use super::workspace::Workspace;
 use super::{App, Message};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
@@ -11,23 +11,26 @@ impl App {
         if self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
-        if self.import_status == ImportStatus::Reading {
-            self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
+        if self.workspace.import_status == ImportStatus::Reading {
+            self.workspace.attribute_error =
+                Some("Wait for the workbook import to finish.".to_owned());
             return Task::none();
         }
         self.shell.open_menu = None;
         self.shell.attributes_open = true;
         self.shell.focused_target = Some(FocusTarget::AttributesClose);
-        self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
-        self.table.stop_resize();
-        self.table.context_menu = None;
+        self.workspace.definitions_draft = Some(definitions_editor::State::new(
+            &self.workspace.project.definitions,
+        ));
+        self.workspace.table.stop_resize();
+        self.workspace.table.context_menu = None;
         crate::startup::sync_attribute_editor(true);
         (self.sync_focus)(self.shell);
         Task::none()
     }
 
     pub(super) fn update_definitions(&mut self, event: definitions_editor::Event) -> Task<Message> {
-        let Some(draft) = self.definitions_draft.as_mut() else {
+        let Some(draft) = self.workspace.definitions_draft.as_mut() else {
             return Task::none();
         };
         match draft.update(event) {
@@ -37,18 +40,13 @@ impl App {
             }
             definitions_editor::Outcome::Cancel => self.handle_action(Action::CloseAttributes),
             definitions_editor::Outcome::Save(definitions, removed) => {
-                let old = self.project.definitions.clone();
-                if let Err(error) = self.project.apply_definitions(definitions, &removed) {
-                    if let Some(draft) = &mut self.definitions_draft {
+                if let Err(error) = self.workspace.apply_definitions(definitions, &removed) {
+                    if let Some(draft) = &mut self.workspace.definitions_draft {
                         draft.error = Some(error);
                     }
                     return Task::none();
                 }
-                if self.project.wbs.is_some() {
-                    self.table
-                        .apply_definitions(&old, &self.project.definitions);
-                }
-                self.attribute_error = None;
+                self.workspace.attribute_error = None;
                 self.handle_action(Action::CloseAttributes)
             }
         }

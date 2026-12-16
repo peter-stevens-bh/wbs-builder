@@ -1,8 +1,8 @@
 Target: App handles window controls and delegates to a workspace; components own their UI state and expose their own traits. The shared project owns the WBS and undo history.
 
-1. Establish boundaries. Define component traits, dependency injection, and semantic outcomes. Check identifier contracts against the constitution; work packages currently use hierarchy codes rather than UUID-backed IDs.
+1. **Done — establish boundaries.** Define component traits, dependency injection, and semantic outcomes. Check identifier contracts against the constitution; work packages currently use hierarchy codes rather than UUID-backed IDs.
 
-2. Extract the workspace. Move project coordination and cross-component workflows out of App, retaining modal and import safeguards.
+2. **In progress — extract the workspace.** Move project coordination and cross-component workflows out of App, retaining modal and import safeguards.
 
 3. Extract the menu bar. Give it its own state, message enum, view and update; map messages to the workspace. Preserve keyboard navigation and focus.
 
@@ -45,3 +45,11 @@ UUID-backed work-package ID is the constitution-compatible direction; its
 lifecycle across import, insertion, and undo must be specified and tested
 before migration. Step 1 does not change existing identity or import behavior.
 
+## Step 2: workspace extraction progress
+
+- The workspace owns the injected project, editor drafts, import state, and
+  table state. Definition application, import reconciliation, saving values,
+  tree insertion, and undo are delegated through its trait.
+- Remaining: move workspace event dispatch, modal and keyboard coordination,
+  and component message/task routing out of App. Keep window controls in App.
+  Do not mark this step complete until those boundaries are in place.

@@ -65,18 +65,19 @@ impl<'a> ShellView<'a> {
     fn view(self) -> Element<'a, Event> {
         let app = self.app;
         let state = app.shell;
-        let wbs = app.project.wbs.as_ref();
-        let column_widths = &app.table.column_widths;
+        let wbs = app.workspace.project.wbs.as_ref();
+        let column_widths = &app.workspace.table.column_widths;
         let import_error = app
+            .workspace
             .attribute_error
             .clone()
-            .or_else(|| app.import_error.clone());
-        let attribute_editor = app.attribute_editor.clone();
-        let definitions_draft = app.definitions_draft.clone();
-        let attribute_error = app.attribute_error.clone();
+            .or_else(|| app.workspace.import_error.clone());
+        let attribute_editor = app.workspace.attribute_editor.clone();
+        let definitions_draft = app.workspace.definitions_draft.clone();
+        let attribute_error = app.workspace.attribute_error.clone();
         let can_undo = app.can_undo();
-        let selected = app.table.selected.clone();
-        let context_menu = app.table.context_menu;
+        let selected = app.workspace.table.selected.clone();
+        let context_menu = app.workspace.table.context_menu;
         #[cfg(target_os = "windows")]
         let maximized = app.maximized;
         responsive(move |size| {

@@ -1,20 +1,19 @@
 use super::events::{forward_definitions_key, forward_editor_escape, forward_event};
-use super::project::Project;
+use super::workspace::Workspace;
 use super::{App, Message};
 use crate::import::parse_xls;
 use crate::model::WorkBreakdownStructure;
 use crate::ui::ImportStatus;
-use crate::view::wbs_table::WbsTable;
 use iced::{Subscription, Task, window};
 use std::time::Duration;
 
 impl App {
     pub(super) fn open_import(&mut self) -> Task<Message> {
-        if self.import_status == ImportStatus::Reading {
+        if self.workspace.import_status == ImportStatus::Reading {
             return Task::none();
         }
         self.shell.open_menu = None;
-        self.import_status = ImportStatus::Reading;
+        self.workspace.import_status = ImportStatus::Reading;
         #[cfg(target_arch = "wasm32")]
         {
             crate::startup::open_file_picker();
@@ -39,11 +38,12 @@ impl App {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let events = iced::event::listen_with(forward_event);
         // TextInput captures Escape to unfocus, but the modal must also close.
-        let editor_escape = if self.attribute_editor.is_some() || self.shell.attributes_open {
-            iced::event::listen_with(forward_editor_escape)
-        } else {
-            Subscription::none()
-        };
+        let editor_escape =
+            if self.workspace.attribute_editor.is_some() || self.shell.attributes_open {
+                iced::event::listen_with(forward_editor_escape)
+            } else {
+                Subscription::none()
+            };
         let definitions_keys = if self.shell.attributes_open {
             iced::event::listen_with(forward_definitions_key)
         } else {
@@ -93,23 +93,17 @@ impl App {
         {
             Ok(()) => {}
             Err(error) => {
-                self.import_status = ImportStatus::Error;
-                self.import_error = Some(error);
+                self.workspace.import_status = ImportStatus::Error;
+                self.workspace.import_error = Some(error);
             }
         }
     }
 
     pub(super) fn apply_imported_wbs(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String> {
-        self.project.import(wbs)?;
-        if self.attribute_editor.is_some() {
+        self.workspace.import(wbs)?;
+        if self.workspace.attribute_editor.is_some() {
             self.close_attribute_editor();
         }
-        self.attribute_error = None;
-        self.draft_undo.clear();
-        self.table
-            .reset(self.project.wbs.as_ref().expect("imported WBS exists"));
-        self.import_status = ImportStatus::Imported;
-        self.import_error = None;
         Ok(())
     }
 }

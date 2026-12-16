@@ -1,9 +1,10 @@
 use super::*;
-use crate::model::WorkBreakdownStructure;
+use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::components::stdwidget_wbs_table::{ContextMenuEvent, Event as TableEvent};
-use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
+use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ViewMode};
+use crate::view::wbs_table;
 use crate::view::{Event as ViewEvent, org_chart, value_editor::Event as ValueEvent};
 use iced::{Point, keyboard, mouse};
 
@@ -22,7 +23,10 @@ fn application_uses_injected_project_definitions() {
         definitions_editor::Event::Save,
     )));
     assert!(!app.shell.attributes_open);
-    assert_eq!(app.project.definitions.as_slice()[0].name, "Renamed");
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].name,
+        "Renamed"
+    );
 }
 
 #[cfg(target_os = "windows")]
@@ -85,7 +89,7 @@ fn title_bar_does_not_change_without_window_or_view_menu() {
 #[test]
 fn failed_import_preserves_existing_work_packages() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
-    app.project.wbs = Some(
+    app.workspace.project.wbs = Some(
         WorkBreakdownStructure::new(
             tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(
                 crate::model::HierarchyCode::parse("1").unwrap(),
@@ -96,14 +100,14 @@ fn failed_import_preserves_existing_work_packages() {
         )
         .unwrap(),
     );
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     app.apply_import_result(Err("Selected file could not be read.".to_owned()));
-    assert_eq!(app.project.wbs, before);
-    assert_eq!(app.import_status, ImportStatus::Error);
-    assert!(app.import_error.is_some());
+    assert_eq!(app.workspace.project.wbs, before);
+    assert_eq!(app.workspace.import_status, ImportStatus::Error);
+    assert!(app.workspace.import_error.is_some());
     app.apply_import_result(Ok(b"not a workbook".to_vec()));
-    assert_eq!(app.project.wbs, before);
-    assert_eq!(app.import_status, ImportStatus::Error);
+    assert_eq!(app.workspace.project.wbs, before);
+    assert_eq!(app.workspace.import_status, ImportStatus::Error);
 }
 
 fn attribute_app() -> App {
@@ -113,7 +117,7 @@ fn attribute_app() -> App {
         "/test_resources/import_valid.xlsx"
     ))
     .to_vec()));
-    assert!(app.project.wbs.is_some());
+    assert!(app.workspace.project.wbs.is_some());
     app
 }
 
@@ -138,7 +142,8 @@ fn nested_table_and_definition_events_preserve_modal_dispatch() {
     })));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -151,7 +156,7 @@ fn nested_table_and_definition_events_preserve_modal_dispatch() {
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
         code,
     ))));
-    assert!(app.table.context_menu.is_none());
+    assert!(app.workspace.table.context_menu.is_none());
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
     )));
@@ -176,9 +181,10 @@ fn nested_tree_and_value_editor_events_edit_a_package() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         value_editor::Event::Save,
     )));
-    assert!(app.attribute_editor.is_none());
+    assert!(app.workspace.attribute_editor.is_none());
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -193,7 +199,7 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
     let root = HierarchyCode::parse("1.2").unwrap();
     let child = HierarchyCode::parse("1.2.1").unwrap();
     let moved = HierarchyCode::parse("1.2.1.1").unwrap();
-    let widths = app.table.column_widths.clone();
+    let widths = app.workspace.table.column_widths.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
         code: child,
         name: "Abstract".to_owned(),
@@ -205,16 +211,17 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
         root.clone(),
     ))));
-    assert_eq!(app.table.selected.as_ref(), Some(&root));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&root));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
         ContextMenuEvent::InsertParent,
     ))));
-    assert!(app.attribute_editor.is_none());
-    assert!(app.table.context_menu.is_none());
-    assert_eq!(app.table.selected.as_ref(), Some(&root));
-    assert_eq!(app.table.column_widths, widths);
+    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.table.context_menu.is_none());
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&root));
+    assert_eq!(app.workspace.table.column_widths, widths);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -223,7 +230,8 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -253,9 +261,10 @@ fn adding_first_child_selects_it_and_remaps_previous_undo() {
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
         ContextMenuEvent::InsertChild,
     ))));
-    assert_eq!(app.table.selected.as_ref(), Some(&old_child));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&old_child));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -264,7 +273,8 @@ fn adding_first_child_selects_it_and_remaps_previous_undo() {
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -289,20 +299,24 @@ fn failed_insertion_preserves_pending_draft_tree_and_history() {
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
         root,
     ))));
-    app.table.selected = Some(HierarchyCode::parse("9").unwrap());
-    let before = app.project.wbs.clone();
+    app.workspace.table.selected = Some(HierarchyCode::parse("9").unwrap());
+    let before = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
         ContextMenuEvent::InsertChild,
     ))));
-    assert_eq!(app.project.wbs, before);
-    assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Draft");
+    assert_eq!(app.workspace.project.wbs, before);
+    assert_eq!(
+        app.workspace.attribute_editor.as_ref().unwrap().value,
+        "Draft"
+    );
     assert!(
-        app.attribute_error
+        app.workspace
+            .attribute_error
             .as_deref()
             .unwrap()
             .contains("does not exist")
     );
-    assert!(!app.project.undo_history.can_undo());
+    assert!(!app.workspace.project.undo_history.can_undo());
 }
 
 #[test]
@@ -321,7 +335,7 @@ fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
         root.clone(),
     ))));
     assert_eq!(
-        app.table.context_menu,
+        app.workspace.table.context_menu,
         Some(wbs_table::Position {
             x: 100.25,
             y: 180.75
@@ -329,49 +343,55 @@ fn dismissing_row_menu_preserves_draft_and_import_resets_selection() {
     );
     move_pointer(&mut app, Point::new(300.0, 400.0));
     assert_eq!(
-        app.table.context_menu,
+        app.workspace.table.context_menu,
         Some(wbs_table::Position {
             x: 100.25,
             y: 180.75
         })
     );
-    assert_eq!(app.table.selected.as_ref(), Some(&root));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&root));
     let _ = app.handle_key(
         keyboard::Key::Named(keyboard::key::Named::Escape),
         keyboard::Modifiers::default(),
     );
-    assert!(app.table.context_menu.is_none());
-    assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Draft");
+    assert!(app.workspace.table.context_menu.is_none());
+    assert_eq!(
+        app.workspace.attribute_editor.as_ref().unwrap().value,
+        "Draft"
+    );
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
         root,
     ))));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
         ContextMenuEvent::Dismiss,
     ))));
-    assert!(app.table.context_menu.is_none());
-    assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Draft");
-    let replacement = app.project.wbs.clone().unwrap();
+    assert!(app.workspace.table.context_menu.is_none());
+    assert_eq!(
+        app.workspace.attribute_editor.as_ref().unwrap().value,
+        "Draft"
+    );
+    let replacement = app.workspace.project.wbs.clone().unwrap();
     app.apply_import_result(Err("cancelled".to_owned()));
-    assert!(app.table.selected.is_some());
+    assert!(app.workspace.table.selected.is_some());
     app.apply_imported_wbs(replacement).unwrap();
-    assert!(app.table.selected.is_none());
-    assert!(app.table.context_menu.is_none());
+    assert!(app.workspace.table.selected.is_none());
+    assert!(app.workspace.table.context_menu.is_none());
 }
 
 #[test]
 fn opening_row_menu_without_pointer_preserves_selection() {
     let mut app = attribute_app();
     let selected = HierarchyCode::parse("1.2.1").unwrap();
-    app.table.selected = Some(selected.clone());
+    app.workspace.table.selected = Some(selected.clone());
 
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
         HierarchyCode::parse("1.2").unwrap(),
     ))));
 
-    assert_eq!(app.table.selected, Some(selected));
-    assert!(app.table.context_menu.is_none());
+    assert_eq!(app.workspace.table.selected, Some(selected));
+    assert!(app.workspace.table.context_menu.is_none());
     assert_eq!(
-        app.attribute_error.as_deref(),
+        app.workspace.attribute_error.as_deref(),
         Some("The pointer position is not available.")
     );
 }
@@ -380,31 +400,34 @@ fn opening_row_menu_without_pointer_preserves_selection() {
 #[test]
 fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
-    app.import_status = ImportStatus::Reading;
+    app.workspace.import_status = ImportStatus::Reading;
     let _ = app.update(Message::ImportSelected(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
     ))
     .to_vec())));
-    assert_eq!(app.import_status, ImportStatus::Imported);
-    assert_eq!(app.project.wbs.as_ref().unwrap().iter().count(), 2);
-    let before = app.project.wbs.clone();
+    assert_eq!(app.workspace.import_status, ImportStatus::Imported);
+    assert_eq!(
+        app.workspace.project.wbs.as_ref().unwrap().iter().count(),
+        2
+    );
+    let before = app.workspace.project.wbs.clone();
     for error in [
         "No workbook was selected.",
         "The selected workbook could not be read.",
     ] {
-        app.import_status = ImportStatus::Reading;
+        app.workspace.import_status = ImportStatus::Reading;
         let _ = app.update(Message::ImportSelected(Err(error.to_owned())));
-        assert_eq!(app.project.wbs, before);
-        assert_eq!(app.import_status, ImportStatus::Error);
-        assert_eq!(app.import_error.as_deref(), Some(error));
+        assert_eq!(app.workspace.project.wbs, before);
+        assert_eq!(app.workspace.import_status, ImportStatus::Error);
+        assert_eq!(app.workspace.import_error.as_deref(), Some(error));
     }
 }
 
 #[test]
 fn attribute_editor_adds_and_edits_values_only_on_save() {
     let mut app = attribute_app();
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Insert,
@@ -412,13 +435,13 @@ fn attribute_editor_adds_and_edits_values_only_on_save() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(2, " Owner ".to_owned()),
     )));
-    assert_eq!(app.project.wbs, before);
+    assert_eq!(app.workspace.project.wbs, before);
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(app.attribute_editor.is_none());
-    assert!(app.attribute_error.is_none());
-    let wbs = app.project.wbs.as_ref().unwrap();
+    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.attribute_error.is_none());
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Abstract", "Description", "Owner"]);
     assert!(
         wbs.iter()
@@ -433,20 +456,21 @@ fn attribute_editor_adds_and_edits_values_only_on_save() {
         ValueEvent::AttributeInput("Team".to_owned()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute(&code, "Owner"), Some("Team"));
     assert_eq!(
         wbs.attribute(&wbs.root().content.hierarchy_code, "Owner"),
         Some("")
     );
     assert!(std::ptr::eq(wbs.parent(&code).unwrap(), wbs.root()));
-    assert!(app.attribute_editor.is_none());
+    assert!(app.workspace.attribute_editor.is_none());
 }
 
 #[test]
 fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -463,6 +487,7 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
     };
     let _ = app.update(edit());
     let original = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -479,11 +504,12 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
         name: "Description".to_owned(),
     })));
     assert_eq!(
-        app.attribute_editor.as_ref().unwrap().value,
+        app.workspace.attribute_editor.as_ref().unwrap().value,
         "Project description"
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -498,7 +524,8 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
         keyboard::Modifiers::default(),
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -506,14 +533,15 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
         Some("Draft")
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
             .attribute(&code, "Description"),
         Some("Project description")
     );
-    assert!(app.attribute_editor.is_none());
+    assert!(app.workspace.attribute_editor.is_none());
 
     let _ = app.update(edit());
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
@@ -524,20 +552,22 @@ fn switching_cells_commits_draft_and_escape_cancels_the_new_draft() {
         keyboard::Modifiers::default(),
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
             .attribute(&code, "Abstract"),
         Some(original.as_str())
     );
-    assert!(app.attribute_editor.is_none());
+    assert!(app.workspace.attribute_editor.is_none());
 }
 
 #[test]
 fn undo_distinguishes_draft_from_committed_edits() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -571,12 +601,19 @@ fn undo_distinguishes_draft_from_committed_edits() {
         ValueEvent::AttributeInput("Third".into()),
     )));
     undo(&mut app);
-    assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Second");
-    undo(&mut app);
-    assert_eq!(app.attribute_editor.as_ref().unwrap().value, "First");
+    assert_eq!(
+        app.workspace.attribute_editor.as_ref().unwrap().value,
+        "Second"
+    );
     undo(&mut app);
     assert_eq!(
-        app.project
+        app.workspace.attribute_editor.as_ref().unwrap().value,
+        "First"
+    );
+    undo(&mut app);
+    assert_eq!(
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -586,7 +623,8 @@ fn undo_distinguishes_draft_from_committed_edits() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     undo(&mut app);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -600,6 +638,7 @@ fn undo_distinguishes_draft_from_committed_edits() {
 fn tab_commits_current_cell_before_selecting_the_next() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -620,7 +659,8 @@ fn tab_commits_current_cell_before_selecting_the_next() {
         keyboard::Modifiers::empty(),
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -636,7 +676,8 @@ fn tab_commits_current_cell_before_selecting_the_next() {
         keyboard::Modifiers::SHIFT,
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -650,6 +691,7 @@ fn tab_commits_current_cell_before_selecting_the_next() {
 fn input_from_another_cell_cannot_overwrite_the_active_cell() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -671,7 +713,8 @@ fn input_from_another_cell_cannot_overwrite_the_active_cell() {
         value: "New description".into(),
     })));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -680,7 +723,7 @@ fn input_from_another_cell_cannot_overwrite_the_active_cell() {
     );
     assert!(app.editing_attribute(&code, "Description"));
     assert_eq!(
-        app.attribute_editor.as_ref().unwrap().value,
+        app.workspace.attribute_editor.as_ref().unwrap().value,
         "New description"
     );
 }
@@ -689,6 +732,7 @@ fn input_from_another_cell_cannot_overwrite_the_active_cell() {
 fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -716,7 +760,8 @@ fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
             CommandId::Undo,
         ))));
         assert_eq!(
-            app.project
+            app.workspace
+                .project
                 .wbs
                 .as_ref()
                 .unwrap()
@@ -745,6 +790,7 @@ fn undo_menu_restores_commits_in_order_and_failed_import_keeps_history() {
 fn failed_undo_reports_error_and_keeps_history() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -761,7 +807,8 @@ fn failed_undo_reports_error_and_keeps_history() {
         ValueEvent::AttributeInput("Saved".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    app.project
+    app.workspace
+        .project
         .wbs
         .as_mut()
         .unwrap()
@@ -769,13 +816,15 @@ fn failed_undo_reports_error_and_keeps_history() {
         .unwrap();
     let _ = app.undo();
     assert!(
-        app.attribute_error
+        app.workspace
+            .attribute_error
             .as_deref()
             .unwrap()
             .contains("Cannot undo")
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -788,8 +837,9 @@ fn failed_undo_reports_error_and_keeps_history() {
 #[test]
 fn package_edit_undo_restores_all_changed_fields_together() {
     let mut app = attribute_app();
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -811,7 +861,7 @@ fn package_edit_undo_restores_all_changed_fields_together() {
     }
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     let _ = app.undo();
-    assert_eq!(app.project.wbs, before);
+    assert_eq!(app.workspace.project.wbs, before);
 }
 
 #[test]
@@ -823,20 +873,20 @@ fn resizing_columns_clamps_widths_and_stops_on_release_or_focus_loss() {
             position: Point::new(x, 100.0),
         })
     };
-    let before = app.table.column_widths.clone();
+    let before = app.workspace.table.column_widths.clone();
     let _ = app.update(move_to(100.0));
     let _ = app.update(Message::View(ViewEvent::Table(
         TableEvent::StartColumnResize(1),
     )));
     for (x, width) in [(210.0, 350.0), (-500.0, 80.0), (150.0, 290.0)] {
         let _ = app.update(move_to(x));
-        assert_eq!(app.table.column_widths[1], width);
-        assert_eq!(app.table.column_widths[0], before[0]);
-        assert_eq!(app.table.column_widths[2], before[2]);
+        assert_eq!(app.workspace.table.column_widths[1], width);
+        assert_eq!(app.workspace.table.column_widths[0], before[0]);
+        assert_eq!(app.workspace.table.column_widths[2], before[2]);
     }
     let _ = app.update(event(mouse::Event::ButtonReleased(mouse::Button::Left)));
     let _ = app.update(move_to(300.0));
-    assert_eq!(app.table.column_widths[1], 290.0);
+    assert_eq!(app.workspace.table.column_widths[1], 290.0);
     for end in [
         event(mouse::Event::CursorLeft),
         Message::Event(
@@ -849,7 +899,7 @@ fn resizing_columns_clamps_widths_and_stops_on_release_or_focus_loss() {
         )));
         let _ = app.update(end);
         let _ = app.update(move_to(400.0));
-        assert_eq!(app.table.column_widths[0], before[0]);
+        assert_eq!(app.workspace.table.column_widths[0], before[0]);
     }
 }
 
@@ -869,8 +919,9 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(app.attribute_error.is_none());
+    assert!(app.workspace.attribute_error.is_none());
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -880,6 +931,7 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
         .hierarchy_code
         .clone();
     let original = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -895,19 +947,24 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
         ValueEvent::AttributeInput("not an integer".into()),
     )));
     move_pointer(&mut app, Point::new(100.0, 100.0));
-    let before = app.table.column_widths[3];
+    let before = app.workspace.table.column_widths[3];
     let _ = app.update(Message::View(ViewEvent::Table(
         TableEvent::StartColumnResize(3),
     )));
     move_pointer(&mut app, Point::new(130.0, 100.0));
-    assert_eq!(app.table.column_widths[3], before);
+    assert_eq!(app.workspace.table.column_widths[3], before);
     assert_eq!(
-        app.attribute_editor.as_ref().unwrap().value,
+        app.workspace.attribute_editor.as_ref().unwrap().value,
         "not an integer"
     );
-    assert!(app.attribute_error.is_some());
+    assert!(app.workspace.attribute_error.is_some());
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Count"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Count"),
         Some(original.as_str())
     );
 
@@ -917,20 +974,30 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
     let _ = app.update(Message::View(ViewEvent::Table(
         TableEvent::StartColumnResize(3),
     )));
-    assert!(app.attribute_editor.is_none());
+    assert!(app.workspace.attribute_editor.is_none());
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Count"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Count"),
         Some("3")
     );
     move_pointer(&mut app, Point::new(160.0, 100.0));
-    assert_eq!(app.table.column_widths[3], before + 30.0);
+    assert_eq!(app.workspace.table.column_widths[3], before + 30.0);
     let _ = app.update(Message::Event(
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
         window::Id::unique(),
     ));
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Count"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Count"),
         Some(original.as_str())
     );
 }
@@ -938,15 +1005,15 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
 #[test]
 fn column_widths_survive_view_switches_additions_and_failed_imports() {
     let mut app = attribute_app();
-    let defaults = app.table.column_widths.clone();
-    app.table.column_widths[0] = 500.0;
+    let defaults = app.workspace.table.column_widths.clone();
+    app.workspace.table.column_widths[0] = 500.0;
     let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
         MenuId::View,
     ))));
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleTree,
     ))));
-    assert_eq!(app.table.column_widths[0], 500.0);
+    assert_eq!(app.workspace.table.column_widths[0], 500.0);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Insert,
@@ -957,16 +1024,22 @@ fn column_widths_survive_view_switches_additions_and_failed_imports() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert_eq!(app.table.column_widths, [500.0, 240.0, 240.0, 240.0]);
+    assert_eq!(
+        app.workspace.table.column_widths,
+        [500.0, 240.0, 240.0, 240.0]
+    );
     app.apply_import_result(Err("Cancelled".to_owned()));
-    assert_eq!(app.table.column_widths, [500.0, 240.0, 240.0, 240.0]);
+    assert_eq!(
+        app.workspace.table.column_widths,
+        [500.0, 240.0, 240.0, 240.0]
+    );
     app.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
     ))
     .to_vec()));
     assert_eq!(
-        app.table.column_widths,
+        app.workspace.table.column_widths,
         [defaults[0], defaults[1], defaults[2], 240.0]
     );
     assert_eq!(app.shell.view_mode, ViewMode::Tree);
@@ -975,8 +1048,9 @@ fn column_widths_survive_view_switches_additions_and_failed_imports() {
 #[test]
 fn package_editor_escape_discards_all_drafts() {
     let mut app = attribute_app();
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1009,11 +1083,11 @@ fn package_editor_escape_discards_all_drafts() {
         }),
         window::Id::unique(),
     ));
-    assert_eq!(app.project.wbs, before);
-    assert!(app.attribute_editor.is_none());
+    assert_eq!(app.workspace.project.wbs, before);
+    assert!(app.workspace.attribute_editor.is_none());
     assert!(!app.shell.attributes_open);
     assert_eq!(
-        &app.project.definitions,
+        &app.workspace.project.definitions,
         before.as_ref().unwrap().definitions()
     );
 }
@@ -1022,7 +1096,7 @@ fn package_editor_escape_discards_all_drafts() {
 fn hierarchy_only_package_can_open_and_save_without_changing_its_code() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let code = HierarchyCode::parse("1.2").unwrap();
-    app.project.wbs = Some(
+    app.workspace.project.wbs = Some(
         WorkBreakdownStructure::new(
             tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(code.clone(), vec![]))
                 .build(),
@@ -1030,21 +1104,22 @@ fn hierarchy_only_package_can_open_and_save_without_changing_its_code() {
         )
         .unwrap(),
     );
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::Tree(
         org_chart::Event::EditPackage(code),
     )));
-    assert!(app.attribute_editor.is_some());
+    assert!(app.workspace.attribute_editor.is_some());
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    assert_eq!(app.project.wbs, before);
-    assert!(app.attribute_editor.is_none());
-    assert!(app.attribute_error.is_none());
+    assert_eq!(app.workspace.project.wbs, before);
+    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.attribute_error.is_none());
 }
 
 #[test]
 fn package_editor_saves_all_fields_and_cancel_discards_them() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1053,7 +1128,7 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
         .content
         .hierarchy_code
         .clone();
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     for cancel in [true, false] {
         let _ = app.update(Message::View(ViewEvent::Tree(
             org_chart::Event::EditPackage(code.clone()),
@@ -1070,20 +1145,21 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
                 value: String::new(),
             },
         )));
-        assert_eq!(app.project.wbs, before);
+        assert_eq!(app.workspace.project.wbs, before);
         let _ = app.update(if cancel {
             Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel))
         } else {
             Message::View(ViewEvent::ValueEditor(ValueEvent::Save))
         });
-        assert!(app.attribute_editor.is_none());
+        assert!(app.workspace.attribute_editor.is_none());
         if cancel {
-            assert_eq!(app.project.wbs, before);
+            assert_eq!(app.workspace.project.wbs, before);
         }
     }
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().ordered_values(
-            &app.project
+        app.workspace.project.wbs.as_ref().unwrap().ordered_values(
+            &app.workspace
+                .project
                 .wbs
                 .as_ref()
                 .unwrap()
@@ -1094,27 +1170,32 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
         ["Changed", ""]
     );
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().child_codes(&code),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .child_codes(&code),
         before.as_ref().unwrap().child_codes(&code)
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
         org_chart::Event::EditPackage(code),
     )));
-    let saved = app.project.wbs.clone();
+    let saved = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::PackageInput {
             index: 9,
             value: "Invalid".to_owned(),
         },
     )));
-    assert!(app.attribute_error.is_some());
-    assert_eq!(app.project.wbs, saved);
+    assert!(app.workspace.attribute_error.is_some());
+    assert_eq!(app.workspace.project.wbs, saved);
 }
 
 #[test]
 fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
     let mut app = attribute_app();
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Insert,
@@ -1126,20 +1207,39 @@ fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
         let _ = app.update(Message::View(ViewEvent::Definition(
             definitions_editor::Event::Save,
         )));
-        assert!(app.definitions_draft.as_ref().unwrap().error.is_some());
+        assert!(
+            app.workspace
+                .definitions_draft
+                .as_ref()
+                .unwrap()
+                .error
+                .is_some()
+        );
         assert!(app.shell.attributes_open);
-        assert_eq!(app.project.wbs, before);
+        assert_eq!(app.workspace.project.wbs, before);
     }
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(2, "Cost".to_owned()),
     )));
-    assert!(app.definitions_draft.as_ref().unwrap().error.is_none());
+    assert!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .error
+            .is_none()
+    );
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
     assert!(!app.shell.attributes_open);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute_names(),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute_names(),
         ["Abstract", "Description", "Cost"]
     );
 }
@@ -1147,8 +1247,9 @@ fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
 #[test]
 fn cancelling_attribute_edits_does_not_change_data() {
     let mut app = attribute_app();
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1161,7 +1262,10 @@ fn cancelling_attribute_edits_does_not_change_data() {
         code,
         name: "Abstract".to_owned(),
     })));
-    assert_eq!(app.attribute_editor.as_ref().unwrap().value, "Project");
+    assert_eq!(
+        app.workspace.attribute_editor.as_ref().unwrap().value,
+        "Project"
+    );
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Discard this".to_owned()),
     )));
@@ -1170,9 +1274,9 @@ fn cancelling_attribute_edits_does_not_change_data() {
     ))));
     assert_eq!(app.shell.open_menu, Some(MenuId::Help));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
-    assert_eq!(app.project.wbs, before);
-    assert!(app.attribute_editor.is_none());
-    assert!(app.attribute_error.is_none());
+    assert_eq!(app.workspace.project.wbs, before);
+    assert!(app.workspace.attribute_editor.is_none());
+    assert!(app.workspace.attribute_error.is_none());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Insert,
@@ -1193,11 +1297,11 @@ fn cancelling_attribute_edits_does_not_change_data() {
         }),
         window::Id::unique(),
     ));
-    assert_eq!(app.project.wbs, before);
-    assert!(app.attribute_editor.is_none());
+    assert_eq!(app.workspace.project.wbs, before);
+    assert!(app.workspace.attribute_editor.is_none());
     assert!(!app.shell.attributes_open);
     assert_eq!(
-        &app.project.definitions,
+        &app.workspace.project.definitions,
         before.as_ref().unwrap().definitions()
     );
 }
@@ -1212,14 +1316,17 @@ fn attribute_definitions_can_be_saved_without_a_workbook() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Owner".to_owned()),
     )));
-    assert!(app.project.definitions.as_slice().is_empty());
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
     assert!(!app.shell.attributes_open);
-    assert_eq!(app.project.definitions.as_slice()[0].name, "Owner");
-    assert!(app.project.wbs.is_none());
-    let id = app.project.definitions.as_slice()[0].id;
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].name,
+        "Owner"
+    );
+    assert!(app.workspace.project.wbs.is_none());
+    let id = app.workspace.project.definitions.as_slice()[0].id;
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Lead".into()),
@@ -1227,16 +1334,17 @@ fn attribute_definitions_can_be_saved_without_a_workbook() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert_eq!(app.project.definitions.as_slice()[0].name, "Lead");
-    assert_eq!(app.project.definitions.as_slice()[0].id, id);
-    assert!(app.project.wbs.is_none());
+    assert_eq!(app.workspace.project.definitions.as_slice()[0].name, "Lead");
+    assert_eq!(app.workspace.project.definitions.as_slice()[0].id, id);
+    assert!(app.workspace.project.wbs.is_none());
 }
 
 #[test]
 fn inserting_in_middle_preserves_values_widths_and_cell_undo() {
     let mut app = attribute_app();
-    let original = app.project.definitions.clone();
+    let original = app.workspace.project.definitions.clone();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1253,7 +1361,7 @@ fn inserting_in_middle_preserves_values_widths_and_cell_undo() {
         ValueEvent::AttributeInput("Updated".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    app.table.column_widths = vec![320.0, 180.0, 270.0];
+    app.workspace.table.column_widths = vec![320.0, 180.0, 270.0];
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Select(0),
@@ -1267,7 +1375,7 @@ fn inserting_in_middle_preserves_values_widths_and_cell_undo() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Abstract", "Owner", "Description"]);
     assert_eq!(wbs.attribute(&code, "Abstract"), Some("Updated"));
     assert_eq!(wbs.attribute(&code, "Owner"), Some(""));
@@ -1275,18 +1383,22 @@ fn inserting_in_middle_preserves_values_widths_and_cell_undo() {
         wbs.attribute(&code, "Description"),
         Some("Project description")
     );
-    assert_eq!(app.table.column_widths, [320.0, 180.0, 240.0, 270.0]);
     assert_eq!(
-        app.project.definitions.as_slice()[0].id,
+        app.workspace.table.column_widths,
+        [320.0, 180.0, 240.0, 270.0]
+    );
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].id,
         original.as_slice()[0].id
     );
     assert_eq!(
-        app.project.definitions.as_slice()[2].id,
+        app.workspace.project.definitions.as_slice()[2].id,
         original.as_slice()[1].id
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1299,6 +1411,7 @@ fn inserting_in_middle_preserves_values_widths_and_cell_undo() {
 fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
     let mut app = attribute_app();
     let root = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1307,9 +1420,10 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
         .content
         .hierarchy_code
         .clone();
-    let removed_id = app.project.definitions.as_slice()[0].id;
-    let kept_id = app.project.definitions.as_slice()[1].id;
+    let removed_id = app.workspace.project.definitions.as_slice()[0].id;
+    let kept_id = app.workspace.project.definitions.as_slice()[1].id;
     let children: Vec<_> = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1331,8 +1445,8 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
         )));
     }
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    let before = app.project.wbs.clone();
-    app.table.column_widths = vec![320.0, 170.0, 260.0];
+    let before = app.workspace.project.wbs.clone();
+    app.workspace.table.column_widths = vec![320.0, 170.0, 260.0];
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::OpenMenu(0),
@@ -1347,7 +1461,7 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert_eq!(app.project.wbs, before);
+    assert_eq!(app.workspace.project.wbs, before);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Select(0),
@@ -1360,11 +1474,11 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
         keyboard::Key::Named(keyboard::key::Named::Enter),
         keyboard::Modifiers::empty(),
     );
-    assert_eq!(app.project.wbs, before);
+    assert_eq!(app.workspace.project.wbs, before);
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
     )));
-    assert_eq!(app.project.wbs, before);
+    assert_eq!(app.workspace.project.wbs, before);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Select(0),
@@ -1381,15 +1495,22 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert_eq!(app.project.wbs, before);
-    assert!(app.definitions_draft.as_ref().unwrap().error.is_some());
+    assert_eq!(app.workspace.project.wbs, before);
+    assert!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .error
+            .is_some()
+    );
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Description".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Description"]);
     assert_eq!(wbs.definitions().as_slice()[0].id, kept_id);
     assert_eq!(wbs.attribute(&root, "Description"), Some("New details"));
@@ -1401,9 +1522,9 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
         wbs.child_codes(&root).unwrap(),
         children.iter().collect::<Vec<_>>()
     );
-    assert_eq!(app.table.column_widths, [320.0, 260.0]);
+    assert_eq!(app.workspace.table.column_widths, [320.0, 260.0]);
     let _ = app.update(Message::Undo);
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(
         wbs.attribute(&root, "Description"),
         Some("Project description")
@@ -1419,6 +1540,7 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
 fn removing_last_definition_discards_its_history_and_works_without_a_workbook() {
     let mut app = attribute_app();
     let root = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1450,9 +1572,10 @@ fn removing_last_definition_discards_its_history_and_works_without_a_workbook() 
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(app.project.definitions.as_slice().is_empty());
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
     assert!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1460,7 +1583,7 @@ fn removing_last_definition_discards_its_history_and_works_without_a_workbook() 
             .all(|node| node.content.attributes().is_empty())
     );
     assert!(!app.can_undo());
-    assert_eq!(app.table.column_widths.len(), 1);
+    assert_eq!(app.workspace.table.column_widths.len(), 1);
 
     let mut empty_app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = empty_app.update(Message::View(ViewEvent::OpenAddAttribute));
@@ -1486,14 +1609,22 @@ fn removing_last_definition_discards_its_history_and_works_without_a_workbook() 
     let _ = empty_app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(empty_app.project.definitions.as_slice().is_empty());
-    assert!(empty_app.project.wbs.is_none());
+    assert!(
+        empty_app
+            .workspace
+            .project
+            .definitions
+            .as_slice()
+            .is_empty()
+    );
+    assert!(empty_app.workspace.project.wbs.is_none());
 }
 
 #[test]
 fn visibility_stages_and_preserves_values_and_column_widths() {
     let mut app = attribute_app();
     let root = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1502,8 +1633,8 @@ fn visibility_stages_and_preserves_values_and_column_widths() {
         .content
         .hierarchy_code
         .clone();
-    let before = app.project.wbs.clone();
-    app.table.column_widths = vec![320.0, 170.0, 260.0];
+    let before = app.workspace.project.wbs.clone();
+    app.workspace.table.column_widths = vec![320.0, 170.0, 260.0];
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Visible(0, false),
@@ -1511,7 +1642,7 @@ fn visibility_stages_and_preserves_values_and_column_widths() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
     )));
-    assert_eq!(app.project.wbs, before);
+    assert_eq!(app.workspace.project.wbs, before);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Visible(0, false),
@@ -1519,9 +1650,14 @@ fn visibility_stages_and_preserves_values_and_column_widths() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute(&root, "Abstract"), Some("Project"));
-    let model = crate::view::wbs_table::TableModel::new(wbs, &app.table.column_widths, None, None);
+    let model = crate::view::wbs_table::TableModel::new(
+        wbs,
+        &app.workspace.table.column_widths,
+        None,
+        None,
+    );
     assert_eq!(
         model
             .columns
@@ -1538,8 +1674,8 @@ fn visibility_stages_and_preserves_values_and_column_widths() {
         definitions_editor::Event::Save,
     )));
     let model = crate::view::wbs_table::TableModel::new(
-        app.project.wbs.as_ref().unwrap(),
-        &app.table.column_widths,
+        app.workspace.project.wbs.as_ref().unwrap(),
+        &app.workspace.table.column_widths,
         None,
         None,
     );
@@ -1552,20 +1688,22 @@ fn visibility_stages_and_preserves_values_and_column_widths() {
         definitions_editor::Event::Save,
     )));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
             .attribute(&root, "Abstract"),
         Some("Project")
     );
-    assert_eq!(app.table.column_widths, [320.0, 170.0, 260.0]);
+    assert_eq!(app.workspace.table.column_widths, [320.0, 170.0, 260.0]);
 }
 
 #[test]
 fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     let mut app = attribute_app();
     let codes: Vec<_> = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1574,7 +1712,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
         .map(|node| node.content.hierarchy_code.clone())
         .collect();
     for code in &codes {
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_mut()
             .unwrap()
@@ -1598,7 +1737,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
         definitions_editor::Event::Save,
     )));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1607,7 +1747,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1622,7 +1763,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
         },
     )));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1631,7 +1773,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1649,7 +1792,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1658,7 +1802,8 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -1685,6 +1830,7 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
     }
     assert!(!app.shell.attributes_open);
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1702,17 +1848,32 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
     };
     let _ = app.update(select("Open"));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("Open")
     );
     let _ = app.update(select(""));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("")
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("Open")
     );
 
@@ -1722,9 +1883,14 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
         value: "invalid".into(),
     })));
     let _ = app.update(select("Done"));
-    assert!(app.attribute_error.is_some());
+    assert!(app.workspace.attribute_error.is_some());
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("Open")
     );
     assert!(app.editing_attribute(&code, "Amount"));
@@ -1740,12 +1906,22 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
         },
     )));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("Open")
     );
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("Open")
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
@@ -1759,12 +1935,22 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("Done")
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Status"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
         Some("Open")
     );
 }
@@ -1783,6 +1969,7 @@ fn currency_values_work_in_both_editors_and_undo() {
     }
     assert!(!app.shell.attributes_open);
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1791,7 +1978,7 @@ fn currency_values_work_in_both_editors_and_undo() {
         .content
         .hierarchy_code
         .clone();
-    let kind = app.project.definitions.as_slice()[2].kind.clone();
+    let kind = app.workspace.project.definitions.as_slice()[2].kind.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
         code: code.clone(),
         name: "Cost".into(),
@@ -1799,7 +1986,12 @@ fn currency_values_work_in_both_editors_and_undo() {
     })));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Cost"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Cost"),
         Some("1.24")
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
@@ -1813,12 +2005,22 @@ fn currency_values_work_in_both_editors_and_undo() {
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Cost"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Cost"),
         Some("-2.35")
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Cost"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Cost"),
         Some("1.24")
     );
 }
@@ -1839,8 +2041,9 @@ fn number_values_work_in_both_editors_and_undo() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    assert!(app.attribute_error.is_none());
+    assert!(app.workspace.attribute_error.is_none());
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1849,7 +2052,7 @@ fn number_values_work_in_both_editors_and_undo() {
         .content
         .hierarchy_code
         .clone();
-    let kind = app.project.definitions.as_slice()[2].kind.clone();
+    let kind = app.workspace.project.definitions.as_slice()[2].kind.clone();
     let localized = crate::ui::number_locale::display(&kind, "1.235").unwrap();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
         code: code.clone(),
@@ -1860,7 +2063,12 @@ fn number_values_work_in_both_editors_and_undo() {
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Amount"),
         Some("1.24")
     );
     let _ = app.update(Message::View(ViewEvent::Tree(
@@ -1874,12 +2082,22 @@ fn number_values_work_in_both_editors_and_undo() {
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Amount"),
         Some("-2.35")
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Amount"),
         Some("1.24")
     );
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
@@ -1902,10 +2120,24 @@ fn number_values_work_in_both_editors_and_undo() {
         ValueEvent::AttributeInput(invalid.clone()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    assert_eq!(app.attribute_editor.as_ref().unwrap().value, invalid);
-    assert!(app.attribute_error.as_deref().unwrap().contains("rounded"));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&code, "Amount"),
+        app.workspace.attribute_editor.as_ref().unwrap().value,
+        invalid
+    );
+    assert!(
+        app.workspace
+            .attribute_error
+            .as_deref()
+            .unwrap()
+            .contains("rounded")
+    );
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Amount"),
         Some("1.24")
     );
 }
@@ -1941,6 +2173,7 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
         definitions_editor::Event::Save,
     )));
     let root = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -1950,7 +2183,12 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
         .hierarchy_code
         .clone();
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&root, "Count"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&root, "Count"),
         Some("0")
     );
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
@@ -1961,18 +2199,28 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
         ValueEvent::AttributeInput("006".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    assert!(app.attribute_error.is_some());
+    assert!(app.workspace.attribute_error.is_some());
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("003".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&root, "Count"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&root, "Count"),
         Some("3")
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute(&root, "Count"),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&root, "Count"),
         Some("0")
     );
 }
@@ -1980,16 +2228,17 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
 #[test]
 fn reordering_definitions_moves_widths_without_moving_values() {
     let mut app = attribute_app();
-    let before = app.project.wbs.clone().unwrap();
+    let before = app.workspace.project.wbs.clone().unwrap();
     let root = before.root().content.hierarchy_code.clone();
     let ids: Vec<_> = app
+        .workspace
         .project
         .definitions
         .as_slice()
         .iter()
         .map(|d| d.id)
         .collect();
-    app.table.column_widths = vec![320.0, 170.0, 260.0];
+    app.workspace.table.column_widths = vec![320.0, 170.0, 260.0];
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Select(0),
@@ -2000,7 +2249,7 @@ fn reordering_definitions_moves_widths_without_moving_values() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
     )));
-    assert_eq!(app.project.wbs.as_ref().unwrap(), &before);
+    assert_eq!(app.workspace.project.wbs.as_ref().unwrap(), &before);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::DragStart(0),
@@ -2011,7 +2260,7 @@ fn reordering_definitions_moves_widths_without_moving_values() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Description", "Abstract"]);
     assert_eq!(wbs.definitions().as_slice()[0].id, ids[1]);
     assert_eq!(wbs.attribute(&root, "Abstract"), Some("Project"));
@@ -2019,13 +2268,14 @@ fn reordering_definitions_moves_widths_without_moving_values() {
         wbs.attribute(&root, "Description"),
         Some("Project description")
     );
-    assert_eq!(app.table.column_widths, [320.0, 260.0, 170.0]);
+    assert_eq!(app.workspace.table.column_widths, [320.0, 260.0, 170.0]);
 }
 
 #[test]
 fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
     let mut app = attribute_app();
     let root = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -2035,6 +2285,7 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
         .hierarchy_code
         .clone();
     let ids = app
+        .workspace
         .project
         .definitions
         .as_slice()
@@ -2054,8 +2305,8 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
         )));
         let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     }
-    app.table.column_widths = vec![320.0, 170.0, 260.0];
-    let before = app.project.wbs.clone();
+    app.workspace.table.column_widths = vec![320.0, 170.0, 260.0];
+    let before = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Description".into()),
@@ -2063,11 +2314,11 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(1, "Abstract".into()),
     )));
-    assert_eq!(app.project.wbs, before);
+    assert_eq!(app.workspace.project.wbs, before);
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Description", "Abstract"]);
     assert_eq!(
         wbs.definitions()
@@ -2080,8 +2331,13 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
     assert_eq!(wbs.attribute(&root, "Description"), Some("Updated title"));
     assert_eq!(wbs.attribute(&root, "Abstract"), Some("Updated details"));
     assert_eq!(wbs.root().content.attributes()[&ids[0]], "Updated title");
-    assert_eq!(app.table.column_widths, [320.0, 170.0, 260.0]);
-    let model = crate::view::wbs_table::TableModel::new(wbs, &app.table.column_widths, None, None);
+    assert_eq!(app.workspace.table.column_widths, [320.0, 170.0, 260.0]);
+    let model = crate::view::wbs_table::TableModel::new(
+        wbs,
+        &app.workspace.table.column_widths,
+        None,
+        None,
+    );
     assert_eq!(
         model
             .columns
@@ -2091,7 +2347,7 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
         ["Hierarchy Code", "Description", "Abstract"]
     );
 
-    let saved = app.project.wbs.clone();
+    let saved = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Discard".into()),
@@ -2099,11 +2355,15 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
     )));
-    assert_eq!(app.project.wbs, saved);
-    assert_eq!(app.project.definitions.as_slice()[0].name, "Description");
+    assert_eq!(app.workspace.project.wbs, saved);
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].name,
+        "Description"
+    );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -2111,7 +2371,8 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
         Some("Project description")
     );
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -2120,7 +2381,8 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -2132,8 +2394,8 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
 #[test]
 fn workbook_import_matches_current_names_after_rename() {
     let mut app = attribute_app();
-    let renamed_id = app.project.definitions.as_slice()[0].id;
-    let unchanged_id = app.project.definitions.as_slice()[1].id;
+    let renamed_id = app.workspace.project.definitions.as_slice()[0].id;
+    let unchanged_id = app.workspace.project.definitions.as_slice()[1].id;
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Title".into()),
@@ -2146,8 +2408,8 @@ fn workbook_import_matches_current_names_after_rename() {
         "/test_resources/import_valid.xlsx"
     ))
     .to_vec()));
-    assert_eq!(app.import_status, ImportStatus::Imported);
-    let wbs = app.project.wbs.as_ref().unwrap();
+    assert_eq!(app.workspace.import_status, ImportStatus::Imported);
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Title", "Description", "Abstract"]);
     assert_eq!(wbs.definitions().as_slice()[0].id, renamed_id);
     assert_eq!(wbs.definitions().as_slice()[1].id, unchanged_id);
@@ -2165,6 +2427,7 @@ fn workbook_import_matches_current_names_after_rename() {
 fn package_edit_undo_survives_a_definition_rename() {
     let mut app = attribute_app();
     let code = app
+        .workspace
         .project
         .wbs
         .as_ref()
@@ -2193,7 +2456,7 @@ fn package_edit_undo_survives_a_definition_rename() {
         definitions_editor::Event::Save,
     )));
     let _ = app.update(Message::Undo);
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute(&code, "Title"), Some("Project"));
     assert_eq!(
         wbs.attribute(&code, "Description"),
@@ -2223,7 +2486,12 @@ fn definition_keyboard_shortcuts_select_insert_and_save() {
     );
     assert!(!app.shell.attributes_open);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute_names(),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute_names(),
         ["Abstract", "Owner", "Description"]
     );
 }
@@ -2247,8 +2515,8 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    let retained_id = app.project.definitions.as_slice()[0].id;
-    let missing_id = app.project.definitions.as_slice()[1].id;
+    let retained_id = app.workspace.project.definitions.as_slice()[0].id;
+    let missing_id = app.workspace.project.definitions.as_slice()[1].id;
     let bytes = include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
@@ -2256,6 +2524,7 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
     .to_vec();
     app.apply_import_result(Ok(bytes.clone()));
     let ids = app
+        .workspace
         .project
         .definitions
         .as_slice()
@@ -2264,10 +2533,15 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
         .collect::<Vec<_>>();
     assert_eq!(ids[0], retained_id);
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute_names(),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute_names(),
         ["Description", "Owner", "Abstract"]
     );
-    let wbs = app.project.wbs.as_ref().unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
     let root = &wbs.root().content;
     assert_eq!(
         wbs.attribute(&root.hierarchy_code, "Description"),
@@ -2285,7 +2559,8 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
     ));
     app.apply_import_result(Ok(bytes));
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .definitions
             .as_slice()
             .iter()
@@ -2294,7 +2569,12 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
         ids
     );
     assert_eq!(
-        app.project.wbs.as_ref().unwrap().attribute_names(),
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute_names(),
         ["Description", "Owner", "Abstract"]
     );
 }
@@ -2355,7 +2635,7 @@ fn view_menu_supports_keyboard_navigation() {
 #[test]
 fn view_switching_preserves_data_and_supports_keyboard_activation() {
     let mut app = attribute_app();
-    let before = app.project.wbs.clone();
+    let before = app.workspace.project.wbs.clone();
     assert_eq!(app.shell.view_mode, ViewMode::Grid);
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleTree,
@@ -2369,7 +2649,7 @@ fn view_switching_preserves_data_and_supports_keyboard_activation() {
         let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
         assert_eq!(app.shell.view_mode, expected);
         assert_eq!(app.shell.open_menu, None);
-        assert_eq!(app.project.wbs, before);
+        assert_eq!(app.workspace.project.wbs, before);
     }
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
@@ -2426,8 +2706,8 @@ fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
         App::new(|| {}, |_| {}, project::ProjectState::default()),
         attribute_app(),
     ] {
-        let before = app.project.wbs.clone();
-        let widths = app.table.column_widths.clone();
+        let before = app.workspace.project.wbs.clone();
+        let widths = app.workspace.table.column_widths.clone();
         let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
             CommandId::Attributes,
         ))));
@@ -2451,8 +2731,8 @@ fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
         let _ = app.update(Message::Undo);
         assert!(app.shell.attributes_open);
         assert_eq!(app.shell.open_menu, None);
-        assert_eq!(app.project.wbs, before);
-        assert_eq!(app.table.column_widths, widths);
+        assert_eq!(app.workspace.project.wbs, before);
+        assert_eq!(app.workspace.table.column_widths, widths);
 
         let _ = app.update(Message::View(ViewEvent::Action(Action::CloseAttributes)));
         assert!(!app.shell.attributes_open);
@@ -2460,7 +2740,7 @@ fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
             app.shell.focused_target,
             Some(FocusTarget::Menu(MenuId::Edit))
         );
-        assert_eq!(app.project.wbs, before);
+        assert_eq!(app.workspace.project.wbs, before);
     }
 }
 
@@ -2482,9 +2762,10 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
         CommandId::Attributes,
     ))));
     assert!(app.shell.attributes_open);
-    assert!(app.attribute_editor.is_none());
+    assert!(app.workspace.attribute_editor.is_none());
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -2494,7 +2775,8 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
     assert!(app.can_undo());
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()
@@ -2513,7 +2795,8 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
     );
     let _ = app.update(Message::Undo);
     assert_eq!(
-        app.project
+        app.workspace
+            .project
             .wbs
             .as_ref()
             .unwrap()

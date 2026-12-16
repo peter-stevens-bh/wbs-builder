@@ -1,7 +1,6 @@
-use crate::model::HierarchyCode;
+use crate::ui::ShellState;
+#[cfg(test)]
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
-use crate::ui::{ImportStatus, ShellState};
-use crate::view::wbs_table;
 use iced::{Event, Task, window};
 
 mod definitions;
@@ -11,10 +10,12 @@ mod platform;
 pub(crate) mod project;
 mod table;
 mod view;
+mod workspace;
 #[cfg(test)]
 use crate::ui::menu::reduce;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use crate::ui::menu::tab_exits;
+pub(crate) use workspace::{AttributeEditor, AttributeTarget};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
@@ -32,37 +33,12 @@ pub(crate) enum Message {
     WindowIdentified(Option<window::Id>),
 }
 
-#[derive(Debug, Clone)]
-pub(crate) enum AttributeTarget {
-    Existing {
-        code: HierarchyCode,
-        name: String,
-    },
-    Package {
-        code: HierarchyCode,
-        values: Vec<String>,
-    },
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct AttributeEditor {
-    pub(crate) target: AttributeTarget,
-    pub(crate) value: String,
-}
-
 pub(crate) struct App {
     pub(crate) shell: ShellState,
     frame_seen: bool,
     on_ready: fn(),
     sync_focus: fn(ShellState),
-    pub(crate) project: project::ProjectState,
-    pub(crate) definitions_draft: Option<definitions_editor::State>,
-    pub(crate) import_status: ImportStatus,
-    pub(crate) import_error: Option<String>,
-    pub(crate) attribute_editor: Option<AttributeEditor>,
-    pub(crate) attribute_error: Option<String>,
-    pub(crate) table: wbs_table::State,
-    draft_undo: Vec<String>,
+    pub(crate) workspace: workspace::WorkspaceState,
     #[cfg(target_os = "windows")]
     window_id: Option<window::Id>,
     #[cfg(target_os = "windows")]
@@ -80,14 +56,7 @@ impl App {
             frame_seen: false,
             on_ready,
             sync_focus,
-            project,
-            definitions_draft: None,
-            import_status: ImportStatus::Idle,
-            import_error: None,
-            attribute_editor: None,
-            attribute_error: None,
-            table: wbs_table::State::default(),
-            draft_undo: Vec::new(),
+            workspace: workspace::WorkspaceState::new(project),
             #[cfg(target_os = "windows")]
             window_id: None,
             #[cfg(target_os = "windows")]

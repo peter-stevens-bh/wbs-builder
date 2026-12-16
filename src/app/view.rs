@@ -10,7 +10,9 @@ impl App {
         match event {
             ViewEvent::Action(_) if self.modal_editor_open() => Task::none(),
             ViewEvent::Action(action) => self.handle_action(action),
-            ViewEvent::OpenAddAttribute if self.attribute_editor.is_none() => self.add_attribute(),
+            ViewEvent::OpenAddAttribute if self.workspace.attribute_editor.is_none() => {
+                self.add_attribute()
+            }
             ViewEvent::OpenAddAttribute => Task::none(),
             ViewEvent::Definition(event) => self.update_definitions(event),
             ViewEvent::Table(event) => self.update_table_view(event),
@@ -43,7 +45,7 @@ impl App {
             TableEvent::OpenRowMenu(code) => self.open_row_menu(code),
             TableEvent::ContextMenu(event) => match event {
                 ContextMenuEvent::Dismiss => {
-                    self.table.context_menu = None;
+                    self.workspace.table.context_menu = None;
                     Task::none()
                 }
                 ContextMenuEvent::InsertParent => self.insert_row(true),
