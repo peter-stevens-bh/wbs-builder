@@ -145,6 +145,8 @@ impl App {
             workspace::ActionOutcome::ToggleExpanded => self.toggle_expanded(),
             #[cfg(target_os = "windows")]
             workspace::ActionOutcome::Window(control) => self.control_window(control),
+            #[cfg(target_os = "windows")]
+            workspace::ActionOutcome::DragWindow => self.window_action(window::drag),
         }
     }
 
@@ -244,27 +246,21 @@ impl App {
                 let outcome = self.workspace.handle_view_action(action);
                 self.apply_action_outcome(outcome)
             }
+            ViewEvent::Menu(message) => {
+                let outcome = self.workspace.handle_menu_view(message);
+                self.apply_action_outcome(outcome)
+            }
             event @ (ViewEvent::OpenAddAttribute
             | ViewEvent::Definition(_)
             | ViewEvent::Table(_)
             | ViewEvent::Tree(_)
             | ViewEvent::ValueEditor(_)) => self.update(crate::view::route_event(event)),
             #[cfg(target_os = "windows")]
-            ViewEvent::WindowControl(control) if self.workspace.permits_window_message() => {
-                self.control_window(control)
-            }
-            #[cfg(target_os = "windows")]
-            ViewEvent::DragWindow if self.workspace.permits_window_message() => {
-                self.window_action(window::drag)
-            }
-            #[cfg(target_os = "windows")]
             ViewEvent::ResizeWindow(direction) if self.workspace.permits_window_message() => {
                 self.window_action(|id| window::drag_resize(id, direction))
             }
             #[cfg(target_os = "windows")]
-            ViewEvent::WindowControl(_) | ViewEvent::DragWindow | ViewEvent::ResizeWindow(_) => {
-                Task::none()
-            }
+            ViewEvent::ResizeWindow(_) => Task::none(),
         }
     }
 }

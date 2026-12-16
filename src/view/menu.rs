@@ -1,17 +1,17 @@
 use super::{
-    BAR, BRAND_WIDTH, CHECKMARK, Event, INK, LINE, MUTED, control_style, menu_bar_style,
-    panel_style,
+    BAR, BRAND_WIDTH, CHECKMARK, INK, LINE, MUTED, control_style, menu_bar_style, panel_style,
 };
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
+use crate::ui::components::stdwidget_menu_bar::{Message as Event, ViewState};
+use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use iced::widget::{Space, button, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Border, Element, Fill, Font};
 #[cfg(target_os = "windows")]
 use iced::{Color, color};
 
-pub(super) fn menu_bar(
-    state: ShellState,
+pub(crate) fn menu_bar(
+    state: ViewState,
     expanded: bool,
     menu_width: f32,
     bar_height: f32,
@@ -51,12 +51,12 @@ pub(super) fn menu_bar(
         .into()
 }
 
-fn menu_buttons(state: ShellState, menu_width: f32) -> iced::widget::Row<'static, Event> {
+fn menu_buttons(state: ViewState, menu_width: f32) -> iced::widget::Row<'static, Event> {
     MenuId::ALL
         .into_iter()
         .fold(row![].spacing(4), |bar, menu| {
-            let focused = state.focused_target == Some(FocusTarget::Menu(menu));
-            let open = state.open_menu == Some(menu);
+            let focused = state.menu.focused_target == Some(FocusTarget::Menu(menu));
+            let open = state.menu.open_menu == Some(menu);
             bar.push(
                 button(text(menu.label()).size(15))
                     .width(menu_width)
@@ -70,7 +70,7 @@ fn menu_buttons(state: ShellState, menu_width: f32) -> iced::widget::Row<'static
 #[cfg(target_os = "windows")]
 fn windows_expanded_bar(
     menus: iced::widget::Row<'static, Event>,
-    state: ShellState,
+    state: ViewState,
     maximized: bool,
 ) -> iced::widget::Row<'static, Event> {
     let drag_area = mouse_area(
@@ -118,8 +118,8 @@ fn browser_expanded_bar(
     }
 }
 
-pub(super) fn menu_overlay(
-    state: ShellState,
+pub(crate) fn menu_overlay(
+    state: ViewState,
     menu: MenuId,
     expanded: bool,
     menu_width: f32,
@@ -169,7 +169,7 @@ fn original_bar(menus: iced::widget::Row<'static, Event>) -> iced::widget::Row<'
 #[cfg(target_os = "windows")]
 fn window_control(
     control: WindowControl,
-    state: ShellState,
+    state: ViewState,
     maximized: bool,
 ) -> Element<'static, Event> {
     let symbol = match control {
@@ -178,7 +178,7 @@ fn window_control(
         WindowControl::Maximize => "□",
         WindowControl::Close => "×",
     };
-    let focused = state.focused_target == Some(FocusTarget::Window(control));
+    let focused = state.menu.focused_target == Some(FocusTarget::Window(control));
     button(
         container(text(symbol).size(18))
             .center_x(Fill)
@@ -201,12 +201,12 @@ fn window_control(
     .into()
 }
 
-fn menu_panel(state: ShellState, menu: MenuId, can_undo: bool) -> Element<'static, Event> {
+fn menu_panel(state: ViewState, menu: MenuId, can_undo: bool) -> Element<'static, Event> {
     let commands = menu
         .commands()
         .iter()
         .fold(column![].spacing(4), |items, &command| {
-            let focused = state.focused_target == Some(FocusTarget::Command(command));
+            let focused = state.menu.focused_target == Some(FocusTarget::Command(command));
             let status = command_status(command, state);
             let status_text = text(status).size(12);
             let status_text = if status == CHECKMARK {
@@ -235,7 +235,7 @@ fn menu_panel(state: ShellState, menu: MenuId, can_undo: bool) -> Element<'stati
     opaque(container(commands).padding(8).width(208).style(panel_style))
 }
 
-pub(super) fn command_status(command: CommandId, _state: ShellState) -> &'static str {
+pub(super) fn command_status(command: CommandId, _state: ViewState) -> &'static str {
     if !command.enabled() {
         return "Soon";
     }

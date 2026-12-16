@@ -4,7 +4,7 @@ Target: App handles window controls and delegates to a workspace; components own
 
 2. **Done — extract the workspace.** Move project coordination and cross-component workflows out of App, retaining modal and import safeguards.
 
-3. Extract the menu bar. Give it its own state, message enum, view and update; map messages to the workspace. Preserve keyboard navigation and focus.
+3. **Done — extract the menu bar.** Give it its own state, message enum, view and update; map messages to the workspace. Preserve keyboard navigation and focus.
 
 4. Extract the value editor and table. Move editing state and behavior to their respective components. Keep commits, validation and undo coordinated through the project; preserve resize, selection and insertion behavior.
 
@@ -83,3 +83,15 @@ stable IDs. Step 1 did not change identity; the migration was made in step 2.
   into App messages. Subscription and modal decisions belong to the workspace.
 - Remaining component extraction, message routing review and interactive
   validation are tracked in steps 3–7.
+
+## Step 3: menu bar extraction
+
+- The menu component owns its open-menu and focus state, local messages, view
+  and reducer. It receives a narrow context for workspace-owned modal and view
+  state; the workspace retains command validation and cross-component work.
+- The bar and dropdown emit menu messages mapped into shell events. App
+  delegates these to the workspace trait, which invokes the menu update after
+  its safeguards and returns window-control outcomes to App.
+- Existing keyboard, modal and browser focus coordination is preserved.
+  Further event and task routing review and interactive verification remain in
+  steps 6 and 7.

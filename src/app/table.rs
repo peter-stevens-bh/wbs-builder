@@ -8,7 +8,7 @@ use iced::Task;
 impl WorkspaceState {
     pub(super) fn start_column_resize(&mut self, index: usize) -> Task<Message> {
         if self.shell.view_mode != ViewMode::Grid
-            || self.shell.open_menu.is_some()
+            || self.shell.menu.open_menu.is_some()
             || self.shell.about_open
             || self.shell.attributes_open
             || self.modal_editor_open()
@@ -51,7 +51,7 @@ impl WorkspaceState {
         self.table.stop_resize();
         self.table.selected = Some(code);
         self.table.context_menu = Some(position);
-        self.shell.open_menu = None;
+        self.shell.menu.open_menu = None;
         self.attribute_error = None;
         Task::none()
     }

@@ -1,9 +1,7 @@
 use crate::app::workspace::{self, WorkspaceState};
 use crate::app::{App, AttributeEditor, AttributeTarget, Message};
 use crate::model::WorkBreakdownStructure;
-#[cfg(target_os = "windows")]
-use crate::ui::WindowControl;
-use crate::ui::components::{stdwidget_attribute_editor, stdwidget_wbs_table};
+use crate::ui::components::{stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_wbs_table};
 use crate::ui::{Action, FocusTarget, ShellState, ViewMode};
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
@@ -12,7 +10,7 @@ use iced::widget::{
 };
 use iced::{Border, Color, Element, Fill, Shadow, Theme, Vector, color};
 
-mod menu;
+pub(crate) mod menu;
 pub(crate) mod org_chart;
 pub(crate) mod value_editor;
 pub(crate) mod wbs_table;
@@ -20,15 +18,12 @@ pub(crate) mod wbs_table;
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Action(Action),
+    Menu(stdwidget_menu_bar::Message),
     OpenAddAttribute,
     Definition(stdwidget_attribute_editor::Event),
     Table(stdwidget_wbs_table::Event),
     Tree(org_chart::Event),
     ValueEditor(value_editor::Event),
-    #[cfg(target_os = "windows")]
-    WindowControl(WindowControl),
-    #[cfg(target_os = "windows")]
-    DragWindow,
     #[cfg(target_os = "windows")]
     ResizeWindow(iced::window::Direction),
 }
@@ -150,15 +145,16 @@ fn shell(
     };
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
     let bar_height = ORIGINAL_BAR_HEIGHT;
-    let bar = menu::menu_bar(
-        state,
-        expanded,
+    let menu = stdwidget_menu_bar::MenuBarView {
+        state: state.into(),
         menu_width,
         bar_height,
         width,
+        can_undo,
         #[cfg(target_os = "windows")]
         maximized,
-    );
+    };
+    let bar = menu.view().map(Event::Menu);
     let workspace = match wbs {
         Some(wbs) => match state.view_mode {
             ViewMode::Grid => {
@@ -209,10 +205,8 @@ fn shell(
             .map(Event::Table),
         );
     }
-    if let Some(menu) = state.open_menu {
-        layers = layers.push(menu::menu_overlay(
-            state, menu, expanded, menu_width, bar_height, width, can_undo,
-        ));
+    if let Some(open_menu) = state.menu.open_menu {
+        layers = layers.push(menu.overlay(open_menu).map(Event::Menu));
     }
     if state.about_open {
         layers = layers.push(about_panel(state));
@@ -266,7 +260,7 @@ fn footer() -> Element<'static, Event> {
 }
 
 fn about_panel(state: ShellState) -> Element<'static, Event> {
-    let close_focused = state.focused_target == Some(FocusTarget::AboutClose);
+    let close_focused = state.menu.focused_target == Some(FocusTarget::AboutClose);
     let close = button(text("Close").size(15))
         .padding([10, 24])
         .style(move |_, status| control_style(status, close_focused, true))
@@ -508,18 +502,24 @@ mod tests {
             &[CommandId::ToggleExpanded, CommandId::ToggleTree]
         );
         assert!(CommandId::ToggleExpanded.enabled());
-        assert_eq!(command_status(CommandId::ToggleExpanded, state), "");
-        assert_eq!(command_status(CommandId::New, state), "Soon");
+        assert_eq!(command_status(CommandId::ToggleExpanded, state.into()), "");
+        assert_eq!(command_status(CommandId::New, state.into()), "Soon");
         state.expanded = true;
-        assert_eq!(command_status(CommandId::ToggleExpanded, state), CHECKMARK);
+        assert_eq!(
+            command_status(CommandId::ToggleExpanded, state.into()),
+            CHECKMARK
+        );
     }
 
     #[test]
     fn tree_menu_checkmark_reflects_view_mode() {
         let mut state = ShellState::default();
-        assert_eq!(command_status(CommandId::ToggleTree, state), "");
+        assert_eq!(command_status(CommandId::ToggleTree, state.into()), "");
         state.view_mode = ViewMode::Tree;
-        assert_eq!(command_status(CommandId::ToggleTree, state), CHECKMARK);
+        assert_eq!(
+            command_status(CommandId::ToggleTree, state.into()),
+            CHECKMARK
+        );
     }
 
     #[test]

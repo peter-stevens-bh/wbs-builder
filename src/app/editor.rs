@@ -293,8 +293,8 @@ impl WorkspaceState {
         if let AttributeTarget::Existing { code, .. } = &editor.target {
             self.table.selected = Some(code.clone());
         }
-        self.shell.open_menu = None;
-        self.shell.focused_target = None;
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = None;
         self.attribute_error = None;
         self.draft_undo.clear();
         self.attribute_editor = Some(editor);
@@ -307,7 +307,7 @@ impl WorkspaceState {
         self.draft_undo.clear();
         self.attribute_error = None;
         crate::startup::sync_attribute_editor(false);
-        self.shell.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
         (self.sync_focus)(self.shell);
     }
 

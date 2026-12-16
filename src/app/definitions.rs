@@ -2,7 +2,6 @@ use super::workspace::Workspace;
 use super::workspace::{Message, WorkspaceState};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
-use crate::ui::menu::MenuBar;
 use crate::ui::{Action, FocusTarget, ImportStatus};
 use crate::view::wbs_table::WbsTable;
 use iced::Task;
@@ -16,9 +15,9 @@ impl WorkspaceState {
             self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
             return Task::none();
         }
-        self.shell.open_menu = None;
+        self.shell.menu.open_menu = None;
         self.shell.attributes_open = true;
-        self.shell.focused_target = Some(FocusTarget::AttributesClose);
+        self.shell.menu.focused_target = Some(FocusTarget::AttributesClose);
         self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
         self.table.stop_resize();
         self.table.context_menu = None;
@@ -53,7 +52,7 @@ impl WorkspaceState {
     }
 
     pub(super) fn handle_modal_action(&mut self, action: Action) -> Task<Message> {
-        self.shell.apply_action(action);
+        self.shell.apply_menu_action(action);
         if !self.shell.attributes_open {
             self.definitions_draft = None;
             crate::startup::sync_attribute_editor(false);

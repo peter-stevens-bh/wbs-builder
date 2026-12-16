@@ -9,7 +9,7 @@ impl WorkspaceState {
         if self.import_status == ImportStatus::Reading {
             return Task::none();
         }
-        self.shell.open_menu = None;
+        self.shell.menu.open_menu = None;
         self.import_status = ImportStatus::Reading;
         #[cfg(target_arch = "wasm32")]
         {

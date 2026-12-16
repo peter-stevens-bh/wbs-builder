@@ -109,8 +109,7 @@ pub(crate) enum ViewMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ShellState {
-    pub(crate) open_menu: Option<MenuId>,
-    pub(crate) focused_target: Option<FocusTarget>,
+    pub(crate) menu: components::stdwidget_menu_bar::State,
     pub(crate) about_open: bool,
     pub(crate) attributes_open: bool,
     pub(crate) view_mode: ViewMode,
@@ -121,8 +120,7 @@ pub(crate) struct ShellState {
 impl Default for ShellState {
     fn default() -> Self {
         Self {
-            open_menu: None,
-            focused_target: None,
+            menu: components::stdwidget_menu_bar::State::default(),
             about_open: false,
             attributes_open: false,
             view_mode: ViewMode::Grid,

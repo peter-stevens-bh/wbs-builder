@@ -1,15 +1,56 @@
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
+use crate::ui::components::stdwidget_menu_bar::{Message, Outcome, State};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 
 pub(crate) trait MenuBar {
-    fn apply_action(&mut self, action: Action);
+    fn update(&mut self, message: Message, context: &mut Context<'_>) -> Outcome;
     fn close_menu(&mut self);
 }
 
-impl MenuBar for ShellState {
-    fn apply_action(&mut self, action: Action) {
-        reduce(self, action);
+pub(crate) struct Context<'a> {
+    pub(crate) about_open: &'a mut bool,
+    pub(crate) attributes_open: &'a mut bool,
+    pub(crate) view_mode: &'a mut ViewMode,
+    #[cfg(target_os = "windows")]
+    pub(crate) expanded: bool,
+}
+
+impl ShellState {
+    pub(crate) fn apply_menu_action(&mut self, action: Action) {
+        match self.update_menu(Message::Action(action)) {
+            Outcome::None => {}
+            #[cfg(target_os = "windows")]
+            Outcome::WindowControl(_) | Outcome::DragWindow => {
+                unreachable!("an action cannot produce a window outcome")
+            }
+        }
+    }
+
+    pub(crate) fn update_menu(&mut self, message: Message) -> Outcome {
+        let mut context = Context {
+            about_open: &mut self.about_open,
+            attributes_open: &mut self.attributes_open,
+            view_mode: &mut self.view_mode,
+            #[cfg(target_os = "windows")]
+            expanded: self.expanded,
+        };
+        self.menu.update(message, &mut context)
+    }
+}
+
+impl MenuBar for State {
+    fn update(&mut self, message: Message, context: &mut Context<'_>) -> Outcome {
+        match message {
+            Message::Action(action) => {
+                reduce_state(self, context, action);
+                Outcome::None
+            }
+            #[cfg(target_os = "windows")]
+            Message::WindowControl(control) => Outcome::WindowControl(control),
+            #[cfg(target_os = "windows")]
+            Message::DragWindow => Outcome::DragWindow,
+        }
     }
 
     fn close_menu(&mut self) {
@@ -17,13 +58,18 @@ impl MenuBar for ShellState {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn reduce(state: &mut ShellState, action: Action) {
-    if state.attributes_open {
-        reduce_attributes(state, action);
+    state.apply_menu_action(action);
+}
+
+fn reduce_state(state: &mut State, context: &mut Context<'_>, action: Action) {
+    if *context.attributes_open {
+        reduce_attributes(state, context, action);
         return;
     }
-    if state.about_open {
-        reduce_about(state, action);
+    if *context.about_open {
+        reduce_about(state, context, action);
         return;
     }
     match action {
@@ -31,13 +77,15 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
         Action::MoveMenu(reverse) => move_menu(state, reverse),
         Action::MoveCommand(reverse) => move_command(state, reverse),
         Action::Activate => match state.focused_target {
-            Some(FocusTarget::Menu(menu)) => reduce(state, Action::Toggle(menu)),
-            Some(FocusTarget::Command(command)) => reduce(state, Action::Execute(command)),
+            Some(FocusTarget::Menu(menu)) => reduce_state(state, context, Action::Toggle(menu)),
+            Some(FocusTarget::Command(command)) => {
+                reduce_state(state, context, Action::Execute(command))
+            }
             _ => {}
         },
-        Action::Execute(command) => execute_command(state, command),
+        Action::Execute(command) => execute_command(state, context, command),
         Action::Escape | Action::Outside => close_menu(state),
-        Action::Tab(reverse) => tab(state, reverse),
+        Action::Tab(reverse) => tab(state, context, reverse),
         Action::FocusEntered(reverse) => {
             state.open_menu = None;
             state.focused_target = Some(FocusTarget::Menu(if reverse {
@@ -54,10 +102,10 @@ pub(crate) fn reduce(state: &mut ShellState, action: Action) {
     }
 }
 
-fn reduce_attributes(state: &mut ShellState, action: Action) {
+fn reduce_attributes(state: &mut State, context: &mut Context<'_>, action: Action) {
     match action {
         Action::Escape | Action::CloseAttributes | Action::Activate => {
-            state.attributes_open = false;
+            *context.attributes_open = false;
             state.focused_target = Some(FocusTarget::Menu(MenuId::Edit));
         }
         Action::FocusLeft => state.focused_target = None,
@@ -68,10 +116,10 @@ fn reduce_attributes(state: &mut ShellState, action: Action) {
     }
 }
 
-fn reduce_about(state: &mut ShellState, action: Action) {
+fn reduce_about(state: &mut State, context: &mut Context<'_>, action: Action) {
     match action {
         Action::Escape | Action::CloseAbout | Action::Activate => {
-            state.about_open = false;
+            *context.about_open = false;
             state.focused_target = Some(FocusTarget::Menu(MenuId::Help));
         }
         Action::FocusLeft => state.focused_target = None,
@@ -90,7 +138,7 @@ fn first_menu_target(menu: MenuId) -> FocusTarget {
         .unwrap_or(FocusTarget::Menu(menu))
 }
 
-fn toggle_menu(state: &mut ShellState, menu: MenuId) {
+fn toggle_menu(state: &mut State, menu: MenuId) {
     if state.open_menu == Some(menu) {
         close_menu(state);
     } else {
@@ -99,7 +147,7 @@ fn toggle_menu(state: &mut ShellState, menu: MenuId) {
     }
 }
 
-fn move_menu(state: &mut ShellState, reverse: bool) {
+fn move_menu(state: &mut State, reverse: bool) {
     let current = active_menu(state).unwrap_or(MenuId::File);
     let next = MenuId::ALL[step(current.index(), 4, reverse)];
     if state.open_menu.is_some() {
@@ -110,7 +158,7 @@ fn move_menu(state: &mut ShellState, reverse: bool) {
     }
 }
 
-fn move_command(state: &mut ShellState, reverse: bool) {
+fn move_command(state: &mut State, reverse: bool) {
     if let Some(menu) = state.open_menu {
         let commands = menu.commands();
         if commands.is_empty() {
@@ -125,17 +173,17 @@ fn move_command(state: &mut ShellState, reverse: bool) {
         ));
     } else {
         let menu = active_menu(state).unwrap_or(MenuId::File);
-        reduce(state, Action::Toggle(menu));
+        toggle_menu(state, menu);
     }
 }
 
-fn execute_command(state: &mut ShellState, command: CommandId) {
+fn execute_command(state: &mut State, context: &mut Context<'_>, command: CommandId) {
     if command == CommandId::Attributes && state.open_menu == Some(MenuId::Edit) {
         state.open_menu = None;
-        state.attributes_open = true;
+        *context.attributes_open = true;
         state.focused_target = Some(FocusTarget::AttributesClose);
     } else if command == CommandId::ToggleTree && state.open_menu == Some(MenuId::View) {
-        state.view_mode = match state.view_mode {
+        *context.view_mode = match *context.view_mode {
             ViewMode::Grid => ViewMode::Tree,
             ViewMode::Tree => ViewMode::Grid,
         };
@@ -145,7 +193,7 @@ fn execute_command(state: &mut ShellState, command: CommandId) {
         && command == CommandId::About
     {
         state.open_menu = None;
-        state.about_open = true;
+        *context.about_open = true;
         state.focused_target = Some(FocusTarget::AboutClose);
     } else if command == CommandId::Import {
         state.open_menu = None;
@@ -153,9 +201,9 @@ fn execute_command(state: &mut ShellState, command: CommandId) {
     }
 }
 
-fn tab(state: &mut ShellState, reverse: bool) {
+fn tab(state: &mut State, _context: &mut Context<'_>, reverse: bool) {
     #[cfg(target_os = "windows")]
-    if let Some(target) = native_tab_target(state, reverse) {
+    if let Some(target) = native_tab_target(state, _context.expanded, reverse) {
         state.open_menu = None;
         state.focused_target = Some(target);
         return;
@@ -174,8 +222,8 @@ fn tab(state: &mut ShellState, reverse: bool) {
 }
 
 #[cfg(target_os = "windows")]
-fn native_tab_target(state: &ShellState, reverse: bool) -> Option<FocusTarget> {
-    if !state.expanded {
+fn native_tab_target(state: &State, expanded: bool, reverse: bool) -> Option<FocusTarget> {
+    if !expanded {
         return None;
     }
     if state.open_menu == Some(MenuId::Help) && !reverse {
@@ -206,7 +254,7 @@ fn native_tab_target(state: &ShellState, reverse: bool) -> Option<FocusTarget> {
     }
 }
 
-fn active_menu(state: &ShellState) -> Option<MenuId> {
+fn active_menu(state: &State) -> Option<MenuId> {
     state.open_menu.or(match state.focused_target {
         Some(FocusTarget::Menu(menu)) => Some(menu),
         _ => None,
@@ -217,11 +265,11 @@ fn active_menu(state: &ShellState) -> Option<MenuId> {
 pub(crate) fn tab_exits(state: ShellState, reverse: bool) -> bool {
     !state.about_open
         && !state.attributes_open
-        && active_menu(&state)
+        && active_menu(&state.menu)
             .is_none_or(|menu| menu == if reverse { MenuId::File } else { MenuId::Help })
 }
 
-fn close_menu(state: &mut ShellState) {
+fn close_menu(state: &mut State) {
     if let Some(menu) = state.open_menu.take() {
         state.focused_target = Some(FocusTarget::Menu(menu));
     }

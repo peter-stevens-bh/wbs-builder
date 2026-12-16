@@ -2,7 +2,7 @@ use super::project::{Project, ProjectState};
 use crate::model::{
     AttributeDefinitions, AttributeId, CellEdit, HierarchyCode, WorkBreakdownStructure,
 };
-use crate::ui::components::stdwidget_attribute_editor;
+use crate::ui::components::{stdwidget_attribute_editor, stdwidget_menu_bar};
 use crate::ui::menu::MenuBar;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
 use crate::view::wbs_table::{self, WbsTable};
@@ -31,6 +31,8 @@ pub(super) enum ActionOutcome {
     ToggleExpanded,
     #[cfg(target_os = "windows")]
     Window(crate::ui::WindowControl),
+    #[cfg(target_os = "windows")]
+    DragWindow,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +68,7 @@ pub(crate) struct WorkspaceState {
 
 pub(super) trait Workspace {
     fn update(&mut self, message: Message) -> Task<Message>;
+    fn handle_menu_view(&mut self, message: stdwidget_menu_bar::Message) -> ActionOutcome;
     fn listens_for_editor_escape(&self) -> bool;
     fn listens_for_definition_keys(&self) -> bool;
     #[cfg(target_os = "windows")]
@@ -164,7 +167,7 @@ impl WorkspaceState {
         if super::events::is_undo_shortcut(&key, modifiers) {
             return ActionOutcome::Handled(self.update(Message::Undo));
         }
-        if self.shell.open_menu.is_some() && self.inline_editor_open() {
+        if self.shell.menu.open_menu.is_some() && self.inline_editor_open() {
             return self.menu_key(key, modifiers);
         }
         if self.attribute_editor.is_some() {
@@ -189,8 +192,8 @@ impl WorkspaceState {
             return ActionOutcome::Handled(self.handle_modal_action(action));
         }
         let action = if action == Action::Activate
-            && let Some(FocusTarget::Command(command)) = self.shell.focused_target
-            && self.shell.open_menu.is_some()
+            && let Some(FocusTarget::Command(command)) = self.shell.menu.focused_target
+            && self.shell.menu.open_menu.is_some()
         {
             Action::Execute(command)
         } else {
@@ -198,14 +201,14 @@ impl WorkspaceState {
         };
         let mut pending = Task::none();
         if action == Action::Execute(CommandId::Attributes)
-            && self.shell.open_menu == Some(MenuId::Edit)
+            && self.shell.menu.open_menu == Some(MenuId::Edit)
             && self.import_status == ImportStatus::Reading
         {
             self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
             return ActionOutcome::Handled(Task::none());
         }
         if action == Action::Execute(CommandId::Attributes)
-            && self.shell.open_menu == Some(MenuId::Edit)
+            && self.shell.menu.open_menu == Some(MenuId::Edit)
             && self.inline_editor_open()
         {
             pending = self.save_attribute();
@@ -213,9 +216,10 @@ impl WorkspaceState {
                 return ActionOutcome::Handled(iced::widget::operation::focus("attribute-editor"));
             }
         }
-        if action == Action::Execute(CommandId::Undo) && self.shell.open_menu == Some(MenuId::Edit)
+        if action == Action::Execute(CommandId::Undo)
+            && self.shell.menu.open_menu == Some(MenuId::Edit)
         {
-            self.shell.close_menu();
+            self.shell.menu.close_menu();
             let editing = self.inline_editor_open();
             let undo = self.update(Message::Undo);
             return ActionOutcome::Handled(if editing {
@@ -225,7 +229,7 @@ impl WorkspaceState {
             });
         }
         if action == Action::Execute(CommandId::ToggleTree)
-            && self.shell.open_menu == Some(MenuId::View)
+            && self.shell.menu.open_menu == Some(MenuId::View)
             && self.inline_editor_open()
             && !self.commit_attribute()
         {
@@ -236,12 +240,12 @@ impl WorkspaceState {
         }
         #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
         if action == Action::Execute(CommandId::ToggleExpanded)
-            && self.shell.open_menu == Some(MenuId::View)
+            && self.shell.menu.open_menu == Some(MenuId::View)
             && !self.shell.about_open
         {
             return ActionOutcome::ToggleExpanded;
         }
-        self.shell.apply_action(action);
+        self.shell.apply_menu_action(action);
         if self.shell.attributes_open {
             self.definitions_draft = Some(stdwidget_attribute_editor::State::new(
                 &self.project.definitions,
@@ -274,7 +278,7 @@ impl WorkspaceState {
             Key::Named(Named::ArrowDown) => Action::MoveCommand(false),
             Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
                 #[cfg(target_os = "windows")]
-                if let Some(FocusTarget::Window(control)) = self.shell.focused_target {
+                if let Some(FocusTarget::Window(control)) = self.shell.menu.focused_target {
                     return ActionOutcome::Window(control);
                 }
                 Action::Activate
@@ -288,16 +292,16 @@ impl WorkspaceState {
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     pub(super) fn toggle_expanded(&mut self) -> bool {
         self.shell.expanded = !self.shell.expanded;
-        self.shell.open_menu = None;
-        self.shell.focused_target = Some(FocusTarget::Menu(MenuId::View));
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::View));
         (self.sync_focus)(self.shell);
         self.shell.expanded
     }
 
     #[cfg(target_os = "windows")]
     pub(super) fn select_window_control(&mut self, control: crate::ui::WindowControl) {
-        self.shell.open_menu = None;
-        self.shell.focused_target = Some(FocusTarget::Window(control));
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Window(control));
     }
 
     fn apply_pending_edit(
@@ -321,6 +325,25 @@ impl WorkspaceState {
 }
 
 impl Workspace for WorkspaceState {
+    fn handle_menu_view(&mut self, message: stdwidget_menu_bar::Message) -> ActionOutcome {
+        match message {
+            stdwidget_menu_bar::Message::Action(action) => self.handle_view_action(action),
+            #[cfg(target_os = "windows")]
+            message => {
+                if !self.permits_window_message() {
+                    return ActionOutcome::Handled(Task::none());
+                }
+                match self.shell.update_menu(message) {
+                    stdwidget_menu_bar::Outcome::None => ActionOutcome::Handled(Task::none()),
+                    stdwidget_menu_bar::Outcome::WindowControl(control) => {
+                        ActionOutcome::Window(control)
+                    }
+                    stdwidget_menu_bar::Outcome::DragWindow => ActionOutcome::DragWindow,
+                }
+            }
+        }
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         if self.shell.attributes_open
             && !matches!(

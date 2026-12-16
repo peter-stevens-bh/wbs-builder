@@ -43,9 +43,9 @@ fn title_bar_switches_both_ways_from_view_menu() {
         CommandId::ToggleExpanded,
     ))));
     assert!(app.workspace.shell.expanded);
-    assert_eq!(app.workspace.shell.open_menu, None);
+    assert_eq!(app.workspace.shell.menu.open_menu, None);
     assert_eq!(
-        app.workspace.shell.focused_target,
+        app.workspace.shell.menu.focused_target,
         Some(FocusTarget::Menu(MenuId::View))
     );
 
@@ -55,15 +55,15 @@ fn title_bar_switches_both_ways_from_view_menu() {
     let _ = app.update(Message::View(ViewEvent::Action(Action::MoveCommand(true))));
     let _ = app.update(Message::View(ViewEvent::Action(Action::MoveCommand(true))));
     assert_eq!(
-        app.workspace.shell.focused_target,
+        app.workspace.shell.menu.focused_target,
         Some(FocusTarget::Command(CommandId::ToggleExpanded))
     );
     let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
     assert!(!app.workspace.shell.expanded);
-    assert_eq!(app.workspace.shell.open_menu, None);
+    assert_eq!(app.workspace.shell.menu.open_menu, None);
     reduce(&mut app.workspace.shell, Action::FocusEntered(true));
     reduce(&mut app.workspace.shell, Action::Tab(false));
-    assert_eq!(app.workspace.shell.focused_target, None);
+    assert_eq!(app.workspace.shell.menu.focused_target, None);
 }
 
 #[cfg(target_os = "windows")]
@@ -79,7 +79,7 @@ fn title_bar_does_not_change_without_window_or_view_menu() {
     assert!(!app.workspace.shell.expanded);
 
     app.window_id = Some(window::Id::unique());
-    app.workspace.shell.open_menu = None;
+    app.workspace.shell.menu.open_menu = None;
     let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
         CommandId::ToggleExpanded,
     ))));
@@ -257,7 +257,7 @@ fn workspace_messages_respect_definition_modal_and_restore_focus() {
     assert!(!app.workspace.shell.attributes_open);
     assert!(app.workspace.definitions_draft.is_none());
     assert_eq!(
-        app.workspace.shell.focused_target,
+        app.workspace.shell.menu.focused_target,
         Some(FocusTarget::Menu(MenuId::Edit))
     );
 }
@@ -271,15 +271,15 @@ fn definition_modal_blocks_window_messages_until_closed() {
     app.window_id = Some(original_window);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
 
-    let _ = app.update(Message::View(ViewEvent::WindowControl(
-        WindowControl::Close,
+    let _ = app.update(Message::View(ViewEvent::Menu(
+        crate::ui::components::stdwidget_menu_bar::Message::WindowControl(WindowControl::Close),
     )));
     let _ = app.update(Message::MaximizedChanged(true));
     let _ = app.update(Message::WindowIdentified(Some(replacement_window)));
     assert_eq!(app.window_id, Some(original_window));
     assert!(!app.maximized);
     assert_eq!(
-        app.workspace.shell.focused_target,
+        app.workspace.shell.menu.focused_target,
         Some(FocusTarget::AttributesClose)
     );
 
@@ -1551,7 +1551,7 @@ fn cancelling_attribute_edits_does_not_change_data() {
     let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
         MenuId::Help,
     ))));
-    assert_eq!(app.workspace.shell.open_menu, Some(MenuId::Help));
+    assert_eq!(app.workspace.shell.menu.open_menu, Some(MenuId::Help));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
     assert_eq!(app.workspace.project.wbs, before);
     assert!(app.workspace.attribute_editor.is_none());
@@ -2861,15 +2861,48 @@ fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
 }
 
 #[test]
+fn nested_menu_messages_reach_workspace_and_respect_import_guard() {
+    use crate::ui::components::stdwidget_menu_bar;
+
+    let mut app = attribute_app();
+    app.workspace.import_status = ImportStatus::Reading;
+    for action in [
+        Action::Toggle(MenuId::Edit),
+        Action::Execute(CommandId::Attributes),
+    ] {
+        let event = ViewEvent::Menu(stdwidget_menu_bar::Message::Action(action));
+        let _ = app.update(crate::view::route_event(event));
+    }
+
+    assert!(!app.workspace.shell.attributes_open);
+    assert_eq!(app.workspace.shell.menu.open_menu, Some(MenuId::Edit));
+    assert_eq!(
+        app.workspace.attribute_error.as_deref(),
+        Some("Wait for the workbook import to finish.")
+    );
+
+    app.workspace.import_status = ImportStatus::Idle;
+    let event = ViewEvent::Menu(stdwidget_menu_bar::Message::Action(Action::Execute(
+        CommandId::Attributes,
+    )));
+    let _ = app.update(crate::view::route_event(event));
+    assert!(app.workspace.shell.attributes_open);
+    assert!(app.workspace.definitions_draft.is_some());
+}
+
+#[test]
 fn menus_toggle_switch_and_restore_focus() {
     let mut state = ShellState::default();
     reduce(&mut state, Action::Toggle(MenuId::File));
-    assert_eq!(state.open_menu, Some(MenuId::File));
+    assert_eq!(state.menu.open_menu, Some(MenuId::File));
     reduce(&mut state, Action::Toggle(MenuId::Help));
-    assert_eq!(state.open_menu, Some(MenuId::Help));
+    assert_eq!(state.menu.open_menu, Some(MenuId::Help));
     reduce(&mut state, Action::Toggle(MenuId::Help));
-    assert_eq!(state.open_menu, None);
-    assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Help)));
+    assert_eq!(state.menu.open_menu, None);
+    assert_eq!(
+        state.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::Help))
+    );
 }
 
 #[test]
@@ -2877,16 +2910,19 @@ fn arrow_navigation_wraps_labels_and_commands() {
     let mut state = ShellState::default();
     reduce(&mut state, Action::FocusEntered(false));
     reduce(&mut state, Action::MoveMenu(true));
-    assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Help)));
+    assert_eq!(
+        state.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::Help))
+    );
     reduce(&mut state, Action::Toggle(MenuId::File));
     reduce(&mut state, Action::MoveCommand(true));
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Command(CommandId::Save))
     );
     reduce(&mut state, Action::MoveCommand(false));
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Command(CommandId::New))
     );
 }
@@ -2897,18 +2933,18 @@ fn view_menu_supports_keyboard_navigation() {
     let mut state = ShellState::default();
     reduce(&mut state, Action::Toggle(MenuId::Edit));
     reduce(&mut state, Action::MoveMenu(false));
-    assert_eq!(state.open_menu, Some(MenuId::View));
+    assert_eq!(state.menu.open_menu, Some(MenuId::View));
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Command(CommandId::ToggleTree))
     );
     reduce(&mut state, Action::MoveCommand(false));
     reduce(&mut state, Action::MoveMenu(false));
-    assert_eq!(state.open_menu, Some(MenuId::Help));
+    assert_eq!(state.menu.open_menu, Some(MenuId::Help));
     reduce(&mut state, Action::Toggle(MenuId::View));
     reduce(&mut state, Action::MoveCommand(true));
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Command(CommandId::ToggleTree))
     );
 }
@@ -2926,10 +2962,10 @@ fn view_switching_preserves_data_and_supports_keyboard_activation() {
         let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
             MenuId::View,
         ))));
-        app.workspace.shell.focused_target = Some(FocusTarget::Command(CommandId::ToggleTree));
+        app.workspace.shell.menu.focused_target = Some(FocusTarget::Command(CommandId::ToggleTree));
         let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
         assert_eq!(app.workspace.shell.view_mode, expected);
-        assert_eq!(app.workspace.shell.open_menu, None);
+        assert_eq!(app.workspace.shell.menu.open_menu, None);
         assert_eq!(app.workspace.project.wbs, before);
     }
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
@@ -2965,7 +3001,7 @@ fn about_is_modal_and_restores_help_focus_on_both_close_paths() {
         reduce(&mut state, Action::Toggle(MenuId::Help));
         reduce(&mut state, Action::Activate);
         assert!(state.about_open);
-        assert_eq!(state.open_menu, None);
+        assert_eq!(state.menu.open_menu, None);
         let before = state;
         for action in [
             Action::Toggle(MenuId::File),
@@ -2977,7 +3013,10 @@ fn about_is_modal_and_restores_help_focus_on_both_close_paths() {
         }
         reduce(&mut state, close);
         assert!(!state.about_open);
-        assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Help)));
+        assert_eq!(
+            state.menu.focused_target,
+            Some(FocusTarget::Menu(MenuId::Help))
+        );
     }
 }
 
@@ -3000,9 +3039,9 @@ fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
         let _ = app.update(Message::View(ViewEvent::Action(Action::MoveCommand(true))));
         let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
         assert!(app.workspace.shell.attributes_open);
-        assert_eq!(app.workspace.shell.open_menu, None);
+        assert_eq!(app.workspace.shell.menu.open_menu, None);
         assert_eq!(
-            app.workspace.shell.focused_target,
+            app.workspace.shell.menu.focused_target,
             Some(FocusTarget::AttributesClose)
         );
         assert!(!tab_exits(app.workspace.shell, false));
@@ -3014,14 +3053,14 @@ fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
         let _ = app.update(Message::View(ViewEvent::Action(Action::Tab(false))));
         let _ = app.update(Message::Undo);
         assert!(app.workspace.shell.attributes_open);
-        assert_eq!(app.workspace.shell.open_menu, None);
+        assert_eq!(app.workspace.shell.menu.open_menu, None);
         assert_eq!(app.workspace.project.wbs, before);
         assert_eq!(app.workspace.table.column_widths, widths);
 
         let _ = app.update(Message::View(ViewEvent::Action(Action::CloseAttributes)));
         assert!(!app.workspace.shell.attributes_open);
         assert_eq!(
-            app.workspace.shell.focused_target,
+            app.workspace.shell.menu.focused_target,
             Some(FocusTarget::Menu(MenuId::Edit))
         );
         assert_eq!(app.workspace.project.wbs, before);
@@ -3074,7 +3113,7 @@ fn attributes_dialog_commits_inline_edit_and_escape_closes_it() {
     );
     assert!(!app.workspace.shell.attributes_open);
     assert_eq!(
-        app.workspace.shell.focused_target,
+        app.workspace.shell.menu.focused_target,
         Some(FocusTarget::Menu(MenuId::Edit))
     );
     let _ = app.update(Message::Undo);
@@ -3095,8 +3134,11 @@ fn escape_and_outside_close_menu_without_leaving_command_focus() {
         let mut state = ShellState::default();
         reduce(&mut state, Action::Toggle(MenuId::Edit));
         reduce(&mut state, action);
-        assert_eq!(state.open_menu, None);
-        assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Edit)));
+        assert_eq!(state.menu.open_menu, None);
+        assert_eq!(
+            state.menu.focused_target,
+            Some(FocusTarget::Menu(MenuId::Edit))
+        );
     }
 }
 
@@ -3105,15 +3147,21 @@ fn tab_dismisses_dropdown_and_leaves_shell_at_boundaries() {
     let mut state = ShellState::default();
     reduce(&mut state, Action::Toggle(MenuId::File));
     reduce(&mut state, Action::Tab(false));
-    assert_eq!(state.open_menu, None);
-    assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Edit)));
+    assert_eq!(state.menu.open_menu, None);
+    assert_eq!(
+        state.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::Edit))
+    );
     reduce(&mut state, Action::FocusEntered(true));
-    assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Help)));
+    assert_eq!(
+        state.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::Help))
+    );
     reduce(&mut state, Action::Tab(false));
-    assert_eq!(state.focused_target, None);
+    assert_eq!(state.menu.focused_target, None);
     reduce(&mut state, Action::FocusEntered(false));
     reduce(&mut state, Action::Tab(true));
-    assert_eq!(state.focused_target, None);
+    assert_eq!(state.menu.focused_target, None);
 }
 
 #[cfg(target_os = "windows")]
@@ -3125,29 +3173,32 @@ fn window_controls_are_keyboard_accessible_in_both_directions() {
     };
     reduce(&mut state, Action::Toggle(MenuId::Help));
     reduce(&mut state, Action::Tab(false));
-    assert_eq!(state.open_menu, None);
+    assert_eq!(state.menu.open_menu, None);
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Window(WindowControl::Minimize))
     );
     reduce(&mut state, Action::Tab(false));
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Window(WindowControl::Maximize))
     );
     reduce(&mut state, Action::Tab(false));
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Window(WindowControl::Close))
     );
     reduce(&mut state, Action::Tab(true));
     assert_eq!(
-        state.focused_target,
+        state.menu.focused_target,
         Some(FocusTarget::Window(WindowControl::Maximize))
     );
     reduce(&mut state, Action::Tab(true));
     reduce(&mut state, Action::Tab(true));
-    assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Help)));
+    assert_eq!(
+        state.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::Help))
+    );
 }
 
 #[test]
@@ -3172,5 +3223,8 @@ fn losing_focus_closes_dropdown_and_regaining_focus_uses_entry_direction() {
     reduce(&mut state, Action::FocusLeft);
     assert_eq!(state, ShellState::default());
     reduce(&mut state, Action::FocusEntered(true));
-    assert_eq!(state.focused_target, Some(FocusTarget::Menu(MenuId::Help)));
+    assert_eq!(
+        state.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::Help))
+    );
 }
