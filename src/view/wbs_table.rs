@@ -122,8 +122,17 @@ pub(crate) struct State {
     column_drag: Option<(usize, f32, f32)>,
 }
 
-impl State {
-    pub(crate) fn reset(&mut self, wbs: &WorkBreakdownStructure) {
+pub(crate) trait WbsTable {
+    fn reset(&mut self, wbs: &WorkBreakdownStructure);
+    fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions);
+    fn move_cursor(&mut self, position: Position);
+    fn stop_resize(&mut self);
+    fn cursor_position(&self) -> Option<Position>;
+    fn start_resize(&mut self, index: usize) -> Result<(), &'static str>;
+}
+
+impl WbsTable for State {
+    fn reset(&mut self, wbs: &WorkBreakdownStructure) {
         let hierarchy_width = 320.0
             + wbs
                 .iter()
@@ -140,11 +149,7 @@ impl State {
         self.context_menu = None;
     }
 
-    pub(crate) fn apply_definitions(
-        &mut self,
-        old: &AttributeDefinitions,
-        new: &AttributeDefinitions,
-    ) {
+    fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions) {
         let mut widths = vec![self.column_widths[0]];
         widths.extend(new.as_slice().iter().map(|definition| {
             old.as_slice()
@@ -157,22 +162,22 @@ impl State {
         self.column_widths = widths;
     }
 
-    pub(crate) fn move_cursor(&mut self, position: Position) {
+    fn move_cursor(&mut self, position: Position) {
         self.cursor_position = Some(position);
         if let Some((index, start, width)) = self.column_drag {
             self.column_widths[index] = (width + position.x - start).max(80.0);
         }
     }
 
-    pub(crate) fn stop_resize(&mut self) {
+    fn stop_resize(&mut self) {
         self.column_drag = None;
     }
 
-    pub(crate) fn cursor_position(&self) -> Option<Position> {
+    fn cursor_position(&self) -> Option<Position> {
         self.cursor_position
     }
 
-    pub(crate) fn start_resize(&mut self, index: usize) -> Result<(), &'static str> {
+    fn start_resize(&mut self, index: usize) -> Result<(), &'static str> {
         let (Some(width), Some(position)) = (self.column_widths.get(index), self.cursor_position)
         else {
             return Err("The column separator is not available.");

@@ -4,6 +4,7 @@ use super::{App, Message};
 use crate::import::parse_xls;
 use crate::model::WorkBreakdownStructure;
 use crate::ui::ImportStatus;
+use crate::view::wbs_table::WbsTable;
 use iced::{Subscription, Task, window};
 use std::time::Duration;
 

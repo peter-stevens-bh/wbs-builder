@@ -8,7 +8,7 @@ mod definitions;
 mod editor;
 mod events;
 mod platform;
-mod project;
+pub(crate) mod project;
 mod table;
 mod view;
 #[cfg(test)]
@@ -70,13 +70,17 @@ pub(crate) struct App {
 }
 
 impl App {
-    pub(crate) fn new(on_ready: fn(), sync_focus: fn(ShellState)) -> Self {
+    pub(crate) fn new(
+        on_ready: fn(),
+        sync_focus: fn(ShellState),
+        project: project::ProjectState,
+    ) -> Self {
         Self {
             shell: ShellState::default(),
             frame_seen: false,
             on_ready,
             sync_focus,
-            project: project::ProjectState::default(),
+            project,
             definitions_draft: None,
             import_status: ImportStatus::Idle,
             import_error: None,

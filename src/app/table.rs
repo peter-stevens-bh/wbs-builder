@@ -2,6 +2,7 @@ use super::editor::{canonical_editor, editor_changes, normalize_history_changes}
 use super::{App, AttributeTarget, Message};
 use crate::model::{CellEdit, HierarchyCode, WorkBreakdownStructure};
 use crate::ui::ViewMode;
+use crate::view::wbs_table::WbsTable;
 use iced::Task;
 
 impl App {

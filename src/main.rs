@@ -9,7 +9,13 @@ use wbs_builder::{import, model};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     startup::install().map_err(std::io::Error::other)?;
     let application = iced::application(
-        || app::App::new(startup::ready, startup::sync_focus),
+        || {
+            app::App::new(
+                startup::ready,
+                startup::sync_focus,
+                app::project::ProjectState::default(),
+            )
+        },
         app::App::update,
         view::view,
     )

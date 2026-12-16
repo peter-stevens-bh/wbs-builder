@@ -131,6 +131,10 @@ pub(crate) enum Outcome {
     Cancel,
 }
 
+pub(crate) trait DefinitionsEditor {
+    fn update(&mut self, event: Event) -> Outcome;
+}
+
 impl State {
     pub(crate) fn new(definitions: &AttributeDefinitions) -> Self {
         Self::with_locale(definitions, NumberLocale::system())
@@ -257,8 +261,10 @@ impl State {
     pub(crate) fn confirming_removal(&self) -> bool {
         self.confirming_removal.is_some()
     }
+}
 
-    pub(crate) fn update(&mut self, event: Event) -> Outcome {
+impl DefinitionsEditor for State {
+    fn update(&mut self, event: Event) -> Outcome {
         if let Some(index) = self.confirming_removal {
             return match event {
                 Event::ConfirmRemove => {

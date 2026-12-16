@@ -1,6 +1,7 @@
 use super::{App, AttributeEditor, AttributeTarget, Message};
 use crate::model::{AttributeDefinitions, CellEdit, HierarchyCode, WorkBreakdownStructure};
 use crate::ui::{FocusTarget, MenuId};
+use crate::view::wbs_table::WbsTable;
 use iced::{Task, keyboard};
 
 impl App {

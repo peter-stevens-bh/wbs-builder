@@ -1,7 +1,9 @@
 use super::project::Project;
 use super::{App, Message};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
+use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::{Action, FocusTarget, ImportStatus};
+use crate::view::wbs_table::WbsTable;
 use iced::Task;
 
 impl App {

@@ -5,6 +5,7 @@ use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::menu::MenuBar;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ViewMode};
 use crate::view::wbs_table;
+use crate::view::wbs_table::WbsTable;
 use iced::{Event, Task, keyboard, mouse, window};
 
 impl App {

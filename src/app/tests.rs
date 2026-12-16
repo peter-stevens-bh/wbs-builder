@@ -7,10 +7,28 @@ use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use crate::view::{Event as ViewEvent, org_chart, value_editor::Event as ValueEvent};
 use iced::{Point, keyboard, mouse};
 
+#[test]
+fn application_uses_injected_project_definitions() {
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Injected").unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    assert!(app.shell.attributes_open);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Name(0, "Renamed".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(!app.shell.attributes_open);
+    assert_eq!(app.project.definitions.as_slice()[0].name, "Renamed");
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn title_bar_switches_both_ways_from_view_menu() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.window_id = Some(window::Id::unique());
 
     assert!(!app.shell.expanded);
@@ -47,7 +65,7 @@ fn title_bar_switches_both_ways_from_view_menu() {
 #[cfg(target_os = "windows")]
 #[test]
 fn title_bar_does_not_change_without_window_or_view_menu() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
         MenuId::View,
     ))));
@@ -66,7 +84,7 @@ fn title_bar_does_not_change_without_window_or_view_menu() {
 
 #[test]
 fn failed_import_preserves_existing_work_packages() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.project.wbs = Some(
         WorkBreakdownStructure::new(
             tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(
@@ -89,7 +107,7 @@ fn failed_import_preserves_existing_work_packages() {
 }
 
 fn attribute_app() -> App {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
@@ -361,7 +379,7 @@ fn opening_row_menu_without_pointer_preserves_selection() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.import_status = ImportStatus::Reading;
     let _ = app.update(Message::ImportSelected(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -1002,7 +1020,7 @@ fn package_editor_escape_discards_all_drafts() {
 
 #[test]
 fn hierarchy_only_package_can_open_and_save_without_changing_its_code() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let code = HierarchyCode::parse("1.2").unwrap();
     app.project.wbs = Some(
         WorkBreakdownStructure::new(
@@ -1186,7 +1204,7 @@ fn cancelling_attribute_edits_does_not_change_data() {
 
 #[test]
 fn attribute_definitions_can_be_saved_without_a_workbook() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Insert,
@@ -1444,7 +1462,7 @@ fn removing_last_definition_discards_its_history_and_works_without_a_workbook() 
     assert!(!app.can_undo());
     assert_eq!(app.table.column_widths.len(), 1);
 
-    let mut empty_app = App::new(|| {}, |_| {});
+    let mut empty_app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = empty_app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = empty_app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Insert,
@@ -1894,7 +1912,7 @@ fn number_values_work_in_both_editors_and_undo() {
 
 #[test]
 fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test_resources/import_valid.xlsx"
@@ -2212,7 +2230,7 @@ fn definition_keyboard_shortcuts_select_insert_and_save() {
 
 #[test]
 fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
-    let mut app = App::new(|| {}, |_| {});
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Insert,
@@ -2404,7 +2422,10 @@ fn about_is_modal_and_restores_help_focus_on_both_close_paths() {
 
 #[test]
 fn attributes_dialog_opens_with_or_without_a_workbook_and_is_modal() {
-    for mut app in [App::new(|| {}, |_| {}), attribute_app()] {
+    for mut app in [
+        App::new(|| {}, |_| {}, project::ProjectState::default()),
+        attribute_app(),
+    ] {
         let before = app.project.wbs.clone();
         let widths = app.table.column_widths.clone();
         let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
