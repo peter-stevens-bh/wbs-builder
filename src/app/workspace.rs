@@ -1,6 +1,7 @@
 use super::project::{Project, ProjectState};
 use crate::model::{AttributeDefinitions, AttributeId, CellEdit, WorkBreakdownStructure};
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
+use crate::ui::components::stdwidget_menu_bar::{KeyAction, MenuBar};
 use crate::ui::components::stdwidget_value_editor::{
     AttributeEditor, AttributeTarget, ValueEditor,
 };
@@ -8,7 +9,6 @@ use crate::ui::components::stdwidget_wbs_table::{self as wbs_table, WbsTable};
 use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor,
 };
-use crate::ui::menu::MenuBar;
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
 use crate::view::org_chart;
 use iced::{Task, keyboard};
@@ -90,7 +90,6 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> ActionOutcome {
-        use keyboard::{Key, key::Named};
         if self.shell.attributes_open {
             let event = self
                 .definitions_draft
@@ -101,9 +100,8 @@ impl WorkspaceState {
                 None => Task::none(),
             });
         }
-        if self.table.context_menu.is_some() && key == Key::Named(Named::Escape) {
-            self.table.context_menu = None;
-            return ActionOutcome::Handled(Task::none());
+        if let Some(event) = self.table.key_event(&key) {
+            return ActionOutcome::Handled(self.update(Message::Table(event)));
         }
         if super::events::is_undo_shortcut(&key, modifiers) {
             return ActionOutcome::Handled(self.update(Message::Undo));
@@ -204,27 +202,12 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> ActionOutcome {
-        if modifiers.control() || modifiers.alt() || modifiers.logo() {
-            return ActionOutcome::Handled(Task::none());
+        match self.shell.menu.key_action(&key, modifiers) {
+            Some(KeyAction::Action(action)) => self.handle_action(action),
+            #[cfg(target_os = "windows")]
+            Some(KeyAction::Window(control)) => ActionOutcome::Window(control),
+            None => ActionOutcome::Handled(Task::none()),
         }
-        use keyboard::{Key, key::Named};
-        let action = match key.as_ref() {
-            Key::Named(Named::Tab) => Action::Tab(modifiers.shift()),
-            Key::Named(Named::ArrowLeft) => Action::MoveMenu(true),
-            Key::Named(Named::ArrowRight) => Action::MoveMenu(false),
-            Key::Named(Named::ArrowUp) => Action::MoveCommand(true),
-            Key::Named(Named::ArrowDown) => Action::MoveCommand(false),
-            Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
-                #[cfg(target_os = "windows")]
-                if let Some(FocusTarget::Window(control)) = self.shell.menu.focused_target {
-                    return ActionOutcome::Window(control);
-                }
-                Action::Activate
-            }
-            Key::Named(Named::Escape) => Action::Escape,
-            _ => return ActionOutcome::Handled(Task::none()),
-        };
-        self.handle_action(action)
     }
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]

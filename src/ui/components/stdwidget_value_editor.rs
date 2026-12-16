@@ -2,9 +2,9 @@ use crate::model::{
     AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
 };
 use crate::ui::components::stdwidget_choice;
-use crate::view::{INK, MUTED, attribute_input_style, control_style, panel_style};
+use crate::ui::style::{INK, MUTED, attribute_input_style, control_style, panel_style};
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
-use iced::{Element, Fill, color};
+use iced::{Element, Fill, color, keyboard};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -48,8 +48,16 @@ pub(crate) enum Outcome {
     Error(&'static str),
 }
 
+pub(crate) enum KeyAction {
+    Cancel,
+    Save,
+    TabInline(bool),
+    TabModal(bool),
+}
+
 pub(crate) trait ValueEditor {
     fn update(&mut self, event: Event, definitions: &AttributeDefinitions) -> Outcome;
+    fn key_action(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<KeyAction>;
     fn open(&mut self, draft: AttributeEditor);
     fn close(&mut self);
     fn clear_undo(&mut self);
@@ -93,6 +101,19 @@ impl ValueEditor for State {
             }
             Event::Save => Outcome::Save,
             Event::Cancel => Outcome::Cancel,
+        }
+    }
+
+    fn key_action(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<KeyAction> {
+        let editor = self.draft.as_ref()?;
+        use keyboard::{Key, key::Named};
+        let inline = matches!(editor.target, AttributeTarget::Existing { .. });
+        match key {
+            Key::Named(Named::Escape) => Some(KeyAction::Cancel),
+            Key::Named(Named::Enter) if inline => Some(KeyAction::Save),
+            Key::Named(Named::Tab) if inline => Some(KeyAction::TabInline(modifiers.shift())),
+            Key::Named(Named::Tab) => Some(KeyAction::TabModal(modifiers.shift())),
+            _ => None,
         }
     }
 
@@ -277,6 +298,48 @@ fn actions() -> iced::widget::Row<'static, Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_actions_follow_the_active_editor_kind() {
+        use keyboard::{Key, Modifiers, key::Named};
+        let mut editor = State::default();
+        let enter = Key::Named(Named::Enter);
+        let tab = Key::Named(Named::Tab);
+        let escape = Key::Named(Named::Escape);
+        assert!(editor.key_action(&escape, Modifiers::empty()).is_none());
+        let code = HierarchyCode::parse("1").unwrap();
+        editor.open(AttributeEditor {
+            target: AttributeTarget::Existing {
+                code: code.clone(),
+                name: "Name".into(),
+            },
+            value: String::new(),
+        });
+        assert!(matches!(
+            editor.key_action(&enter, Modifiers::empty()),
+            Some(KeyAction::Save)
+        ));
+        assert!(matches!(
+            editor.key_action(&tab, Modifiers::SHIFT),
+            Some(KeyAction::TabInline(true))
+        ));
+        editor.open(AttributeEditor {
+            target: AttributeTarget::Package {
+                code,
+                values: vec![],
+            },
+            value: String::new(),
+        });
+        assert!(editor.key_action(&enter, Modifiers::empty()).is_none());
+        assert!(matches!(
+            editor.key_action(&tab, Modifiers::empty()),
+            Some(KeyAction::TabModal(false))
+        ));
+        assert!(matches!(
+            editor.key_action(&escape, Modifiers::empty()),
+            Some(KeyAction::Cancel)
+        ));
+    }
 
     #[test]
     fn editor_owns_draft_undo_and_rejects_stale_package_fields() {

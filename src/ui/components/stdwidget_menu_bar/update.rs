@@ -1,11 +1,19 @@
+use super::{Message, Outcome, State};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::components::stdwidget_menu_bar::{Message, Outcome, State};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
+use iced::keyboard;
 
 pub(crate) trait MenuBar {
     fn update(&mut self, message: Message, context: &mut Context<'_>) -> Outcome;
     fn close_menu(&mut self);
+    fn key_action(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<KeyAction>;
+}
+
+pub(crate) enum KeyAction {
+    Action(Action),
+    #[cfg(target_os = "windows")]
+    Window(WindowControl),
 }
 
 pub(crate) struct Context<'a> {
@@ -55,6 +63,30 @@ impl MenuBar for State {
 
     fn close_menu(&mut self) {
         close_menu(self);
+    }
+
+    fn key_action(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<KeyAction> {
+        if modifiers.control() || modifiers.alt() || modifiers.logo() {
+            return None;
+        }
+        use keyboard::{Key, key::Named};
+        let action = match key.as_ref() {
+            Key::Named(Named::Tab) => Action::Tab(modifiers.shift()),
+            Key::Named(Named::ArrowLeft) => Action::MoveMenu(true),
+            Key::Named(Named::ArrowRight) => Action::MoveMenu(false),
+            Key::Named(Named::ArrowUp) => Action::MoveCommand(true),
+            Key::Named(Named::ArrowDown) => Action::MoveCommand(false),
+            Key::Named(Named::Enter | Named::Space) | Key::Character(" ") => {
+                #[cfg(target_os = "windows")]
+                if let Some(FocusTarget::Window(control)) = self.focused_target {
+                    return Some(KeyAction::Window(control));
+                }
+                Action::Activate
+            }
+            Key::Named(Named::Escape) => Action::Escape,
+            _ => return None,
+        };
+        Some(KeyAction::Action(action))
     }
 }
 
@@ -277,4 +309,41 @@ fn close_menu(state: &mut State) {
 
 fn step(index: usize, length: usize, reverse: bool) -> usize {
     (index + if reverse { length - 1 } else { 1 }) % length
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keyboard::{Key, Modifiers, key::Named};
+
+    #[test]
+    fn menu_interprets_navigation_keys_without_claiming_modified_shortcuts() {
+        let state = State::default();
+        assert!(matches!(
+            state.key_action(&Key::Named(Named::Tab), Modifiers::SHIFT),
+            Some(KeyAction::Action(Action::Tab(true)))
+        ));
+        assert!(matches!(
+            state.key_action(&Key::Named(Named::ArrowDown), Modifiers::empty()),
+            Some(KeyAction::Action(Action::MoveCommand(false)))
+        ));
+        assert!(
+            state
+                .key_action(&Key::Named(Named::ArrowDown), Modifiers::CTRL)
+                .is_none()
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn activation_targets_the_focused_window_control() {
+        let state = State {
+            focused_target: Some(FocusTarget::Window(WindowControl::Maximize)),
+            ..State::default()
+        };
+        assert!(matches!(
+            state.key_action(&Key::Named(Named::Enter), Modifiers::empty()),
+            Some(KeyAction::Window(WindowControl::Maximize))
+        ));
+    }
 }

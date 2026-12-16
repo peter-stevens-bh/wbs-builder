@@ -27,7 +27,7 @@
 //! to [`TableOptions::new`] to disable resize hit-testing, for example while
 //! editing a cell. See `ui::components::stdwidget_wbs_table` for the WBS adapter.
 
-use crate::view::{ACCENT, PANEL};
+use crate::ui::style::{ACCENT, PANEL};
 use iced::advanced::Renderer as _;
 use iced::advanced::Widget;
 use iced::advanced::widget::{Operation, Tree};

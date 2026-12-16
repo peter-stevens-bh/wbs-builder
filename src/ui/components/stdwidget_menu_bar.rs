@@ -2,6 +2,16 @@
 use crate::ui::WindowControl;
 use crate::ui::{Action, FocusTarget, MenuId, ShellState, ViewMode};
 
+mod update;
+mod view;
+#[cfg(test)]
+pub(crate) use update::reduce;
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) use update::tab_exits;
+pub(crate) use update::{KeyAction, MenuBar};
+#[cfg(test)]
+pub(crate) use view::{CHECKMARK, command_status};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct State {
     pub(crate) open_menu: Option<MenuId>,
@@ -57,7 +67,7 @@ pub(crate) struct MenuBarView {
 
 impl MenuBarView {
     pub(crate) fn view(&self) -> iced::Element<'static, Message> {
-        crate::view::menu::menu_bar(
+        view::menu_bar(
             self.state,
             self.state.expanded,
             self.menu_width,
@@ -69,7 +79,7 @@ impl MenuBarView {
     }
 
     pub(crate) fn overlay(&self, menu: MenuId) -> iced::Element<'static, Message> {
-        crate::view::menu::menu_overlay(
+        view::menu_overlay(
             self.state,
             menu,
             self.state.expanded,

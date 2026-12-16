@@ -1,0 +1,90 @@
+use iced::widget::{button, container, text_input};
+use iced::{Border, Color, Shadow, Theme, Vector, color};
+
+pub(crate) const INK: Color = color!(0xe5e5e5);
+pub(crate) const MUTED: Color = color!(0x9da7b3);
+pub(crate) const ACCENT: Color = color!(0x0078d4);
+pub(crate) const ACCENT_HOVER: Color = color!(0x094771);
+pub(crate) const ACCENT_FOCUS: Color = color!(0x3794ff);
+pub(crate) const PAGE: Color = color!(0x1e1e1e);
+pub(crate) const BAR: Color = color!(0x181818);
+pub(crate) const MENU_BAR_HIGHLIGHT: Color = color!(0x303030);
+pub(crate) const PANEL: Color = color!(0x252526);
+pub(crate) const LINE: Color = color!(0x454545);
+pub(crate) const DISABLED: Color = color!(0x858585);
+pub(crate) const OVERLAY: Color = color!(0x000000);
+
+pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
+    text_input::Style {
+        background: PAGE.into(),
+        border: Border {
+            color: if matches!(status, text_input::Status::Focused { .. }) {
+                ACCENT_FOCUS
+            } else {
+                LINE
+            },
+            width: 1.0,
+            radius: 2.0.into(),
+        },
+        icon: MUTED,
+        placeholder: MUTED,
+        value: INK,
+        selection: ACCENT,
+    }
+}
+
+pub(crate) fn panel_style(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(PANEL.into()),
+        text_color: Some(INK),
+        border: Border {
+            color: LINE,
+            width: 1.0,
+            radius: 12.0.into(),
+        },
+        shadow: Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
+            offset: Vector::new(0.0, 8.0),
+            blur_radius: 24.0,
+        },
+        ..container::Style::default()
+    }
+}
+
+pub(crate) fn control_style(status: button::Status, focused: bool, open: bool) -> button::Style {
+    let disabled = status == button::Status::Disabled;
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let background = if disabled {
+        None
+    } else if focused || open || hovered {
+        Some(ACCENT_HOVER.into())
+    } else {
+        None
+    };
+    button::Style {
+        background,
+        text_color: if disabled { DISABLED } else { INK },
+        border: Border {
+            color: if focused {
+                ACCENT_FOCUS
+            } else if open {
+                ACCENT
+            } else {
+                Color::TRANSPARENT
+            },
+            width: if focused { 1.0 } else { 0.0 },
+            radius: 2.0.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+pub(crate) fn menu_bar_style(status: button::Status, focused: bool, open: bool) -> button::Style {
+    let highlighted =
+        focused || open || matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: highlighted.then_some(MENU_BAR_HIGHLIGHT.into()),
+        text_color: INK,
+        ..button::Style::default()
+    }
+}

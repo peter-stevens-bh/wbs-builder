@@ -3,9 +3,9 @@ use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::components::stdwidget_value_editor::{self as value_editor, Event as ValueEvent};
+use crate::ui::components::stdwidget_wbs_table as wbs_table;
 use crate::ui::components::stdwidget_wbs_table::{ContextMenuEvent, Event as TableEvent};
 use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ViewMode};
-use crate::view::wbs_table;
 use crate::view::{Event as ViewEvent, org_chart};
 use iced::{Point, keyboard, mouse};
 
@@ -1979,12 +1979,7 @@ fn visibility_stages_and_preserves_values_and_column_widths() {
     )));
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute(&root, "Abstract"), Some("Project"));
-    let model = crate::view::wbs_table::TableModel::new(
-        wbs,
-        &app.workspace.table.column_widths,
-        None,
-        None,
-    );
+    let model = wbs_table::TableModel::new(wbs, &app.workspace.table.column_widths, None, None);
     assert_eq!(
         model
             .columns
@@ -2000,7 +1995,7 @@ fn visibility_stages_and_preserves_values_and_column_widths() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
-    let model = crate::view::wbs_table::TableModel::new(
+    let model = wbs_table::TableModel::new(
         app.workspace.project.wbs.as_ref().unwrap(),
         &app.workspace.table.column_widths,
         None,
@@ -2661,12 +2656,7 @@ fn renaming_swapped_definitions_preserves_values_and_undo_by_id() {
     assert_eq!(wbs.attribute(&root, "Abstract"), Some("Updated details"));
     assert_eq!(wbs.root().content.attributes()[&ids[0]], "Updated title");
     assert_eq!(app.workspace.table.column_widths, [320.0, 170.0, 260.0]);
-    let model = crate::view::wbs_table::TableModel::new(
-        wbs,
-        &app.workspace.table.column_widths,
-        None,
-        None,
-    );
+    let model = wbs_table::TableModel::new(wbs, &app.workspace.table.column_widths, None, None);
     assert_eq!(
         model
             .columns

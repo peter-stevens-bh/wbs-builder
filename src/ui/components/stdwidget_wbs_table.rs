@@ -6,14 +6,18 @@ use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
-use crate::view::wbs_table::{
-    RowMenuAction, TableEditor, TableModel, TableRow, hierarchy_depth, hierarchy_indentation,
+use crate::ui::style::{
+    ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style,
 };
-use crate::view::{ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
 };
-use iced::{Element, Fill, Point, Size, Theme};
+use iced::{Element, Fill, Point, Size, Theme, keyboard};
+
+mod model;
+
+pub(crate) use model::TableModel;
+use model::{RowMenuAction, TableEditor, TableRow, hierarchy_depth, hierarchy_indentation};
 
 const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
 
@@ -34,6 +38,7 @@ pub(crate) struct State {
 
 pub(crate) trait WbsTable {
     fn update(&mut self, event: Event) -> Outcome;
+    fn key_event(&self, key: &keyboard::Key) -> Option<Event>;
     fn reset(&mut self, wbs: &WorkBreakdownStructure);
     fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions);
     fn move_cursor(&mut self, position: Position);
@@ -88,6 +93,15 @@ impl WbsTable for State {
                 value,
             },
             Event::SaveAttribute => Outcome::SaveAttribute,
+        }
+    }
+
+    fn key_event(&self, key: &keyboard::Key) -> Option<Event> {
+        if self.context_menu.is_some() && *key == keyboard::Key::Named(keyboard::key::Named::Escape)
+        {
+            Some(Event::ContextMenu(ContextMenuEvent::Dismiss))
+        } else {
+            None
         }
     }
 
@@ -507,6 +521,22 @@ mod tests {
     use crate::model::WorkBreakdownStructure;
     use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
+
+    #[test]
+    fn escape_dismisses_only_an_open_context_menu() {
+        let mut state = State::default();
+        let escape = keyboard::Key::Named(keyboard::key::Named::Escape);
+        assert!(state.key_event(&escape).is_none());
+        state.context_menu = Some(Position { x: 1.0, y: 2.0 });
+        assert!(
+            state
+                .key_event(&keyboard::Key::Named(keyboard::key::Named::Enter))
+                .is_none()
+        );
+        let event = state.key_event(&escape).unwrap();
+        assert!(matches!(state.update(event), Outcome::Handled));
+        assert!(state.context_menu.is_none());
+    }
 
     #[test]
     fn hierarchy_connectors_draw_one_segment_per_level() {

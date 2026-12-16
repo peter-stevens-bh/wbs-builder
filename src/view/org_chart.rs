@@ -1,5 +1,5 @@
-use super::{ACCENT, INK, PANEL};
 use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
+use crate::ui::style::{ACCENT, INK, PANEL, control_style};
 use iced::widget::{Space, button, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
@@ -175,7 +175,7 @@ fn chart_node(
         .style(node_style);
     let body = button(body)
         .padding(0)
-        .style(|_, status| super::control_style(status, false, false))
+        .style(|_, status| control_style(status, false, false))
         .on_press(Event::EditPackage(node.package.id()));
     positioned(body, node.bounds.position())
 }

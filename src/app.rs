@@ -16,11 +16,11 @@ mod table;
 mod view;
 pub(crate) mod workspace;
 #[cfg(test)]
-use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
-#[cfg(test)]
-use crate::ui::menu::reduce;
+use crate::ui::components::stdwidget_menu_bar::reduce;
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) use crate::ui::menu::tab_exits;
+pub(crate) use crate::ui::components::stdwidget_menu_bar::tab_exits;
+#[cfg(test)]
+use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
 use events::{forward_definitions_key, forward_editor_escape, forward_event};
 use workspace::Workspace;
 

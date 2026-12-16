@@ -1,14 +1,15 @@
-use super::{
-    BAR, BRAND_WIDTH, CHECKMARK, INK, LINE, MUTED, control_style, menu_bar_style, panel_style,
-};
+use super::{Message as Event, ViewState};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::components::stdwidget_menu_bar::{Message as Event, ViewState};
+use crate::ui::style::{BAR, INK, LINE, MUTED, control_style, menu_bar_style, panel_style};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use iced::widget::{Space, button, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Border, Element, Fill, Font};
 #[cfg(target_os = "windows")]
 use iced::{Color, color};
+
+const BRAND_WIDTH: f32 = 196.0;
+pub(crate) const CHECKMARK: &str = "\u{f00c}";
 
 pub(crate) fn menu_bar(
     state: ViewState,
@@ -235,7 +236,7 @@ fn menu_panel(state: ViewState, menu: MenuId, can_undo: bool) -> Element<'static
     opaque(container(commands).padding(8).width(208).style(panel_style))
 }
 
-pub(super) fn command_status(command: CommandId, _state: ViewState) -> &'static str {
+pub(crate) fn command_status(command: CommandId, _state: ViewState) -> &'static str {
     if !command.enabled() {
         return "Soon";
     }

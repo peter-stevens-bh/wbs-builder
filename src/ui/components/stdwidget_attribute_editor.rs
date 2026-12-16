@@ -3,7 +3,7 @@ use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::number_locale::NumberLocale;
-use crate::view::{INK, attribute_input_style, control_style, panel_style};
+use crate::ui::style::{ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, pick_list, row, scrollable, text,
     text_input,
@@ -890,7 +890,7 @@ fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
                 .width(Fill)
                 .style(move |_| {
                     if selected {
-                        container::Style::default().background(crate::view::ACCENT_HOVER)
+                        container::Style::default().background(ACCENT_HOVER)
                     } else {
                         container::Style::default()
                     }

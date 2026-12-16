@@ -2,7 +2,7 @@ use super::workspace::Workspace;
 use super::workspace::{Message, WorkspaceState};
 use crate::model::{AttributeId, HierarchyCode, WorkPackageId};
 use crate::ui::components::stdwidget_value_editor::{
-    AttributeEditor, AttributeTarget, Event, Outcome, ValueEditor,
+    AttributeEditor, AttributeTarget, Event, KeyAction, Outcome, ValueEditor,
 };
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
 use crate::ui::{FocusTarget, MenuId};
@@ -186,29 +186,17 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> Task<Message> {
-        if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
-            self.close_attribute_editor();
-        } else if key == keyboard::Key::Named(keyboard::key::Named::Enter)
-            && matches!(
-                self.value_editor
-                    .draft
-                    .as_ref()
-                    .map(|editor| &editor.target),
-                Some(AttributeTarget::Existing { .. })
-            )
-        {
-            return self.save_attribute();
-        } else if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
-            if self.inline_editor_open() {
-                return self.tab_between_cells(modifiers.shift());
+        match self.value_editor.key_action(&key, modifiers) {
+            Some(KeyAction::Cancel) => {
+                self.close_attribute_editor();
+                Task::none()
             }
-            return if modifiers.shift() {
-                iced::widget::operation::focus_previous()
-            } else {
-                iced::widget::operation::focus_next()
-            };
+            Some(KeyAction::Save) => self.save_attribute(),
+            Some(KeyAction::TabInline(reverse)) => self.tab_between_cells(reverse),
+            Some(KeyAction::TabModal(true)) => iced::widget::operation::focus_previous(),
+            Some(KeyAction::TabModal(false)) => iced::widget::operation::focus_next(),
+            None => Task::none(),
         }
-        Task::none()
     }
 
     pub(super) fn tab_between_cells(&mut self, reverse: bool) -> Task<Message> {

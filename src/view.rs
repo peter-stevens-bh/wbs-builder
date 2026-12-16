@@ -5,17 +5,16 @@ use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTa
 use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor, stdwidget_wbs_table,
 };
+use crate::ui::style::{ACCENT, BAR, INK, LINE, MUTED, OVERLAY, PAGE, control_style, panel_style};
 use crate::ui::{Action, FocusTarget, ShellState, ViewMode};
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
 use iced::widget::{
-    Space, button, column, container, opaque, responsive, row, scrollable, stack, text, text_input,
+    Space, button, column, container, opaque, responsive, row, scrollable, stack, text,
 };
-use iced::{Border, Color, Element, Fill, Shadow, Theme, Vector, color};
+use iced::{Border, Color, Element, Fill, color};
 
-pub(crate) mod menu;
 pub(crate) mod org_chart;
-pub(crate) mod wbs_table;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -30,24 +29,10 @@ pub(crate) enum Event {
     ResizeWindow(iced::window::Direction),
 }
 
-pub(crate) const INK: Color = color!(0xe5e5e5);
-pub(crate) const MUTED: Color = color!(0x9da7b3);
-pub(crate) const ACCENT: Color = color!(0x0078d4);
-pub(crate) const ACCENT_HOVER: Color = color!(0x094771);
-const ACCENT_FOCUS: Color = color!(0x3794ff);
-const PAGE: Color = color!(0x1e1e1e);
-const BAR: Color = color!(0x181818);
-const MENU_BAR_HIGHLIGHT: Color = color!(0x303030);
-pub(crate) const PANEL: Color = color!(0x252526);
-const LINE: Color = color!(0x454545);
-const DISABLED: Color = color!(0x858585);
-const OVERLAY: Color = color!(0x000000);
 const ORIGINAL_BAR_HEIGHT: f32 = 64.0;
 #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
 const CUSTOM_BAR_HEIGHT: f32 = 40.0;
-const BRAND_WIDTH: f32 = 196.0;
 const MENU_WIDTH: f32 = 72.0;
-const CHECKMARK: &str = "\u{f00c}";
 #[cfg(target_os = "windows")]
 const RESIZE_BORDER: f32 = 5.0;
 
@@ -129,7 +114,7 @@ fn shell(
     definitions_draft: Option<stdwidget_attribute_editor::State>,
     attribute_error: Option<String>,
     size: iced::Size,
-    context_menu: Option<wbs_table::Position>,
+    context_menu: Option<stdwidget_wbs_table::Position>,
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Event> {
     let (wbs, column_widths, can_undo, selected) = workspace;
@@ -161,7 +146,7 @@ fn shell(
         Some(wbs) => match state.view_mode {
             ViewMode::Grid => {
                 let editing = attribute_editor.is_some();
-                let model = wbs_table::TableModel::new(
+                let model = stdwidget_wbs_table::TableModel::new(
                     wbs,
                     column_widths,
                     attribute_editor.as_ref(),
@@ -299,25 +284,6 @@ fn modal_overlay(panel: impl Into<Element<'static, Event>>) -> Element<'static, 
     )
 }
 
-pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
-    text_input::Style {
-        background: PAGE.into(),
-        border: Border {
-            color: if matches!(status, text_input::Status::Focused { .. }) {
-                ACCENT_FOCUS
-            } else {
-                LINE
-            },
-            width: 1.0,
-            radius: 2.0.into(),
-        },
-        icon: MUTED,
-        placeholder: MUTED,
-        value: INK,
-        selection: ACCENT,
-    }
-}
-
 #[cfg(target_os = "windows")]
 fn resize_edges() -> Element<'static, Event> {
     use iced::{mouse, window::Direction};
@@ -433,66 +399,11 @@ fn workspace_content(
         .into()
 }
 
-pub(crate) fn panel_style(_: &Theme) -> container::Style {
-    container::Style {
-        background: Some(PANEL.into()),
-        text_color: Some(INK),
-        border: Border {
-            color: LINE,
-            width: 1.0,
-            radius: 12.0.into(),
-        },
-        shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.40),
-            offset: Vector::new(0.0, 8.0),
-            blur_radius: 24.0,
-        },
-        ..container::Style::default()
-    }
-}
-
-pub(crate) fn control_style(status: button::Status, focused: bool, open: bool) -> button::Style {
-    let disabled = status == button::Status::Disabled;
-    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let background = if disabled {
-        None
-    } else if focused || open || hovered {
-        Some(ACCENT_HOVER.into())
-    } else {
-        None
-    };
-    button::Style {
-        background,
-        text_color: if disabled { DISABLED } else { INK },
-        border: Border {
-            color: if focused {
-                ACCENT_FOCUS
-            } else if open {
-                ACCENT
-            } else {
-                Color::TRANSPARENT
-            },
-            width: if focused { 1.0 } else { 0.0 },
-            radius: 2.0.into(),
-        },
-        ..button::Style::default()
-    }
-}
-
-fn menu_bar_style(status: button::Status, focused: bool, open: bool) -> button::Style {
-    let highlighted =
-        focused || open || matches!(status, button::Status::Hovered | button::Status::Pressed);
-    button::Style {
-        background: highlighted.then_some(MENU_BAR_HIGHLIGHT.into()),
-        text_color: INK,
-        ..button::Style::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::menu::command_status;
     use super::*;
+    use crate::ui::components::stdwidget_menu_bar::{CHECKMARK, command_status};
+    use crate::ui::style::{ACCENT_FOCUS, DISABLED, MENU_BAR_HIGHLIGHT, menu_bar_style};
     use crate::ui::{CommandId, MenuId};
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]

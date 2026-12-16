@@ -36,13 +36,13 @@ task is unnecessary; do not introduce a ViewModel for every widget.
    effects; run existing tests. Record the still-unverified native and browser
    interactions.
 
-2. **Remove reverse view dependencies.** Move shared styling to a neutral UI
-   module and put menu/table-specific view construction with its component.
+2. **Done - remove reverse view dependencies.** Move shared styling to a neutral
+   UI module and put menu/table-specific view construction with its component.
    **Before -> after:** component -> root view -> component; component ->
    shared styles. Verify rendering, focus and existing component tests.
 
-3. **Consolidate feature boundaries one at a time.** Start with the menu, then
-   definitions editor, value editor and table. Keep each feature's state,
+3. **Done - consolidate feature boundaries one at a time.** Start with the
+   menu, then definitions editor, value editor and table. Keep each feature's state,
    messages, update and view together; leave project commits and sibling
    coordination in the workspace.
    **Before -> after:** workspace helper handles local behavior -> component
@@ -93,11 +93,10 @@ races, subscription identity and browser callback lifetime.
   and coordinates cross-feature outcomes. For example, a table cell event maps
   through `view::Event::Table` and `workspace::Message::Table`, then table and
   value-editor updates; focus tasks are retained through the parent.
-- Components expose local messages/events and outcomes. Their views are separate
-  view structs; the menu delegates widget construction back to
-  [view/menu.rs](../src/view/menu.rs). Components also import styles from the
-  root view, and the WBS table uses [view/wbs_table.rs](../src/view/wbs_table.rs)
-  for its model. Domain models do not directly depend on Iced.
+- At baseline, component view structs depended on root-view styles; menu
+  widget construction and the WBS table model were also under the root view.
+  Their new locations are recorded in step 2. Domain models do not directly
+  depend on Iced.
 
 ### Subscriptions and effects
 
@@ -126,3 +125,40 @@ races, subscription identity and browser callback lifetime.
   startup, opening the File menu and closing it with Escape; native and browser
   focus, keyboard, dialogs, undo, resizing and import remain incompletely
   verified. Automated tests do not establish end-to-end UI behavior.
+
+## Step 2: reverse view dependencies
+
+- Shared colors and styles now live in [ui/style.rs](../src/ui/style.rs).
+  Menu construction moved under the
+  [menu component](../src/ui/components/stdwidget_menu_bar/view.rs), and the
+  WBS table model moved under the
+  [table component](../src/ui/components/stdwidget_wbs_table/model.rs).
+  Component modules no longer depend on `crate::view`.
+- Existing view composition and message routing are unchanged. Table model
+  tests moved with their implementation; existing style, focus, menu and table
+  tests remain in place.
+- `cargo fmt --all -- --check`, `cargo test --locked` (155 tests), strict native
+  and WebAssembly Clippy, and native and WebAssembly builds passed.
+- The native app launched and rendered its initial workspace. An automated menu
+  click did not visibly open the menu, so interactive menu/focus and table
+  rendering remain unverified; browser rendering was not rechecked. The
+  automated focus and style tests do not replace those checks.
+
+## Step 3: feature boundaries
+
+- **Menu:** Moved its reducer and trait into the menu component and delegated
+  keyboard interpretation to it. The workspace still handles cross-feature
+  commands and window outcomes. Thirteen focused menu tests passed.
+- **Definitions editor:** Its state, events, keyboard interpretation, update
+  and view were already local. The workspace retains save, focus and modal
+  coordination. Nineteen definition-related and nine component tests passed;
+  no additional extraction was needed.
+- **Value editor:** Keyboard interpretation now returns local actions; the
+  workspace still performs commits and coordinates cell or widget focus.
+  Twenty-one editor-related tests and the cell-tab regression passed.
+- **WBS table:** Escape is interpreted and the context menu dismissed through
+  the table component; project edits and modal checks remain in the workspace.
+  Fifteen table-related tests and the context-menu regression passed.
+- Final validation: formatting, 159 Rust tests, strict native and WebAssembly
+  Clippy, and the WebAssembly build passed. Interactive native and browser
+  verification remains outstanding, as recorded in step 2.

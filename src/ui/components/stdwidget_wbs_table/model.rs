@@ -4,8 +4,6 @@ use crate::model::{
 use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
 use tree_struct::Node;
 
-pub(crate) use crate::ui::components::stdwidget_wbs_table::Position;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowMenuAction {
     NewParent,
