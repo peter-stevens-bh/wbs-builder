@@ -61,11 +61,7 @@ pub(super) fn forward_definitions_key(
         && matches!(
             &event,
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
-                if (modifiers.control() && matches!(key.as_ref(),
-                    keyboard::Key::Named(keyboard::key::Named::ArrowUp | keyboard::key::Named::ArrowDown | keyboard::key::Named::Enter)
-                    | keyboard::Key::Character("i" | "I" | "d" | "D")))
-                    || matches!(key, keyboard::Key::Named(keyboard::key::Named::Tab))
-                    || matches!(key, keyboard::Key::Named(keyboard::key::Named::F2 | keyboard::key::Named::F4 | keyboard::key::Named::F9))
+                if crate::ui::components::stdwidget_attribute_editor::forwards_captured_key(key, *modifiers)
         )
     {
         Some(Message::Event(event, id))

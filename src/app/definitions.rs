@@ -18,12 +18,16 @@ impl WorkspaceState {
         self.shell.menu.open_menu = None;
         self.shell.attributes_open = true;
         self.shell.menu.focused_target = Some(FocusTarget::AttributesClose);
+        self.open_definitions_draft();
+        (self.sync_focus)(self.shell);
+        Task::none()
+    }
+
+    pub(super) fn open_definitions_draft(&mut self) {
         self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
         self.table.stop_resize();
         self.table.context_menu = None;
         crate::startup::sync_attribute_editor(true);
-        (self.sync_focus)(self.shell);
-        Task::none()
     }
 
     pub(super) fn update_definitions(&mut self, event: definitions_editor::Event) -> Task<Message> {
@@ -41,7 +45,7 @@ impl WorkspaceState {
             definitions_editor::Outcome::Save(definitions, removed) => {
                 if let Err(error) = self.apply_definitions(definitions, &removed) {
                     if let Some(draft) = &mut self.definitions_draft {
-                        draft.error = Some(error);
+                        draft.report_save_error(error);
                     }
                     return Task::none();
                 }

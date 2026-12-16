@@ -8,7 +8,7 @@ Target: App handles window controls and delegates to a workspace; components own
 
 4. **Done — extract the value editor and table.** Move editing state and behavior to their respective components. Keep commits, validation and undo coordinated through the project; preserve resize, selection and insertion behavior.
 
-5. Complete the definitions editor boundary. Keep its existing draft and outcomes, but move its remaining controller behavior out of App. Preserve atomic saves and cancellation.
+5. **Done — complete the definitions editor boundary.** Keep its existing draft and outcomes, but move its remaining controller behavior out of App. Preserve atomic saves and cancellation.
 
 6. Route events and tasks. Explicitly delegate updates and map child tasks at every boundary. Review currently discarded tasks and preserve native and browser import completion paths.
 
@@ -106,3 +106,15 @@ stable IDs. Step 1 did not change identity; the migration was made in step 2.
 - The workspace still coordinates validation, commits, project undo,
   insertion, focus and modal safeguards. Further task-routing review and
   interactive verification remain in steps 6 and 7.
+
+## Step 5: definitions editor boundary
+
+- The definitions editor interprets its own keyboard shortcuts, including
+  removal-confirmation keys, and determines which captured shortcuts must be
+  forwarded. The workspace delegates keys and local events through its trait.
+- Both opening paths share draft initialization. The workspace applies save
+  outcomes through the project and reports rejected saves back to the draft;
+  cancellation discards the draft without changing project data.
+- Modal coordination and focus tasks remain with the workspace. A broader
+  event and task-routing review and interactive verification remain in steps
+  6 and 7.

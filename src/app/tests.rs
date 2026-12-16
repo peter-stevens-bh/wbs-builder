@@ -2779,6 +2779,76 @@ fn definition_keyboard_shortcuts_select_insert_and_save() {
 }
 
 #[test]
+fn captured_definition_shortcut_reaches_component_update() {
+    let mut app = attribute_app();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let key = keyboard::Key::Character("i".into());
+    let event = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: keyboard::key::Physical::Code(keyboard::key::Code::KeyI),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::CTRL,
+        text: None,
+        repeat: false,
+    });
+    let message =
+        forward_definitions_key(event, iced::event::Status::Captured, window::Id::unique())
+            .expect("captured insert shortcut is forwarded");
+    let _ = app.update(message);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Name(2, "Owner".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute_names(),
+        ["Abstract", "Description", "Owner"]
+    );
+}
+
+#[test]
+fn rejected_definition_save_keeps_draft_until_cancelled() {
+    let mut app = attribute_app();
+    let original_wbs = app.workspace.project.wbs.clone();
+    let original_definitions = app.workspace.project.definitions.clone();
+    let widths = app.workspace.table.column_widths.clone();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::MaxLength(0, "2".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+
+    assert!(app.workspace.shell.attributes_open);
+    assert!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .error
+            .is_some()
+    );
+    assert_eq!(app.workspace.project.wbs, original_wbs);
+    assert_eq!(app.workspace.project.definitions, original_definitions);
+    assert_eq!(app.workspace.table.column_widths, widths);
+
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Cancel,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(app.workspace.definitions_draft.is_none());
+    assert_eq!(app.workspace.project.wbs, original_wbs);
+}
+
+#[test]
 fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));

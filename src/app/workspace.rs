@@ -1,5 +1,6 @@
 use super::project::{Project, ProjectState};
 use crate::model::{AttributeDefinitions, AttributeId, CellEdit, WorkBreakdownStructure};
+use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_value_editor::{
     AttributeEditor, AttributeTarget, ValueEditor,
 };
@@ -91,53 +92,10 @@ impl WorkspaceState {
     ) -> ActionOutcome {
         use keyboard::{Key, key::Named};
         if self.shell.attributes_open {
-            let confirming = self
+            let event = self
                 .definitions_draft
                 .as_ref()
-                .is_some_and(stdwidget_attribute_editor::State::confirming_removal);
-            let event = if confirming {
-                match key.as_ref() {
-                    Key::Named(Named::Escape) => {
-                        Some(stdwidget_attribute_editor::Event::CancelRemove)
-                    }
-                    Key::Named(Named::Enter) => {
-                        Some(stdwidget_attribute_editor::Event::ConfirmRemove)
-                    }
-                    _ => None,
-                }
-            } else {
-                match key.as_ref() {
-                    Key::Named(Named::Escape) => Some(stdwidget_attribute_editor::Event::Cancel),
-                    Key::Named(Named::ArrowUp) if modifiers.control() && modifiers.shift() => {
-                        Some(stdwidget_attribute_editor::Event::Reorder(true))
-                    }
-                    Key::Named(Named::ArrowDown) if modifiers.control() && modifiers.shift() => {
-                        Some(stdwidget_attribute_editor::Event::Reorder(false))
-                    }
-                    Key::Named(Named::ArrowUp) if modifiers.control() => {
-                        Some(stdwidget_attribute_editor::Event::Move(true))
-                    }
-                    Key::Named(Named::ArrowDown) if modifiers.control() => {
-                        Some(stdwidget_attribute_editor::Event::Move(false))
-                    }
-                    Key::Character("i" | "I") if modifiers.control() => {
-                        Some(stdwidget_attribute_editor::Event::Insert)
-                    }
-                    Key::Character("d" | "D") if modifiers.control() => {
-                        Some(stdwidget_attribute_editor::Event::Remove)
-                    }
-                    Key::Named(Named::F4) => Some(stdwidget_attribute_editor::Event::Remove),
-                    Key::Named(Named::F2) => Some(stdwidget_attribute_editor::Event::Insert),
-                    Key::Named(Named::Enter) if modifiers.control() => {
-                        Some(stdwidget_attribute_editor::Event::Save)
-                    }
-                    Key::Named(Named::F9) => Some(stdwidget_attribute_editor::Event::Save),
-                    Key::Named(Named::Tab) => {
-                        Some(stdwidget_attribute_editor::Event::Move(modifiers.shift()))
-                    }
-                    _ => None,
-                }
-            };
+                .and_then(|draft| draft.key_event(&key, modifiers));
             return ActionOutcome::Handled(match event {
                 Some(event) => self.update(Message::Definition(event)),
                 None => Task::none(),
@@ -230,12 +188,7 @@ impl WorkspaceState {
         }
         self.shell.apply_menu_action(action);
         if self.shell.attributes_open {
-            self.definitions_draft = Some(stdwidget_attribute_editor::State::new(
-                &self.project.definitions,
-            ));
-            crate::startup::sync_attribute_editor(true);
-            self.table.stop_resize();
-            self.table.context_menu = None;
+            self.open_definitions_draft();
         }
         if self.shell.view_mode != ViewMode::Grid {
             self.table.stop_resize();

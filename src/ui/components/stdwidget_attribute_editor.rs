@@ -8,7 +8,7 @@ use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, pick_list, row, scrollable, text,
     text_input,
 };
-use iced::{Element, Fill, color};
+use iced::{Element, Fill, color, keyboard};
 use iso_currency::IntoEnumIterator;
 
 #[derive(Debug, Clone)]
@@ -133,6 +133,22 @@ pub(crate) enum Outcome {
 
 pub(crate) trait DefinitionsEditor {
     fn update(&mut self, event: Event) -> Outcome;
+    fn key_event(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Event>;
+    fn report_save_error(&mut self, error: String);
+}
+
+pub(crate) fn forwards_captured_key(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
+    use keyboard::{Key, key::Named};
+    (modifiers.control()
+        && matches!(
+            key.as_ref(),
+            Key::Named(Named::ArrowUp | Named::ArrowDown | Named::Enter)
+                | Key::Character("i" | "I" | "d" | "D")
+        ))
+        || matches!(
+            key,
+            Key::Named(Named::Tab | Named::F2 | Named::F4 | Named::F9)
+        )
 }
 
 impl State {
@@ -258,12 +274,47 @@ impl State {
         }
     }
 
-    pub(crate) fn confirming_removal(&self) -> bool {
+    #[cfg(test)]
+    fn confirming_removal(&self) -> bool {
         self.confirming_removal.is_some()
     }
 }
 
 impl DefinitionsEditor for State {
+    fn key_event(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        use keyboard::{Key, key::Named};
+        if self.confirming_removal.is_some() {
+            return match key.as_ref() {
+                Key::Named(Named::Escape) => Some(Event::CancelRemove),
+                Key::Named(Named::Enter) => Some(Event::ConfirmRemove),
+                _ => None,
+            };
+        }
+        match key.as_ref() {
+            Key::Named(Named::Escape) => Some(Event::Cancel),
+            Key::Named(Named::ArrowUp) if modifiers.control() && modifiers.shift() => {
+                Some(Event::Reorder(true))
+            }
+            Key::Named(Named::ArrowDown) if modifiers.control() && modifiers.shift() => {
+                Some(Event::Reorder(false))
+            }
+            Key::Named(Named::ArrowUp) if modifiers.control() => Some(Event::Move(true)),
+            Key::Named(Named::ArrowDown) if modifiers.control() => Some(Event::Move(false)),
+            Key::Character("i" | "I") if modifiers.control() => Some(Event::Insert),
+            Key::Character("d" | "D") if modifiers.control() => Some(Event::Remove),
+            Key::Named(Named::F4) => Some(Event::Remove),
+            Key::Named(Named::F2) => Some(Event::Insert),
+            Key::Named(Named::Enter) if modifiers.control() => Some(Event::Save),
+            Key::Named(Named::F9) => Some(Event::Save),
+            Key::Named(Named::Tab) => Some(Event::Move(modifiers.shift())),
+            _ => None,
+        }
+    }
+
+    fn report_save_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
+
     fn update(&mut self, event: Event) -> Outcome {
         if let Some(index) = self.confirming_removal {
             return match event {
@@ -1129,6 +1180,45 @@ mod tests {
         assert_eq!(saved.as_slice()[1].name, "First");
         assert_ne!(saved.as_slice()[1].id, first);
         assert_eq!(original.as_slice().len(), 2);
+    }
+
+    #[test]
+    fn keyboard_shortcuts_respect_removal_confirmation() {
+        use keyboard::{Key, Modifiers, key::Named};
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "First").unwrap();
+        let mut draft = State::new(&definitions);
+        assert!(matches!(
+            draft.key_event(
+                &Key::Named(Named::ArrowUp),
+                Modifiers::CTRL | Modifiers::SHIFT
+            ),
+            Some(Event::Reorder(true))
+        ));
+        assert!(forwards_captured_key(
+            &Key::Named(Named::Tab),
+            Modifiers::SHIFT
+        ));
+        assert!(!forwards_captured_key(
+            &Key::Named(Named::Escape),
+            Modifiers::empty()
+        ));
+        draft.update(Event::Select(0));
+        draft.update(Event::Remove);
+        assert!(
+            draft
+                .key_event(&Key::Named(Named::F9), Modifiers::empty())
+                .is_none()
+        );
+        let cancel = draft
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .unwrap();
+        assert!(matches!(draft.update(cancel), Outcome::FocusName(0)));
+        assert!(matches!(
+            draft.key_event(&Key::Named(Named::F9), Modifiers::empty()),
+            Some(Event::Save)
+        ));
     }
 
     #[test]
