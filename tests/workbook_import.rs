@@ -1,4 +1,4 @@
-use wbs_builder::import::{ImportError, parse_xls};
+use wbs_builder_core::import::{ImportError, parse_xls};
 
 #[test]
 fn imports_workbook_fields_and_relationships() {

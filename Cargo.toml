@@ -3,6 +3,9 @@ name = "wbs-builder"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+name = "wbs_builder_core"
+
 [dependencies]
 iced = { version = "0.14", default-features = false, features = ["advanced", "wgpu", "webgl", "fira-sans", "tokio", "image-without-codecs"] }
 serde = "1.0.229"

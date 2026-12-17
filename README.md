@@ -93,9 +93,13 @@ cargo fmt --all -- --check
 cargo test --locked
 cargo check --locked --target wasm32-unknown-unknown
 cargo clippy --locked --all-targets
+cargo doc --locked --lib --bins --no-deps --document-private-items
 node --test web\bootstrap.test.js
 trunk build --release --locked
 ```
+
+The library crate is named `wbs_builder_core`; the executable remains `wbs-builder`.
+Their documentation is generated separately under `target\doc`.
 
 The existing domain model has pre-existing unused-import/dead-code warnings; they are
 not suppressed by the foundation. Menu state and startup-controller logic have focused tests.
