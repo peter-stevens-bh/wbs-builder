@@ -214,7 +214,8 @@ Choices and entered values are trimmed, matched case-insensitively, and stored
 using the configured spelling. Choose **Edit...** in the Choice row's Settings
 column, click its Choices or Default cell, or select it and press F3 to edit
 choices and the default in a dialog. Apply stages changes for the parent Save.
-Select **(empty)** in either value editor to clear a choice.
+Select **(empty)** in either value editor to clear a choice (the label is
+numbered if a configured choice already uses it).
 Choice pick lists currently require pointer or touch interaction; keyboard selection is
 not supported by the Iced pick-list control.
 Workbook import retains existing definitions and their IDs in order, and appends
