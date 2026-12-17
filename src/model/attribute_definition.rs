@@ -1,3 +1,5 @@
+//! Defines attribute identities, types, settings, and value validation.
+
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::HashSet;
 use std::fmt;
@@ -7,6 +9,7 @@ use uuid::Uuid;
 pub struct AttributeId(Uuid);
 
 impl AttributeId {
+    /// Creates a new UUID-backed attribute identity.
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
@@ -65,10 +68,12 @@ impl fmt::Display for DefinitionError {
 impl std::error::Error for DefinitionError {}
 
 impl AttributeDefinitions {
+    /// Returns the ordered attribute definitions.
     pub fn as_slice(&self) -> &[AttributeDefinition] {
         &self.definitions
     }
 
+    /// Inserts a text definition at an index after validating its name.
     pub fn insert_text(
         &mut self,
         index: usize,
@@ -94,6 +99,7 @@ impl AttributeDefinitions {
         Ok(id)
     }
 
+    /// Removes and returns the definition at an index.
     pub fn remove(&mut self, index: usize) -> Result<AttributeDefinition, DefinitionError> {
         if index >= self.definitions.len() {
             return Err(DefinitionError::InvalidIndex(index));
@@ -101,6 +107,7 @@ impl AttributeDefinitions {
         Ok(self.definitions.remove(index))
     }
 
+    /// Changes whether a definition is visible in the table.
     pub fn set_visible(&mut self, index: usize, visible: bool) -> Result<(), DefinitionError> {
         let definition = self
             .definitions
@@ -110,6 +117,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Moves a definition between positions while preserving its identity.
     pub fn move_definition(&mut self, from: usize, to: usize) -> Result<(), DefinitionError> {
         if from >= self.definitions.len() {
             return Err(DefinitionError::InvalidIndex(from));
@@ -122,6 +130,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Validates and applies text constraints and the default value.
     pub fn set_text_settings(
         &mut self,
         index: usize,
@@ -152,6 +161,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Validates and applies yes/no settings and the default value.
     pub fn set_yes_no_settings(
         &mut self,
         index: usize,
@@ -170,6 +180,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Validates and applies integer bounds and the default value.
     pub fn set_integer_settings(
         &mut self,
         index: usize,
@@ -193,6 +204,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Validates and applies decimal precision, bounds, and default value.
     pub fn set_number_settings(
         &mut self,
         index: usize,
@@ -227,6 +239,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Validates and applies currency formatting, precision, and default value.
     pub fn set_currency_settings(
         &mut self,
         index: usize,
@@ -255,6 +268,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Validates and applies choice options and the default value.
     pub fn set_choice_settings(
         &mut self,
         index: usize,
@@ -304,6 +318,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Atomically renames the ordered definitions after validating all names.
     pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
         if names.len() != self.definitions.len() {
             return Err(DefinitionError::NameCount {
@@ -327,6 +342,7 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Matches workbook names to existing definitions and adds missing ones.
     pub fn reconcile_workbook(
         &mut self,
         names: &[String],
@@ -392,6 +408,7 @@ pub enum AttributeType {
 }
 
 impl AttributeDefinition {
+    /// Creates a visible text definition with a new identity and no constraints.
     pub fn text(name: String) -> Self {
         Self {
             id: AttributeId::new(),
@@ -405,10 +422,12 @@ impl AttributeDefinition {
         }
     }
 
+    /// Checks whether a value is valid for this definition.
     pub fn validate_value(&self, value: &str) -> Result<(), String> {
         self.normalize_value(value).map(|_| ())
     }
 
+    /// Validates and normalizes a value according to this definition's type.
     pub fn normalize_value(&self, value: &str) -> Result<String, String> {
         if value.is_empty() {
             return Ok(String::new());

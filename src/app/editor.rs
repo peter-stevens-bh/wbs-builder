@@ -1,3 +1,5 @@
+//! Coordinates value-editor drafts, project commits, selection, and focus.
+
 use super::workspace::Workspace;
 use super::workspace::{Message, WorkspaceState};
 use crate::model::{AttributeId, HierarchyCode, WorkPackageId};
@@ -9,6 +11,7 @@ use crate::ui::{FocusTarget, MenuId};
 use iced::{Task, keyboard};
 
 impl WorkspaceState {
+    /// Resolves a stable package ID and opens its value editor.
     pub(super) fn edit_package_by_id(&mut self, id: WorkPackageId) -> Task<Message> {
         match self.package_code(id) {
             Some(code) => self.edit_package(code),
@@ -16,6 +19,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Resolves a package ID to its current hierarchy code or reports a stale ID.
     pub(super) fn package_code(&mut self, id: WorkPackageId) -> Option<HierarchyCode> {
         let code = self.project.wbs.as_ref().and_then(|wbs| {
             wbs.iter()
@@ -28,6 +32,7 @@ impl WorkspaceState {
         code
     }
 
+    /// Resolves stable package and attribute IDs to the current cell address.
     pub(super) fn cell_address(
         &mut self,
         package_id: WorkPackageId,
@@ -50,6 +55,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Opens a package editor populated with localized attribute values.
     pub(super) fn edit_package(&mut self, code: HierarchyCode) -> Task<Message> {
         let Some(wbs) = self.project.wbs.as_ref() else {
             self.attribute_error = Some("The work breakdown is no longer available.".to_owned());
@@ -82,6 +88,7 @@ impl WorkspaceState {
         })
     }
 
+    /// Commits any different inline draft before selecting a cell.
     pub(super) fn select_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
         if let Some(editor) = &self.value_editor.draft {
             match &editor.target {
@@ -100,12 +107,14 @@ impl WorkspaceState {
         self.edit_attribute(code, name)
     }
 
+    /// Checks whether the given cell is the active inline editor.
     pub(super) fn editing_attribute(&self, code: &HierarchyCode, name: &str) -> bool {
         matches!(&self.value_editor.draft, Some(AttributeEditor {
             target: AttributeTarget::Existing { code: current, name: field }, ..
         }) if current == code && field == name)
     }
 
+    /// Starts an inline editor for the requested attribute.
     pub(super) fn edit_attribute(&mut self, code: HierarchyCode, name: String) -> Task<Message> {
         let Some(wbs) = &self.project.wbs else {
             self.attribute_error =
@@ -142,6 +151,7 @@ impl WorkspaceState {
         Task::none()
     }
 
+    /// Delegates an editor event and handles its workspace outcome.
     pub(super) fn update_value_editor(&mut self, event: Event) -> Task<Message> {
         match self.value_editor.update(event, &self.project.definitions) {
             Outcome::Changed => {
@@ -160,6 +170,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Commits the active editor and returns a focus task on success.
     pub(super) fn save_attribute(&mut self) -> Task<Message> {
         if self.commit_attribute() {
             iced::widget::operation::focus("no-active-input")
@@ -168,6 +179,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Commits and closes the active editor, retaining its draft on error.
     pub(super) fn commit_attribute(&mut self) -> bool {
         match Workspace::save_attribute(self) {
             Ok(()) => {
@@ -181,6 +193,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Interprets editor keyboard actions and returns any focus or save task.
     pub(super) fn editor_key(
         &mut self,
         key: keyboard::Key,
@@ -199,6 +212,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Commits the current cell and moves to the adjacent visible cell.
     pub(super) fn tab_between_cells(&mut self, reverse: bool) -> Task<Message> {
         let Some(AttributeEditor {
             target: AttributeTarget::Existing { code, name },
@@ -256,11 +270,13 @@ impl WorkspaceState {
         }
     }
 
+    /// Opens an editor and returns a task to focus its input.
     pub(super) fn open_attribute_editor(&mut self, editor: AttributeEditor) -> Task<Message> {
         self.set_attribute_editor(editor);
         iced::widget::operation::focus("attribute-editor")
     }
 
+    /// Installs a draft and synchronizes selection, menus, and platform focus.
     pub(super) fn set_attribute_editor(&mut self, editor: AttributeEditor) {
         self.table.stop_resize();
         self.table.context_menu = None;
@@ -275,6 +291,7 @@ impl WorkspaceState {
         crate::startup::sync_attribute_editor(true);
     }
 
+    /// Closes the draft and restores shell focus state.
     pub(super) fn close_attribute_editor(&mut self) {
         self.value_editor.close();
         self.attribute_error = None;
@@ -283,6 +300,7 @@ impl WorkspaceState {
         (self.sync_focus)(self.shell);
     }
 
+    /// Checks whether the active draft edits a single table cell.
     pub(super) fn inline_editor_open(&self) -> bool {
         matches!(
             self.value_editor
@@ -293,14 +311,17 @@ impl WorkspaceState {
         )
     }
 
+    /// Checks whether a package-level editor is active.
     pub(super) fn modal_editor_open(&self) -> bool {
         self.value_editor.draft.is_some() && !self.inline_editor_open()
     }
 
+    /// Reports whether the active draft or committed project can be undone.
     pub(crate) fn can_undo(&self) -> bool {
         Workspace::can_undo(self)
     }
 
+    /// Applies the appropriate undo and exposes any error to the workspace.
     pub(super) fn undo(&mut self) -> Task<Message> {
         match Workspace::undo(self) {
             Ok(true) => self.attribute_error = None,

@@ -1,3 +1,5 @@
+//! Lays out and renders the work-package hierarchy as an interactive chart.
+
 use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
 use crate::ui::style::{ACCENT, INK, PANEL, control_style};
 use iced::widget::{Space, button, container, stack, text};
@@ -21,10 +23,12 @@ pub(super) struct OrgChartView<'a> {
 }
 
 impl<'a> OrgChartView<'a> {
+    /// Creates a chart view for the given work breakdown.
     pub(super) fn new(wbs: &'a WorkBreakdownStructure) -> Self {
         Self { wbs }
     }
 
+    /// Lays out the work-package chart and emits chart events.
     pub(super) fn view(self) -> Element<'static, Event> {
         content(self.wbs)
     }

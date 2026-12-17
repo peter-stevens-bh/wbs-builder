@@ -1,3 +1,5 @@
+//! Composes the application shell and routes view events to the app or workspace.
+
 use crate::app::workspace::{self, WorkspaceState};
 use crate::app::{App, Message};
 use crate::model::WorkBreakdownStructure;
@@ -36,6 +38,7 @@ const MENU_WIDTH: f32 = 72.0;
 #[cfg(target_os = "windows")]
 const RESIZE_BORDER: f32 = 5.0;
 
+/// Builds the app shell and maps its events into application messages.
 pub(crate) fn view(app: &App) -> Element<'_, Message> {
     ShellView {
         workspace: &app.workspace,
@@ -46,6 +49,7 @@ pub(crate) fn view(app: &App) -> Element<'_, Message> {
     .map(route_event)
 }
 
+/// Routes a shell event to workspace or app-level message handling.
 pub(crate) fn route_event(event: Event) -> Message {
     let message = match event {
         Event::OpenAddAttribute => workspace::Message::OpenAddAttribute,

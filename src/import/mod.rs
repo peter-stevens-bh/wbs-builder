@@ -1,3 +1,5 @@
+//! Parses workbook data and validates it as a work-breakdown structure.
+
 use crate::model::{HierarchyCode, WorkBreakdownStructure};
 use calamine::{Data, Range, Reader, Sheets, open_workbook_auto_from_rs};
 use std::collections::HashSet;
@@ -64,6 +66,7 @@ impl fmt::Display for HierarchyValidationError {
     }
 }
 
+/// Parses an XLS or XLSX workbook into a validated work breakdown.
 pub fn parse_xls(bytes: &[u8]) -> Result<ImportedWorkbook, ImportError> {
     let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes))
         .map_err(|error| ImportError::UnreadableWorkbook(error.to_string()))?;

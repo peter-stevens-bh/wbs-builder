@@ -1,3 +1,5 @@
+//! Implements the definitions editor's draft, messages, validation, and view.
+
 use crate::model::{AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat};
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
@@ -131,12 +133,17 @@ pub(crate) enum Outcome {
     Cancel,
 }
 
+/// Defines local definitions-editor event handling and save-error reporting.
 pub(crate) trait DefinitionsEditor {
+    /// Updates the draft in response to an editor event.
     fn update(&mut self, event: Event) -> Outcome;
+    /// Maps a supported key press to a local editor event.
     fn key_event(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Event>;
+    /// Attaches a save error to the current draft.
     fn report_save_error(&mut self, error: String);
 }
 
+/// Checks whether a captured key should be forwarded to the definitions editor.
 pub(crate) fn forwards_captured_key(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
     use keyboard::{Key, key::Named};
     (modifiers.control()
@@ -152,6 +159,7 @@ pub(crate) fn forwards_captured_key(key: &keyboard::Key, modifiers: keyboard::Mo
 }
 
 impl State {
+    /// Creates a definitions draft using the system number locale.
     pub(crate) fn new(definitions: &AttributeDefinitions) -> Self {
         Self::with_locale(definitions, NumberLocale::system())
     }
@@ -665,10 +673,12 @@ pub(crate) struct AttributeEditorView<'a> {
 }
 
 impl<'a> AttributeEditorView<'a> {
+    /// Creates a view of the current definitions draft.
     pub(crate) fn new(state: &'a State) -> Self {
         Self { state }
     }
 
+    /// Builds the definitions editor panel and its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
         panel(self.state)
     }

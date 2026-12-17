@@ -1,12 +1,18 @@
+//! Updates menu state and interprets menu keyboard actions.
+
 use super::{Message, Outcome, State};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::keyboard;
 
+/// Defines menu state updates and keyboard interpretation.
 pub(crate) trait MenuBar {
+    /// Updates menu state with the supplied shell context.
     fn update(&mut self, message: Message, context: &mut Context<'_>) -> Outcome;
+    /// Closes the open menu and restores focus to its menu label.
     fn close_menu(&mut self);
+    /// Maps a supported key press to a menu or window action.
     fn key_action(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<KeyAction>;
 }
 
@@ -25,6 +31,7 @@ pub(crate) struct Context<'a> {
 }
 
 impl ShellState {
+    /// Applies a menu action to shell state.
     pub(crate) fn apply_menu_action(&mut self, action: Action) {
         match self.update_menu(Message::Action(action)) {
             Outcome::None => {}
@@ -35,6 +42,7 @@ impl ShellState {
         }
     }
 
+    /// Updates the menu with the current shell context and returns its outcome.
     pub(crate) fn update_menu(&mut self, message: Message) -> Outcome {
         let mut context = Context {
             about_open: &mut self.about_open,
@@ -91,6 +99,7 @@ impl MenuBar for State {
 }
 
 #[cfg(test)]
+/// Applies a menu action to shell state for tests.
 pub(crate) fn reduce(state: &mut ShellState, action: Action) {
     state.apply_menu_action(action);
 }
@@ -294,6 +303,7 @@ fn active_menu(state: &State) -> Option<MenuId> {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+/// Reports whether tabbing in the given direction leaves the shell.
 pub(crate) fn tab_exits(state: ShellState, reverse: bool) -> bool {
     !state.about_open
         && !state.attributes_open

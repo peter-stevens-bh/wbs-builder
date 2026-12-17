@@ -1,3 +1,5 @@
+//! Defines shared shell state, menu identifiers, and user actions.
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuId {
     File,
@@ -9,6 +11,7 @@ pub(crate) enum MenuId {
 impl MenuId {
     pub(crate) const ALL: [Self; 4] = [Self::File, Self::Edit, Self::View, Self::Help];
 
+    /// Returns the displayed menu label.
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::File => "File",
@@ -18,6 +21,7 @@ impl MenuId {
         }
     }
 
+    /// Returns the menu's position in the menu bar.
     pub(crate) fn index(self) -> usize {
         match self {
             Self::File => 0,
@@ -27,6 +31,7 @@ impl MenuId {
         }
     }
 
+    /// Returns the commands belonging to this menu.
     pub(crate) fn commands(self) -> &'static [CommandId] {
         use CommandId::*;
         match self {
@@ -57,6 +62,7 @@ pub(crate) enum CommandId {
 }
 
 impl CommandId {
+    /// Returns the displayed command label.
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::New => "New",
@@ -73,6 +79,7 @@ impl CommandId {
         }
     }
 
+    /// Reports whether this command is implemented and available in general.
     pub(crate) fn enabled(self) -> bool {
         match self {
             Self::Import | Self::About | Self::ToggleTree | Self::Undo | Self::Attributes => true,

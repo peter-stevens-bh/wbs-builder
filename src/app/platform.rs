@@ -1,3 +1,5 @@
+//! Coordinates workbook selection, parsing, and import results in the workspace.
+
 use super::workspace::{self, Workspace, WorkspaceState};
 use crate::import::parse_xls;
 use crate::model::WorkBreakdownStructure;
@@ -5,6 +7,7 @@ use crate::ui::ImportStatus;
 use iced::Task;
 
 impl WorkspaceState {
+    /// Starts a workbook import if one is not already in progress.
     pub(super) fn open_import(&mut self) -> Task<workspace::Message> {
         if self.import_status == ImportStatus::Reading {
             return Task::none();
@@ -25,6 +28,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Parses the selected bytes and records an import result or error.
     pub(crate) fn apply_import_result(&mut self, result: Result<Vec<u8>, String>) {
         match result
             .and_then(|bytes| parse_xls(&bytes).map_err(|error| error.to_string()))
@@ -38,6 +42,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Installs an imported WBS and closes any active value editor.
     pub(super) fn apply_imported_wbs(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String> {
         self.import(wbs)?;
         if self.value_editor.draft.is_some() {

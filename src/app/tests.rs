@@ -1,3 +1,5 @@
+//! Tests application message routing, workspace behavior, and feature integration.
+
 use super::*;
 use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]

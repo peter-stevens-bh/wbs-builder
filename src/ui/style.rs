@@ -1,3 +1,5 @@
+//! Provides the shared color palette and Iced widget styles.
+
 use iced::widget::{button, container, text_input};
 use iced::{Border, Color, Shadow, Theme, Vector, color};
 
@@ -14,6 +16,7 @@ pub(crate) const LINE: Color = color!(0x454545);
 pub(crate) const DISABLED: Color = color!(0x858585);
 pub(crate) const OVERLAY: Color = color!(0x000000);
 
+/// Styles an attribute input according to its focus status.
 pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
     text_input::Style {
         background: PAGE.into(),
@@ -33,6 +36,7 @@ pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> te
     }
 }
 
+/// Returns the shared panel container style.
 pub(crate) fn panel_style(_: &Theme) -> container::Style {
     container::Style {
         background: Some(PANEL.into()),
@@ -51,6 +55,7 @@ pub(crate) fn panel_style(_: &Theme) -> container::Style {
     }
 }
 
+/// Styles a control according to its interaction, focus, and open state.
 pub(crate) fn control_style(status: button::Status, focused: bool, open: bool) -> button::Style {
     let disabled = status == button::Status::Disabled;
     let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -79,6 +84,7 @@ pub(crate) fn control_style(status: button::Status, focused: bool, open: bool) -
     }
 }
 
+/// Styles a menu-bar control according to interaction and focus state.
 pub(crate) fn menu_bar_style(status: button::Status, focused: bool, open: bool) -> button::Style {
     let highlighted =
         focused || open || matches!(status, button::Status::Hovered | button::Status::Pressed);

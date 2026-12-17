@@ -1,3 +1,5 @@
+//! Starts the Iced application and connects platform initialization to the app.
+
 mod app;
 mod icon;
 mod startup;

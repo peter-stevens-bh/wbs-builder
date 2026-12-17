@@ -1,3 +1,5 @@
+//! Implements attribute and package value drafts, events, and editor views.
+
 use crate::model::{
     AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
 };
@@ -36,6 +38,7 @@ pub(crate) struct AttributeEditor {
 }
 
 impl AttributeEditor {
+    /// Returns a draft with localized values parsed according to current definitions.
     pub(crate) fn canonical(&self, definitions: &AttributeDefinitions) -> Result<Self, String> {
         let mut editor = self.clone();
         match &mut editor.target {
@@ -82,13 +85,21 @@ pub(crate) enum KeyAction {
     TabModal(bool),
 }
 
+/// Defines local value-editor updates, keyboard actions, and draft undo.
 pub(crate) trait ValueEditor {
+    /// Updates the draft using current definitions and returns the resulting outcome.
     fn update(&mut self, event: Event, definitions: &AttributeDefinitions) -> Outcome;
+    /// Maps a supported key press to a local editor action.
     fn key_action(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<KeyAction>;
+    /// Opens a draft and resets its undo history.
     fn open(&mut self, draft: AttributeEditor);
+    /// Closes the draft and clears its undo history.
     fn close(&mut self);
+    /// Clears the draft's undo history without closing the editor.
     fn clear_undo(&mut self);
+    /// Reports whether the active draft has an undoable change.
     fn can_undo(&self) -> bool;
+    /// Undoes the latest draft change and reports whether one was available.
     fn undo(&mut self) -> bool;
 }
 
@@ -183,6 +194,7 @@ pub(crate) struct ValueEditorView<'a> {
 }
 
 impl<'a> ValueEditorView<'a> {
+    /// Creates a value editor view for the draft, error, and optional WBS.
     pub(crate) fn new(
         editor: AttributeEditor,
         error: Option<String>,
@@ -191,6 +203,7 @@ impl<'a> ValueEditorView<'a> {
         Self { editor, error, wbs }
     }
 
+    /// Builds the value editor and emits its local events.
     pub(crate) fn view(self) -> Element<'static, Event> {
         let Self { editor, error, wbs } = self;
         let title = match &editor.target {

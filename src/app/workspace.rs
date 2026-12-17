@@ -1,3 +1,5 @@
+//! Owns workspace state and coordinates component messages and project operations.
+
 use super::project::{Edit, Project, ProjectState};
 use crate::model::{AttributeDefinitions, AttributeId, WorkBreakdownStructure};
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
@@ -51,26 +53,39 @@ pub(crate) struct WorkspaceState {
     pub(crate) table: wbs_table::State,
 }
 
+/// Defines workspace routing, project coordination, and undo behavior.
 pub(super) trait Workspace {
+    /// Routes a workspace message through the active modal guard and child handler.
     fn update(&mut self, message: Message) -> Task<Message>;
+    /// Handles a menu message and returns any app-level outcome.
     fn handle_menu_view(&mut self, message: stdwidget_menu_bar::Message) -> ActionOutcome;
+    /// Reports whether captured Escape events should be forwarded to an editor.
     fn listens_for_editor_escape(&self) -> bool;
+    /// Reports whether captured definitions-editor keys should be forwarded.
     fn listens_for_definition_keys(&self) -> bool;
     #[cfg(target_os = "windows")]
+    /// Reports whether native window messages are permitted by the modal guard.
     fn permits_window_message(&self) -> bool;
+    /// Applies definitions and synchronizes the table's column state.
     fn apply_definitions(
         &mut self,
         definitions: AttributeDefinitions,
         removed: &[AttributeId],
     ) -> Result<(), String>;
+    /// Imports a work breakdown and resets dependent workspace state.
     fn import(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String>;
+    /// Inserts a parent or first child at the selected row, committing any inline draft.
     fn insert_row(&mut self, parent: bool) -> Result<(), String>;
+    /// Parses and commits the active attribute or package draft.
     fn save_attribute(&mut self) -> Result<(), String>;
+    /// Reports whether the active draft or project has an undoable edit.
     fn can_undo(&self) -> bool;
+    /// Undoes an active draft edit or, when no draft is open, a committed edit.
     fn undo(&mut self) -> Result<bool, String>;
 }
 
 impl WorkspaceState {
+    /// Creates a workspace for the project and its platform focus callback.
     pub(super) fn new(project: ProjectState, sync_focus: fn(ShellState)) -> Self {
         Self {
             shell: ShellState::default(),
@@ -85,6 +100,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Routes a key according to active modal, table, editor, and menu state.
     pub(super) fn handle_key(
         &mut self,
         key: keyboard::Key,
@@ -115,6 +131,7 @@ impl WorkspaceState {
         self.menu_key(key, modifiers)
     }
 
+    /// Handles a view action unless a modal value editor blocks it.
     pub(super) fn handle_view_action(&mut self, action: Action) -> ActionOutcome {
         if self.modal_editor_open() {
             ActionOutcome::Handled(Task::none())
@@ -123,6 +140,7 @@ impl WorkspaceState {
         }
     }
 
+    /// Coordinates shell actions with editors, import, focus, and window outcomes.
     pub(super) fn handle_action(&mut self, action: Action) -> ActionOutcome {
         if action == Action::FocusLeft {
             self.table.stop_resize();
@@ -197,6 +215,7 @@ impl WorkspaceState {
         ActionOutcome::Handled(pending)
     }
 
+    /// Interprets a menu key and delegates the resulting action or window outcome.
     pub(super) fn menu_key(
         &mut self,
         key: keyboard::Key,
@@ -211,6 +230,7 @@ impl WorkspaceState {
     }
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    /// Toggles expanded shell mode and restores menu focus.
     pub(super) fn toggle_expanded(&mut self) -> bool {
         self.shell.expanded = !self.shell.expanded;
         self.shell.menu.open_menu = None;
@@ -220,6 +240,7 @@ impl WorkspaceState {
     }
 
     #[cfg(target_os = "windows")]
+    /// Closes the menu and selects a native window control.
     pub(super) fn select_window_control(&mut self, control: crate::ui::WindowControl) {
         self.shell.menu.open_menu = None;
         self.shell.menu.focused_target = Some(FocusTarget::Window(control));

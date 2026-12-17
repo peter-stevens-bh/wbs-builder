@@ -1,3 +1,5 @@
+//! Builds the table's row and column models from WBS and editor state.
+
 use crate::model::{
     AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
 };
@@ -11,6 +13,7 @@ pub(crate) enum RowMenuAction {
 }
 
 impl RowMenuAction {
+    /// Returns the displayed label for a row-menu action.
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::NewParent => "New parent",
@@ -51,6 +54,7 @@ pub(crate) struct TableModel<'a> {
 }
 
 impl<'a> TableModel<'a> {
+    /// Derives visible table rows, columns, and editor state from a WBS.
     pub(crate) fn new(
         wbs: &WorkBreakdownStructure,
         column_widths: &[f32],
@@ -104,10 +108,12 @@ impl<'a> TableModel<'a> {
     }
 }
 
+/// Computes the capped horizontal indentation for a tree depth.
 pub(crate) fn hierarchy_indentation(depth: usize) -> f32 {
     (depth as f32 * 24.0).min(480.0)
 }
 
+/// Counts the ancestors of a work-package node.
 pub(crate) fn hierarchy_depth(node: &Node<WorkPackageData>) -> usize {
     let mut depth = 0;
     let mut parent = node.parent();

@@ -1,3 +1,5 @@
+//! Maintains the work-package tree, attribute values, and structural edits.
+
 use super::{
     AttributeDefinitions, AttributeId, DefinitionError, HierarchyCode, WorkPackageData,
     WorkPackageSeed,
@@ -105,6 +107,7 @@ pub struct WorkBreakdownStructure {
 }
 
 impl WorkBreakdownStructure {
+    /// Validates an imported seed tree and constructs a WBS with the named attributes.
     pub fn new(
         tree: Tree<WorkPackageSeed>,
         attribute_names: Vec<String>,
@@ -184,6 +187,7 @@ impl WorkBreakdownStructure {
         Ok(())
     }
 
+    /// Returns the attribute names in definition order.
     pub fn attribute_names(&self) -> Vec<String> {
         self.definitions
             .as_slice()
@@ -192,10 +196,12 @@ impl WorkBreakdownStructure {
             .collect()
     }
 
+    /// Returns the definitions used by this work breakdown.
     pub fn definitions(&self) -> &AttributeDefinitions {
         &self.definitions
     }
 
+    /// Returns a package's values in the current definition order.
     pub fn ordered_values(&self, package: &WorkPackageData) -> Vec<String> {
         self.definitions
             .as_slice()
@@ -204,6 +210,7 @@ impl WorkBreakdownStructure {
             .collect()
     }
 
+    /// Applies updated definitions without removing existing attributes.
     pub fn apply_definitions(
         &mut self,
         definitions: AttributeDefinitions,
@@ -211,6 +218,7 @@ impl WorkBreakdownStructure {
         self.apply_definitions_with_removals(definitions, &[])
     }
 
+    /// Atomically applies definitions and explicitly permitted removals.
     pub fn apply_definitions_with_removals(
         &mut self,
         definitions: AttributeDefinitions,
@@ -250,6 +258,7 @@ impl WorkBreakdownStructure {
         Ok(())
     }
 
+    /// Reconciles imported attributes with project definitions by name.
     pub fn reconcile_definitions(
         &mut self,
         definitions: AttributeDefinitions,
@@ -300,6 +309,7 @@ impl WorkBreakdownStructure {
         self.definitions = definitions;
     }
 
+    /// Appends a text attribute to every package in the work breakdown.
     pub fn add_attribute(&mut self, name: String) -> Result<(), AttributeValidationError> {
         let name = name.trim().to_owned();
         let mut definitions = self.definitions.clone();
@@ -365,6 +375,7 @@ impl WorkBreakdownStructure {
         Ok(result)
     }
 
+    /// Validates and updates a package attribute identified by name.
     pub fn set_attribute(
         &mut self,
         code: &HierarchyCode,
@@ -381,6 +392,7 @@ impl WorkBreakdownStructure {
         self.set_attribute_by_id(code, id, value)
     }
 
+    /// Validates and updates a package attribute identified by stable ID.
     pub fn set_attribute_by_id(
         &mut self,
         code: &HierarchyCode,
@@ -413,6 +425,7 @@ impl WorkBreakdownStructure {
         Ok(())
     }
 
+    /// Validates and atomically updates all package values in definition order.
     pub fn set_attributes(
         &mut self,
         code: &HierarchyCode,
@@ -472,6 +485,7 @@ impl WorkBreakdownStructure {
         self.tree = builder(self.tree.root(), &mut update).build();
     }
 
+    /// Returns a package attribute by name, or none if either is unavailable.
     pub fn attribute(&self, code: &HierarchyCode, name: &str) -> Option<&str> {
         let id = self
             .definitions
@@ -482,6 +496,7 @@ impl WorkBreakdownStructure {
         self.attribute_by_id(code, id)
     }
 
+    /// Returns a package attribute by ID, or none if either is unavailable.
     pub fn attribute_by_id(&self, code: &HierarchyCode, id: AttributeId) -> Option<&str> {
         self.node(code)?
             .content
@@ -490,6 +505,7 @@ impl WorkBreakdownStructure {
             .map(String::as_str)
     }
 
+    /// Returns the root work-package node.
     pub fn root(&self) -> &Node<WorkPackageData> {
         self.tree.root()
     }
@@ -499,6 +515,7 @@ impl WorkBreakdownStructure {
         self.tree.iter_dfs()
     }
 
+    /// Finds a work-package node by its current hierarchy code.
     pub fn node(&self, code: &HierarchyCode) -> Option<&Node<WorkPackageData>> {
         self.iter()
             .find(|node| &node.content.hierarchy_code == code)
@@ -514,11 +531,13 @@ impl WorkBreakdownStructure {
         Some(self.node(code)?.children())
     }
 
+    /// Returns the parent code, or none for the root or an unknown code.
     pub fn parent_code(&self, code: &HierarchyCode) -> Option<&HierarchyCode> {
         self.parent(code)
             .map(|parent| &parent.content.hierarchy_code)
     }
 
+    /// Returns child codes, or none if the hierarchy code is unknown.
     pub fn child_codes(&self, code: &HierarchyCode) -> Option<Vec<&HierarchyCode>> {
         Some(
             self.children(code)?

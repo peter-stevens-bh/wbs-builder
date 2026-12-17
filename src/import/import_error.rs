@@ -1,3 +1,5 @@
+//! Defines errors reported when importing a workbook.
+
 use std::fmt;
 
 use super::HierarchyValidationError;

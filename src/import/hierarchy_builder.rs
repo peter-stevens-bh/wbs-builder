@@ -1,8 +1,11 @@
+//! Builds a validated work-package tree from imported hierarchy codes.
+
 use super::{HierarchyValidationError, WorkPackageCandidate};
 use crate::model::{HierarchyCode, WorkPackageSeed};
 use std::collections::HashMap;
 use tree_struct::{NodeBuilder, Tree};
 
+/// Validates imported hierarchy codes and builds their work-package tree.
 pub(super) fn build_work_packages(
     candidates: Vec<WorkPackageCandidate>,
 ) -> Result<Tree<WorkPackageSeed>, Vec<HierarchyValidationError>> {

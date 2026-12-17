@@ -1,8 +1,11 @@
+//! Formats and parses numeric and currency input using regional settings.
+
 use crate::model::{AttributeType, CurrencyFormat};
 use icu_decimal::{DecimalFormatter, input::Decimal};
 use icu_experimental::dimension::currency::{CurrencyType, formatter::CurrencyFormatter};
 use icu_locale::Locale;
 
+/// Formats numeric or currency values for display in the system locale.
 pub(crate) fn display(kind: &AttributeType, value: &str) -> Result<String, String> {
     match kind {
         AttributeType::Number { .. } if !value.is_empty() => NumberLocale::system()?.format(value),
@@ -15,6 +18,7 @@ pub(crate) fn display(kind: &AttributeType, value: &str) -> Result<String, Strin
     }
 }
 
+/// Converts localized numeric or currency input to its canonical representation.
 pub(crate) fn parse(kind: &AttributeType, value: &str) -> Result<String, String> {
     match kind {
         AttributeType::Number { .. } if !value.is_empty() => NumberLocale::system()?.parse(value),
@@ -37,6 +41,7 @@ pub(crate) struct NumberLocale {
 }
 
 impl NumberLocale {
+    /// Returns the cached system number locale or its initialization error.
     pub(crate) fn system() -> Result<Self, String> {
         thread_local! {
             static LOCALE: Result<NumberLocale, String> = NumberLocale::load_system();
@@ -50,6 +55,7 @@ impl NumberLocale {
         Self::new(&locale)
     }
 
+    /// Initializes decimal formatting and parsing information for the named locale.
     pub(crate) fn new(name: &str) -> Result<Self, String> {
         let locale: Locale = name
             .parse()
@@ -98,6 +104,7 @@ impl NumberLocale {
         })
     }
 
+    /// Formats a canonical decimal string using this locale.
     pub(crate) fn format(&self, value: &str) -> Result<String, String> {
         if value.is_empty() {
             return Ok(String::new());
@@ -128,6 +135,7 @@ impl NumberLocale {
         formatter.map_err(|error| format!("Cannot load currency format: {error}"))
     }
 
+    /// Formats a canonical value using the requested currency and display format.
     pub(crate) fn format_currency(
         &self,
         currency: iso_currency::Currency,
@@ -176,6 +184,7 @@ impl NumberLocale {
         Ok((formatted[..first].to_owned(), formatted[last..].to_owned()))
     }
 
+    /// Parses localized currency input into a canonical decimal string.
     pub(crate) fn parse_currency(
         &self,
         currency: iso_currency::Currency,
@@ -203,6 +212,7 @@ impl NumberLocale {
         Err("Enter a localized number with the configured currency.".to_owned())
     }
 
+    /// Parses localized decimal input into a canonical decimal string.
     pub(crate) fn parse(&self, value: &str) -> Result<String, String> {
         let mut value = value.trim();
         if value.is_empty() {

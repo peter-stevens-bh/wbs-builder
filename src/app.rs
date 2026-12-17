@@ -1,3 +1,5 @@
+//! Owns application-level message routing, subscriptions, and window lifecycle.
+
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 #[cfg(test)]
@@ -48,6 +50,7 @@ pub(crate) struct App {
 }
 
 impl App {
+    /// Creates the app with its initial project and platform callbacks.
     pub(crate) fn new(
         on_ready: fn(),
         sync_focus: fn(ShellState),
@@ -64,6 +67,7 @@ impl App {
         }
     }
 
+    /// Routes an app message and maps workspace tasks back to app messages.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::View(event) => self.update_view(event),
@@ -92,6 +96,7 @@ impl App {
         }
     }
 
+    /// Routes a window, pointer, or keyboard event to the appropriate handler.
     pub(super) fn handle_event(&mut self, event: Event, id: window::Id) -> Task<Message> {
         #[cfg(target_os = "windows")]
         {
@@ -125,6 +130,7 @@ impl App {
         }
     }
 
+    /// Delegates a key press to the workspace and handles its outcome.
     pub(super) fn handle_key(
         &mut self,
         key: keyboard::Key,
@@ -134,6 +140,7 @@ impl App {
         self.apply_action_outcome(outcome)
     }
 
+    /// Delegates a shell action and applies any resulting window operation.
     pub(super) fn handle_action(&mut self, action: Action) -> Task<Message> {
         let outcome = self.workspace.handle_action(action);
         self.apply_action_outcome(outcome)
@@ -152,6 +159,7 @@ impl App {
     }
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    /// Toggles the expanded title-bar mode when supported by the platform.
     pub(super) fn toggle_expanded(&mut self) -> Task<Message> {
         #[cfg(target_os = "windows")]
         let Some(id) = self.window_id else {
@@ -172,6 +180,7 @@ impl App {
     }
 
     #[cfg(target_os = "windows")]
+    /// Executes a selected native window control.
     pub(super) fn control_window(&mut self, control: WindowControl) -> Task<Message> {
         self.workspace.select_window_control(control);
         self.window_action(|id| match control {
@@ -181,6 +190,7 @@ impl App {
         })
     }
 
+    /// Notifies the host once the first frame is ready and identifies the window.
     pub(super) fn first_frame(&mut self) -> Task<Message> {
         if !self.frame_seen {
             self.frame_seen = true;
@@ -191,6 +201,7 @@ impl App {
         Task::none()
     }
 
+    /// Builds the event, import, undo, and first-frame subscriptions needed now.
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         let events = iced::event::listen_with(forward_event);
         // TextInput captures Escape to unfocus, but the modal must also close.
@@ -228,6 +239,7 @@ impl App {
     }
 
     #[cfg(target_os = "windows")]
+    /// Runs a native window operation if the window is known.
     pub(super) fn window_action(
         &self,
         action: impl FnOnce(window::Id) -> Task<Message>,
@@ -241,6 +253,7 @@ impl App {
         }
     }
 
+    /// Routes view events to the workspace or to native window handling.
     pub(super) fn update_view(&mut self, event: ViewEvent) -> Task<Message> {
         match event {
             ViewEvent::Action(action) => {

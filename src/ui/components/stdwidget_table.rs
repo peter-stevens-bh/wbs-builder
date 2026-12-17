@@ -127,6 +127,7 @@ where
     })
 }
 
+/// Wraps a cell input with selection behavior and optional focusability.
 pub(crate) fn selectable_input<'a, Message: Clone + 'a>(
     content: Element<'a, Message>,
     focusable: bool,
@@ -268,6 +269,7 @@ fn translated_mouse_move(event: &Event, cursor: mouse::Cursor) -> Option<Event> 
     }
 }
 
+/// Returns the table border for the current theme.
 pub(crate) fn table_border(theme: &Theme) -> Border {
     Border {
         color: theme.extended_palette().background.strong.color,
@@ -276,6 +278,7 @@ pub(crate) fn table_border(theme: &Theme) -> Border {
     }
 }
 
+/// Finds a visible column separator near a pointer position.
 pub(crate) fn separator_at(
     position: Point,
     bounds: Rectangle,

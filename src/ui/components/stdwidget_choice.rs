@@ -1,3 +1,5 @@
+//! Builds a choice input with an option to clear its value.
+
 use iced::widget::pick_list;
 use iced::{Element, Fill};
 use std::fmt;
@@ -28,10 +30,12 @@ pub(crate) struct ChoiceView<'a> {
 }
 
 impl<'a> ChoiceView<'a> {
+    /// Creates a choice view for the available options and selected value.
     pub(crate) fn new(choices: &'a [String], value: &'a str) -> Self {
         Self { choices, value }
     }
 
+    /// Builds the choice input, including its empty-value option.
     pub(crate) fn view(self) -> Element<'static, Event> {
         let options: Vec<_> = std::iter::once(OptionValue::Empty)
             .chain(self.choices.iter().cloned().map(OptionValue::Value))

@@ -1,3 +1,5 @@
+//! Adapts application startup, focus, undo, and file picking to each platform.
+
 use crate::ui::ShellState;
 
 #[cfg(target_arch = "wasm32")]
@@ -28,6 +30,7 @@ mod browser {
         fn select_file(on_bytes: &wasm_bindgen::JsValue, on_error: &wasm_bindgen::JsValue);
     }
 
+    /// Installs the browser panic hook and keyboard integration.
     pub(super) fn install() -> Result<(), String> {
         std::panic::set_hook(Box::new(|info| host_failed(&info.to_string())));
         let window = web_sys::window().ok_or("Browser window is unavailable")?;
@@ -88,18 +91,23 @@ mod browser {
         reserved || !handled || exits
     }
 
+    /// Notifies the browser host that the application is ready.
     pub(super) fn ready() {
         host_ready();
     }
+    /// Reports a startup failure to the browser host.
     pub(super) fn failed(reason: &str) {
         host_failed(reason);
     }
+    /// Returns whether browser focus entered in the reverse direction.
     pub(super) fn entry_reverse() -> bool {
         ENTRY_REVERSE.get()
     }
+    /// Tracks whether an attribute editor is open in the browser.
     pub(super) fn sync_attribute_editor(open: bool) {
         ATTRIBUTE_EDITOR_OPEN.set(open);
     }
+    /// Synchronizes browser tab-exit behavior with the current shell state.
     pub(super) fn sync_focus(state: ShellState) {
         TAB_EXITS.set((
             crate::app::tab_exits(state, true),
@@ -107,6 +115,7 @@ mod browser {
         ));
     }
 
+    /// Starts the browser workbook picker and stores its callback result.
     pub(super) fn open_file_picker() {
         let on_bytes =
             Closure::<dyn FnMut(js_sys::Uint8Array)>::new(|bytes: js_sys::Uint8Array| {
@@ -127,6 +136,7 @@ mod browser {
         on_error.forget();
     }
 
+    /// Takes the pending browser picker result, if one is available.
     pub(super) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
         IMPORT_RESULT.with(|result| result.borrow_mut().take())
     }
@@ -143,6 +153,7 @@ mod browser {
         });
     }
 
+    /// Creates the browser undo stream and forwards pending undo requests.
     pub(super) fn undo_stream() -> mpsc::UnboundedReceiver<()> {
         let (sender, receiver) = mpsc::unbounded();
         PENDING_UNDO.with(|pending| {
@@ -157,6 +168,7 @@ mod browser {
     }
 }
 
+/// Installs platform integration before starting the application.
 pub(crate) fn install() -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -168,11 +180,13 @@ pub(crate) fn install() -> Result<(), String> {
     }
 }
 
+/// Notifies the host that the first application frame is ready.
 pub(crate) fn ready() {
     #[cfg(target_arch = "wasm32")]
     browser::ready();
 }
 
+/// Reports a startup failure to the host or standard error.
 pub(crate) fn failed(reason: &str) {
     #[cfg(target_arch = "wasm32")]
     browser::failed(reason);
@@ -180,6 +194,7 @@ pub(crate) fn failed(reason: &str) {
     eprintln!("WBS Builder: {reason}");
 }
 
+/// Returns whether focus entered the application in reverse order.
 pub(crate) fn entry_reverse() -> bool {
     #[cfg(target_arch = "wasm32")]
     {
@@ -191,6 +206,7 @@ pub(crate) fn entry_reverse() -> bool {
     }
 }
 
+/// Updates platform focus handling for the current shell state.
 pub(crate) fn sync_focus(state: ShellState) {
     #[cfg(target_arch = "wasm32")]
     browser::sync_focus(state);
@@ -199,11 +215,13 @@ pub(crate) fn sync_focus(state: ShellState) {
 }
 
 #[cfg(target_arch = "wasm32")]
+/// Starts the browser file picker for a workbook.
 pub(crate) fn open_file_picker() {
     browser::open_file_picker();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+/// Picks and reads a workbook off the async executor's worker thread.
 pub(crate) async fn pick_workbook() -> Result<Vec<u8>, String> {
     tokio::task::spawn_blocking(|| {
         let path = rfd::FileDialog::new()
@@ -222,6 +240,7 @@ pub(crate) async fn pick_workbook() -> Result<Vec<u8>, String> {
     .map_err(|error| format!("The import dialog could not complete: {error}"))?
 }
 
+/// Updates platform handling for an open or closed editor.
 pub(crate) fn sync_attribute_editor(open: bool) {
     #[cfg(target_arch = "wasm32")]
     browser::sync_attribute_editor(open);
@@ -229,6 +248,7 @@ pub(crate) fn sync_attribute_editor(open: bool) {
     let _ = open;
 }
 
+/// Takes a completed browser import result, if available.
 pub(crate) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -241,6 +261,7 @@ pub(crate) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
     }
 }
 
+/// Subscribes to platform undo requests where supported.
 pub(crate) fn undo_subscription() -> iced::Subscription<()> {
     #[cfg(target_arch = "wasm32")]
     {

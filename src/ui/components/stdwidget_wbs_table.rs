@@ -1,3 +1,5 @@
+//! Adapts WBS data and interaction state to the reusable table widget.
+
 use crate::model::{
     AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
     WorkPackageData, WorkPackageId,
@@ -36,14 +38,23 @@ pub(crate) struct State {
     column_drag: Option<(usize, f32, f32)>,
 }
 
+/// Defines WBS table event handling, selection, and resize state.
 pub(crate) trait WbsTable {
+    /// Updates local table state and returns an outcome for workspace coordination.
     fn update(&mut self, event: Event) -> Outcome;
+    /// Maps a supported key press to a table event.
     fn key_event(&self, key: &keyboard::Key) -> Option<Event>;
+    /// Resets selection, resizing, and column widths for a newly imported WBS.
     fn reset(&mut self, wbs: &WorkBreakdownStructure);
+    /// Preserves matching column widths while applying changed definitions.
     fn apply_definitions(&mut self, old: &AttributeDefinitions, new: &AttributeDefinitions);
+    /// Tracks the cursor and updates an active column resize.
     fn move_cursor(&mut self, position: Position);
+    /// Ends an active column resize.
     fn stop_resize(&mut self);
+    /// Begins resizing an available column at the current cursor position.
     fn start_resize(&mut self, index: usize) -> Result<(), &'static str>;
+    /// Opens the context menu for a row at the current cursor position.
     fn open_row_menu(&mut self, code: HierarchyCode) -> Result<(), &'static str>;
 }
 
@@ -241,10 +252,12 @@ pub(crate) struct WbsTableView<'a> {
 }
 
 impl<'a> WbsTableView<'a> {
+    /// Creates a WBS table view from its derived model.
     pub(crate) fn new(model: TableModel<'a>) -> Self {
         Self { model }
     }
 
+    /// Builds the WBS table and emits table events.
     pub(crate) fn view(self) -> Element<'static, Event> {
         table(self.model)
     }
@@ -256,10 +269,12 @@ pub(crate) struct WbsContextMenu {
 }
 
 impl WbsContextMenu {
+    /// Creates a row context menu at the given position and viewport size.
     pub(crate) fn new(position: Point, size: Size) -> Self {
         Self { position, size }
     }
 
+    /// Builds the row context menu and emits its local events.
     pub(crate) fn view(self) -> Element<'static, ContextMenuEvent> {
         context_menu(self.position, self.size)
     }

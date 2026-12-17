@@ -1,3 +1,5 @@
+//! Records committed cell edits and applies undo across hierarchy changes.
+
 use super::{
     AttributeDefinitions, AttributeId, AttributeValidationError, HierarchyCode,
     WorkBreakdownStructure,
@@ -39,20 +41,24 @@ pub struct EditHistory {
 }
 
 impl EditHistory {
+    /// Records a nonempty group of cell edits as one undo step.
     pub fn record(&mut self, changes: Vec<CellEdit>) {
         if !changes.is_empty() {
             self.entries.push(changes);
         }
     }
 
+    /// Reports whether a committed edit group is available to undo.
     pub fn can_undo(&self) -> bool {
         !self.entries.is_empty()
     }
 
+    /// Discards all committed undo entries.
     pub fn clear(&mut self) {
         self.entries.clear();
     }
 
+    /// Drops or updates history entries that no longer fit the current definitions.
     pub fn retain_definitions(&mut self, definitions: &AttributeDefinitions) {
         for changes in &mut self.entries {
             changes.retain_mut(|edit| {

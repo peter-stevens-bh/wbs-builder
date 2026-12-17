@@ -1,3 +1,5 @@
+//! Builds the menu bar, command overlays, and command status labels.
+
 use super::{Message as Event, ViewState};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
@@ -11,6 +13,7 @@ use iced::{Color, color};
 const BRAND_WIDTH: f32 = 196.0;
 pub(crate) const CHECKMARK: &str = "\u{f00c}";
 
+/// Builds the menu bar from its state and layout dimensions.
 pub(crate) fn menu_bar(
     state: ViewState,
     expanded: bool,
@@ -119,6 +122,7 @@ fn browser_expanded_bar(
     }
 }
 
+/// Builds an overlay containing the commands of the selected menu.
 pub(crate) fn menu_overlay(
     state: ViewState,
     menu: MenuId,
@@ -236,6 +240,7 @@ fn menu_panel(state: ViewState, menu: MenuId, can_undo: bool) -> Element<'static
     opaque(container(commands).padding(8).width(208).style(panel_style))
 }
 
+/// Returns the status indicator displayed beside a menu command.
 pub(crate) fn command_status(command: CommandId, _state: ViewState) -> &'static str {
     if !command.enabled() {
         return "Soon";

@@ -1,3 +1,5 @@
+//! Organizes and re-exports the work-breakdown domain model.
+
 mod attribute_definition;
 mod c_four;
 mod edit_history;

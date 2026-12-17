@@ -1,9 +1,12 @@
+//! Parses and manipulates numeric work-package hierarchy codes.
+
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HierarchyCodeParseError(String);
 
 impl HierarchyCodeParseError {
+    /// Returns the invalid input that caused this parse error.
     pub fn value(&self) -> &str {
         &self.0
     }
@@ -24,6 +27,7 @@ pub struct HierarchyCode {
 }
 
 impl HierarchyCode {
+    /// Parses a dot-separated sequence of positive numeric hierarchy segments.
     pub fn parse(value: &str) -> Result<Self, HierarchyCodeParseError> {
         if value.is_empty() || value != value.trim() {
             return Err(HierarchyCodeParseError(value.to_owned()));
@@ -51,14 +55,17 @@ impl HierarchyCode {
         Ok(number)
     }
 
+    /// Returns the numeric segments in hierarchy order.
     pub fn segments(&self) -> &[u32] {
         &self.segments
     }
 
+    /// Reports whether the code has no segments.
     pub fn is_empty(&self) -> bool {
         self.segments.is_empty()
     }
 
+    /// Returns the code without its last segment, or none for a root.
     pub fn parent(&self) -> Option<Self> {
         if self.segments.len() <= 1 {
             None
@@ -69,6 +76,7 @@ impl HierarchyCode {
         }
     }
 
+    /// Appends a positive child segment to this nonempty code.
     pub(super) fn child(&self, segment: u32) -> Self {
         debug_assert!(!self.is_empty() && segment > 0);
         let mut segments = self.segments.clone();

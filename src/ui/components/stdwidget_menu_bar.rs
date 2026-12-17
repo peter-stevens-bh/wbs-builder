@@ -1,3 +1,5 @@
+//! Defines menu state, messages, and the menu-bar view interface.
+
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::{Action, FocusTarget, MenuId, ShellState, ViewMode};
@@ -66,6 +68,7 @@ pub(crate) struct MenuBarView {
 }
 
 impl MenuBarView {
+    /// Builds the menu bar with the current shell and layout state.
     pub(crate) fn view(&self) -> iced::Element<'static, Message> {
         view::menu_bar(
             self.state,
@@ -78,6 +81,7 @@ impl MenuBarView {
         )
     }
 
+    /// Builds the overlay for the requested open menu.
     pub(crate) fn overlay(&self, menu: MenuId) -> iced::Element<'static, Message> {
         view::menu_overlay(
             self.state,

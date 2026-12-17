@@ -1,3 +1,5 @@
+//! Defines stable work-package identities, data, and import seeds.
+
 use super::{AttributeId, HierarchyCode};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -6,6 +8,7 @@ use uuid::Uuid;
 pub struct WorkPackageId(Uuid);
 
 impl WorkPackageId {
+    /// Creates a new UUID-backed work-package identity.
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
@@ -17,8 +20,11 @@ impl Default for WorkPackageId {
     }
 }
 
+/// Provides stable identity and attribute access for a work package.
 pub trait WorkPackage {
+    /// Returns the stable identity of the package.
     fn id(&self) -> WorkPackageId;
+    /// Returns attribute values indexed by their stable identities.
     fn attributes(&self) -> &HashMap<AttributeId, String>;
 }
 
@@ -30,6 +36,7 @@ pub struct WorkPackageData {
 }
 
 impl WorkPackageData {
+    /// Creates a package with a new identity, hierarchy code, and attributes.
     pub fn new(hierarchy_code: HierarchyCode, attributes: HashMap<AttributeId, String>) -> Self {
         Self {
             id: WorkPackageId::new(),
@@ -38,14 +45,17 @@ impl WorkPackageData {
         }
     }
 
+    /// Returns the package's values keyed by attribute identity.
     pub fn attributes(&self) -> &HashMap<AttributeId, String> {
         &self.attributes
     }
 
+    /// Returns the package's stable identity.
     pub fn id(&self) -> WorkPackageId {
         self.id
     }
 
+    /// Returns the package's current hierarchy code.
     pub fn hierarchy_code(&self) -> &HierarchyCode {
         &self.hierarchy_code
     }
@@ -69,6 +79,7 @@ pub struct WorkPackageSeed {
 }
 
 impl WorkPackageSeed {
+    /// Creates an import seed with ordered values and a hierarchy code.
     pub fn new(hierarchy_code: HierarchyCode, attributes: Vec<String>) -> Self {
         Self {
             hierarchy_code,

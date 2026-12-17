@@ -1,3 +1,5 @@
+//! Owns project data and atomic edits, insertion, import, and committed undo.
+
 use crate::model::{
     AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode, WorkBreakdownStructure,
 };
@@ -21,22 +23,29 @@ pub(crate) struct ProjectState {
     pub(crate) undo_history: EditHistory,
 }
 
+/// Defines project-level transactions and committed undo operations.
 pub(super) trait Project {
+    /// Applies definitions and explicit removals without changing the project on failure.
     fn apply_definitions(
         &mut self,
         definitions: AttributeDefinitions,
         removed: &[AttributeId],
     ) -> Result<(), String>;
 
+    /// Reconciles and installs an imported work breakdown, clearing committed undo.
     fn import(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String>;
+    /// Validates and commits an edit as one undoable operation.
     fn save_edit(&mut self, edit: &Edit) -> Result<(), String>;
+    /// Atomically commits any pending edit and inserts a parent or first child.
     fn insert_row(
         &mut self,
         code: &HierarchyCode,
         parent: bool,
         pending: Option<&Edit>,
     ) -> Result<HierarchyCode, String>;
+    /// Reports whether a committed edit can be undone.
     fn can_undo(&self) -> bool;
+    /// Undoes the latest committed edit, returning whether one was available.
     fn undo(&mut self) -> Result<bool, String>;
 }
 
