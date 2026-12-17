@@ -72,11 +72,18 @@ New iced components should be componentized using port/adapter. See wbs_table
 - Text lengths count Unicode scalar values. Integer values are signed 64-bit
   whole numbers. Empty Yes/No values remain empty until edited; an unchecked
   checkbox represents both empty and No, and new Yes/No definitions default to No.
-- Default values are configured per attribute in the dialog's default-value
-  column.
+- Default values are configured per attribute. As a temporary step toward the
+  replacement editor, Integer settings and Yes/No defaults are edited in a
+  child dialog opened using the row's Settings button or parameter cells, or
+  F3 for the selected row; Apply stages them and the parent Save commits them.
 - Integer values can be converted to Number and Currency. For conversion to
   Yes/No, `1` and `true` convert to Yes, while `0` and `false` convert to No.
-- JSON import and export cover definitions, including their attribute IDs, only.
+- JSON import and export cover complete definitions, including their attribute
+  IDs, stable descriptive type names, visibility, defaults and type-specific
+  settings, only. An unknown type makes the file corrupted: report the
+  unrecognized type name and the location of its value in the file (line,
+  column and JSON path), without changing saved definitions, the draft or
+  work-package values.
   Import and export operate on saved definitions, not the draft. Successfully
   opening a JSON file replaces the saved definitions, not the current values,
   including values whose definitions are absent from the file. It also
@@ -124,7 +131,7 @@ must not assume an answer or silently discard data.
    existing values that violate other changed constraints.
 2. **Value semantics:** Define the behavior and controls for **General**.
 3. **JSON interchange:** Define the versioned format and how imported IDs are
-   matched to retained values. Specify behavior for invalid files and
+   matched to retained values. Specify behavior for other invalid files and
    cancellation.
 4. **Dialog interaction:** Define any additional columns, the default type and
    constraints for a new row, insertion when there are no rows, and whether
@@ -226,9 +233,10 @@ is reached.
     order, visibility, types, settings, and defaults for native and browser.
     Export saved definitions; a successful import replaces saved definitions
     and the draft while retaining all existing work-package values.
-    - Verify: round-trip definitions and IDs; import with matching and missing
-      IDs; confirm values remain; test missing, invalid, and canceled files
-      without changing state.
+    - Verify: round-trip complete definitions and IDs; import with matching and
+      missing IDs; confirm values remain; test missing, invalid, and canceled
+      files without changing state. An unknown type reports its name, line,
+      column and JSON path, with no partial import.
 
 For each slice, run the focused tests and formatting, update directly affected
 documentation, and check the new interaction on the target platforms. At the

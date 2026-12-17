@@ -1,9 +1,35 @@
 //! Defines attribute identities, types, settings, and value validation.
 
+mod boolean;
+mod integer;
+
+pub use boolean::{BooleanSettings, BooleanSettingsDraft, BooleanType};
+use integer::IntegerSettingsError;
+pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
+
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::HashSet;
 use std::fmt;
 use uuid::Uuid;
+
+/// Defines type-specific settings, editing state, and value normalization.
+pub trait AttributeDefinitionType {
+    /// Validated settings stored by this type.
+    type Settings;
+    /// Editable, potentially invalid settings state.
+    type Editor;
+
+    /// Returns the stable name used to identify this type.
+    fn type_name(&self) -> &'static str;
+    /// Returns the current settings.
+    fn settings(&self) -> Self::Settings;
+    /// Validates and replaces the current settings.
+    fn load_settings(&mut self, settings: Self::Settings) -> Result<(), String>;
+    /// Creates an independent draft for editing the settings.
+    fn edit_settings(&self) -> Self::Editor;
+    /// Validates and normalizes a value according to the current settings.
+    fn normalize_value(&self, value: &str) -> Result<String, String>;
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AttributeId(Uuid);
@@ -171,11 +197,13 @@ impl AttributeDefinitions {
             .definitions
             .get_mut(index)
             .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        let mut boolean = BooleanType::default();
+        boolean
+            .load_settings(BooleanSettings { default_value })
+            .map_err(|error| format!("'{}' default: {error}", definition.name))?;
         let mut candidate = definition.clone();
         candidate.kind = AttributeType::YesNo;
-        candidate.default_value = candidate
-            .normalize_value(&default_value)
-            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        candidate.default_value = boolean.settings().default_value;
         *definition = candidate;
         Ok(())
     }
@@ -192,14 +220,28 @@ impl AttributeDefinitions {
             .definitions
             .get_mut(index)
             .ok_or_else(|| format!("Invalid attribute index {index}."))?;
-        if matches!((min, max), (Some(min), Some(max)) if min > max) {
-            return Err(format!("'{}': minimum exceeds maximum.", definition.name));
-        }
+        let mut integer = IntegerType::default();
+        integer
+            .load_settings_detailed(IntegerSettings {
+                min,
+                max,
+                default_value,
+            })
+            .map_err(|error| match error {
+                IntegerSettingsError::InvalidRange => {
+                    format!("'{}': minimum exceeds maximum.", definition.name)
+                }
+                IntegerSettingsError::InvalidDefault(error) => {
+                    format!("'{}' default: {error}", definition.name)
+                }
+            })?;
+        let settings = integer.settings();
         let mut candidate = definition.clone();
-        candidate.kind = AttributeType::Integer { min, max };
-        candidate.default_value = candidate
-            .normalize_value(&default_value)
-            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        candidate.kind = AttributeType::Integer {
+            min: settings.min,
+            max: settings.max,
+        };
+        candidate.default_value = settings.default_value;
         *definition = candidate;
         Ok(())
     }
@@ -445,25 +487,9 @@ impl AttributeDefinition {
                     return Err(format!("text length exceeds {}.", max_length.unwrap()));
                 }
             }
-            AttributeType::YesNo => {
-                return match value.trim().to_ascii_lowercase().as_str() {
-                    "yes" | "true" | "1" => Ok("Yes".to_owned()),
-                    "no" | "false" | "0" => Ok("No".to_owned()),
-                    _ => Err("expected Yes, No, true, false, 1, or 0.".to_owned()),
-                };
-            }
+            AttributeType::YesNo => return BooleanType::default().normalize_value(value),
             AttributeType::Integer { min, max } => {
-                let number = value
-                    .trim()
-                    .parse::<i64>()
-                    .map_err(|_| "expected a signed 64-bit whole number.".to_owned())?;
-                if min.is_some_and(|min| number < min) {
-                    return Err(format!("value is less than {}.", min.unwrap()));
-                }
-                if max.is_some_and(|max| number > max) {
-                    return Err(format!("value exceeds {}.", max.unwrap()));
-                }
-                return Ok(number.to_string());
+                return IntegerType::with_bounds(*min, *max).normalize_value(value);
             }
             AttributeType::Number {
                 precision,

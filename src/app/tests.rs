@@ -33,6 +33,82 @@ fn application_uses_injected_project_definitions() {
     );
 }
 
+#[test]
+fn integer_settings_dialog_routes_through_application_and_saves() {
+    use crate::ui::components::stdwidget_integer_settings as integer_settings;
+
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Count").unwrap();
+    project
+        .definitions
+        .set_integer_settings(0, None, None, String::new())
+        .unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Select(0),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    for event in [
+        integer_settings::Event::Minimum("3".into()),
+        integer_settings::Event::Maximum("9".into()),
+        integer_settings::Event::Default("5".into()),
+        integer_settings::Event::Save,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::IntegerSettings(event),
+        )));
+    }
+    assert!(app.workspace.shell.attributes_open);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    let definition = &app.workspace.project.definitions.as_slice()[0];
+    assert_eq!(
+        definition.kind,
+        crate::model::AttributeType::Integer {
+            min: Some(3),
+            max: Some(9)
+        }
+    );
+    assert_eq!(definition.default_value, "5");
+}
+
+#[test]
+fn boolean_settings_dialog_routes_through_application_and_saves() {
+    use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
+
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Flag").unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::YesNo),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    for event in [
+        boolean_settings::Event::Default("1".into()),
+        boolean_settings::Event::Save,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::BooleanSettings(event),
+        )));
+    }
+    assert!(app.workspace.shell.attributes_open);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    let definition = &app.workspace.project.definitions.as_slice()[0];
+    assert_eq!(definition.kind, crate::model::AttributeType::YesNo);
+    assert_eq!(definition.default_value, "Yes");
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn title_bar_switches_both_ways_from_view_menu() {

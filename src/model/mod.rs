@@ -8,8 +8,9 @@ mod work_breakdown_structure;
 mod work_package;
 
 pub use attribute_definition::{
-    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
-    DefinitionError,
+    AttributeDefinition, AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType,
+    BooleanSettings, BooleanSettingsDraft, BooleanType, CurrencyFormat, DefinitionError,
+    IntegerSettings, IntegerSettingsDraft, IntegerType,
 };
 pub use c_four::{C4Id, CFour, CFourLevel, CFourPicture};
 pub use edit_history::{CellEdit, EditHistory, UndoError};

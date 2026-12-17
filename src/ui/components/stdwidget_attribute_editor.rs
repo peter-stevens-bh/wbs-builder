@@ -1,16 +1,23 @@
 //! Implements the definitions editor's draft, messages, validation, and view.
 
-use crate::model::{AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat};
+use crate::model::{
+    AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType, BooleanType,
+    CurrencyFormat, IntegerType,
+};
+use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
+use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style};
-use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, pick_list, row, scrollable, text,
-    text_input,
+use crate::ui::style::{
+    ACCENT_HOVER, INK, OVERLAY, attribute_input_style, control_style, panel_style,
 };
-use iced::{Element, Fill, color, keyboard};
+use iced::widget::{
+    Space, button, checkbox, column, container, mouse_area, opaque, pick_list, row, scrollable,
+    stack, text, text_input,
+};
+use iced::{Color, Element, Fill, color, keyboard};
 use iso_currency::IntoEnumIterator;
 
 #[derive(Debug, Clone)]
@@ -94,6 +101,8 @@ pub(crate) struct State {
     selected: Option<usize>,
     menu: Option<usize>,
     confirming_removal: Option<usize>,
+    integer_settings: Option<(usize, integer_settings::State)>,
+    boolean_settings: Option<(usize, boolean_settings::State)>,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
     pub(crate) error: Option<String>,
@@ -122,6 +131,9 @@ pub(crate) enum Event {
     DragStart(usize),
     Drop(usize),
     CancelDrag,
+    OpenTypeSettings(usize),
+    IntegerSettings(integer_settings::Event),
+    BooleanSettings(boolean_settings::Event),
     Save,
     Cancel,
 }
@@ -129,6 +141,8 @@ pub(crate) enum Event {
 pub(crate) enum Outcome {
     None,
     FocusName(usize),
+    FocusControl(&'static str),
+    MoveIntegerFocus(bool),
     Save(AttributeDefinitions, Vec<AttributeId>),
     Cancel,
 }
@@ -154,7 +168,7 @@ pub(crate) fn forwards_captured_key(key: &keyboard::Key, modifiers: keyboard::Mo
         ))
         || matches!(
             key,
-            Key::Named(Named::Tab | Named::F2 | Named::F4 | Named::F9)
+            Key::Named(Named::Tab | Named::F2 | Named::F3 | Named::F4 | Named::F9)
         )
 }
 
@@ -276,6 +290,8 @@ impl State {
             selected: None,
             menu: None,
             confirming_removal: None,
+            integer_settings: None,
+            boolean_settings: None,
             drag: None,
             locale,
             error: locale_error,
@@ -291,6 +307,34 @@ impl State {
 impl DefinitionsEditor for State {
     fn key_event(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Event> {
         use keyboard::{Key, key::Named};
+        if self.integer_settings.is_some() {
+            return match key.as_ref() {
+                Key::Named(Named::Escape) => {
+                    Some(Event::IntegerSettings(integer_settings::Event::Cancel))
+                }
+                Key::Named(Named::Tab) => Some(Event::IntegerSettings(
+                    integer_settings::Event::MoveFocus(modifiers.shift()),
+                )),
+                Key::Named(Named::Enter) if modifiers.control() => {
+                    Some(Event::IntegerSettings(integer_settings::Event::Save))
+                }
+                _ => None,
+            };
+        }
+        if self.boolean_settings.is_some() {
+            return match key.as_ref() {
+                Key::Named(Named::Escape) => {
+                    Some(Event::BooleanSettings(boolean_settings::Event::Cancel))
+                }
+                Key::Named(Named::Tab) => Some(Event::BooleanSettings(
+                    boolean_settings::Event::FocusDefault,
+                )),
+                Key::Named(Named::Enter) if modifiers.control() => {
+                    Some(Event::BooleanSettings(boolean_settings::Event::Save))
+                }
+                _ => None,
+            };
+        }
         if self.confirming_removal.is_some() {
             return match key.as_ref() {
                 Key::Named(Named::Escape) => Some(Event::CancelRemove),
@@ -311,6 +355,7 @@ impl DefinitionsEditor for State {
             Key::Character("i" | "I") if modifiers.control() => Some(Event::Insert),
             Key::Character("d" | "D") if modifiers.control() => Some(Event::Remove),
             Key::Named(Named::F4) => Some(Event::Remove),
+            Key::Named(Named::F3) => self.selected.map(Event::OpenTypeSettings),
             Key::Named(Named::F2) => Some(Event::Insert),
             Key::Named(Named::Enter) if modifiers.control() => Some(Event::Save),
             Key::Named(Named::F9) => Some(Event::Save),
@@ -324,6 +369,61 @@ impl DefinitionsEditor for State {
     }
 
     fn update(&mut self, event: Event) -> Outcome {
+        if let Some((index, editor)) = &mut self.integer_settings {
+            let event = match event {
+                Event::IntegerSettings(event) => event,
+                Event::Cancel => integer_settings::Event::Cancel,
+                _ => return Outcome::None,
+            };
+            let index = *index;
+            return match editor.update(event) {
+                integer_settings::Outcome::None => Outcome::None,
+                integer_settings::Outcome::MoveFocus(reverse) => Outcome::MoveIntegerFocus(reverse),
+                integer_settings::Outcome::Cancel => {
+                    self.integer_settings = None;
+                    Outcome::FocusName(index)
+                }
+                integer_settings::Outcome::Save(settings) => {
+                    let row = &mut self.rows[index];
+                    row.integer_min = settings
+                        .min
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
+                    row.integer_max = settings
+                        .max
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
+                    row.default_value = settings.default_value;
+                    self.integer_settings = None;
+                    self.error = None;
+                    Outcome::FocusName(index)
+                }
+            };
+        }
+        if let Some((index, editor)) = &mut self.boolean_settings {
+            let event = match event {
+                Event::BooleanSettings(event) => event,
+                Event::Cancel => boolean_settings::Event::Cancel,
+                _ => return Outcome::None,
+            };
+            let index = *index;
+            return match editor.update(event) {
+                boolean_settings::Outcome::None => Outcome::None,
+                boolean_settings::Outcome::FocusDefault => {
+                    Outcome::FocusControl("boolean-settings-default")
+                }
+                boolean_settings::Outcome::Cancel => {
+                    self.boolean_settings = None;
+                    Outcome::FocusName(index)
+                }
+                boolean_settings::Outcome::Save(settings) => {
+                    self.rows[index].default_value = settings.default_value;
+                    self.boolean_settings = None;
+                    self.error = None;
+                    Outcome::FocusName(index)
+                }
+            };
+        }
         if let Some(index) = self.confirming_removal {
             return match event {
                 Event::ConfirmRemove => {
@@ -488,6 +588,32 @@ impl DefinitionsEditor for State {
                 }
             }
             Event::CancelDrag => self.drag = None,
+            Event::OpenTypeSettings(index) => {
+                if let Some(row) = self.rows.get(index) {
+                    let focus = match row.kind {
+                        DraftKind::Integer => {
+                            let mut draft = IntegerType::default().edit_settings();
+                            draft.min.clone_from(&row.integer_min);
+                            draft.max.clone_from(&row.integer_max);
+                            draft.default_value.clone_from(&row.default_value);
+                            self.integer_settings =
+                                Some((index, integer_settings::State::new(draft)));
+                            "integer-settings-min"
+                        }
+                        DraftKind::YesNo => {
+                            let mut draft = BooleanType::default().edit_settings();
+                            draft.default_value.clone_from(&row.default_value);
+                            self.boolean_settings =
+                                Some((index, boolean_settings::State::new(draft)));
+                            "boolean-settings-default"
+                        }
+                        _ => return Outcome::None,
+                    };
+                    self.selected = Some(index);
+                    self.menu = None;
+                    return Outcome::FocusControl(focus);
+                }
+            }
             Event::Save => {
                 let mut definitions = self.original.clone();
                 let mut removed = Vec::new();
@@ -730,6 +856,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         TableColumn::new(column_header("", 35.0), 35.0, drag_cell),
         TableColumn::new(column_header("Name", 225.0), 225.0, name_cell),
         TableColumn::new(column_header("Type", 100.0), 100.0, type_cell),
+        TableColumn::new(column_header("Settings", 100.0), 100.0, type_settings_cell),
         TableColumn::new(column_header("Currency", 200.0), 200.0, currency_cell),
         TableColumn::new(column_header("Format", 120.0), 120.0, currency_format_cell),
         TableColumn::new(column_header("Choices", 220.0), 220.0, choices_cell),
@@ -750,10 +877,18 @@ fn panel(state: &State) -> Element<'static, Event> {
     let mut content = column![
         text("Attributes").size(22).color(INK),
         text(
-            "Ctrl+Up/Down selects; Ctrl+Shift+Up/Down reorders; F2 inserts; F4 removes; F9 saves."
+            "Ctrl+Up/Down selects; Ctrl+Shift+Up/Down reorders; F2 inserts; F3 opens type settings; F4 removes; F9 saves."
         )
         .size(13)
         .color(INK),
+        button(text("Type settings").size(14))
+            .padding([8, 12])
+            .style(|_, status| control_style(status, false, false))
+            .on_press_maybe(
+                state.selected
+                    .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo))
+                    .map(Event::OpenTypeSettings)
+            ),
         scrollable(table)
             .direction(scrollable::Direction::Both {
                 vertical: scrollable::Scrollbar::default(),
@@ -804,11 +939,31 @@ fn panel(state: &State) -> Element<'static, Event> {
     if let Some(error) = &state.error {
         content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
     }
-    container(content)
+    let parent: Element<'static, Event> = container(content)
         .padding(24)
         .width(560)
         .style(panel_style)
-        .into()
+        .into();
+    let child = if let Some((_, editor)) = &state.integer_settings {
+        Some(editor.view().map(Event::IntegerSettings))
+    } else {
+        state
+            .boolean_settings
+            .as_ref()
+            .map(|(_, editor)| editor.view().map(Event::BooleanSettings))
+    };
+    if let Some(child) = child {
+        let overlay = container(opaque(child))
+            .center_x(Fill)
+            .center_y(Fill)
+            .style(|_| {
+                container::Style::default()
+                    .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
+            });
+        stack![parent, opaque(overlay)].width(560).into()
+    } else {
+        parent
+    }
 }
 
 #[derive(Clone)]
@@ -877,6 +1032,22 @@ fn type_cell(row: DisplayRow) -> Element<'static, Event> {
     }
 }
 
+fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
+    match row {
+        DisplayRow::Definition { index, item, .. }
+            if matches!(item.kind, DraftKind::Integer | DraftKind::YesNo) =>
+        {
+            button(text("Edit...").size(14))
+                .padding([8, 12])
+                .width(Fill)
+                .style(|_, status| control_style(status, false, false))
+                .on_press(Event::OpenTypeSettings(index))
+                .into()
+        }
+        _ => Space::new().into(),
+    }
+}
+
 fn visible_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
@@ -935,6 +1106,11 @@ fn setting_cell(
 }
 
 fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
+    if let DisplayRow::Definition { index, item, .. } = &row
+        && item.kind == DraftKind::Integer
+    {
+        return type_setting_cell(*index, &item.integer_min);
+    }
     if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
     {
         return Space::new().into();
@@ -951,6 +1127,11 @@ fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
 }
 
 fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
+    if let DisplayRow::Definition { index, item, .. } = &row
+        && item.kind == DraftKind::Integer
+    {
+        return type_setting_cell(*index, &item.integer_max);
+    }
     if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
     {
         return Space::new().into();
@@ -1007,7 +1188,26 @@ fn currency_format_cell(row: DisplayRow) -> Element<'static, Event> {
 }
 
 fn default_cell(row: DisplayRow) -> Element<'static, Event> {
+    if let DisplayRow::Definition { index, item, .. } = &row
+        && matches!(item.kind, DraftKind::Integer | DraftKind::YesNo)
+    {
+        return type_setting_cell(*index, &item.default_value);
+    }
     setting_cell(row, |item| &item.default_value, Event::DefaultValue)
+}
+
+fn type_setting_cell(index: usize, value: &str) -> Element<'static, Event> {
+    let label = if value.is_empty() {
+        "Set...".to_owned()
+    } else {
+        value.to_owned()
+    };
+    button(text(label).size(14))
+        .padding([8, 12])
+        .width(Fill)
+        .style(|_, status| control_style(status, false, false))
+        .on_press(Event::OpenTypeSettings(index))
+        .into()
 }
 
 fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
@@ -1020,6 +1220,169 @@ fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boolean_settings_dialog_validates_and_stages_only_on_apply() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Flag").unwrap();
+        definitions.set_yes_no_settings(0, "No".into()).unwrap();
+        let mut draft = State::new(&definitions);
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl("boolean-settings-default")
+        ));
+        assert!(matches!(
+            draft.key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Tab),
+                keyboard::Modifiers::default()
+            ),
+            Some(Event::BooleanSettings(
+                boolean_settings::Event::FocusDefault
+            ))
+        ));
+        draft.update(Event::BooleanSettings(boolean_settings::Event::Default(
+            "maybe".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::BooleanSettings(boolean_settings::Event::Save)),
+            Outcome::None
+        ));
+        assert!(draft.boolean_settings.is_some());
+        assert_eq!(draft.rows[0].default_value, "No");
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            draft.update(Event::BooleanSettings(boolean_settings::Event::Cancel)),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(draft.rows[0].default_value, "No");
+
+        draft.update(Event::OpenTypeSettings(0));
+        draft.update(Event::BooleanSettings(boolean_settings::Event::Default(
+            " true ".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::BooleanSettings(boolean_settings::Event::Save)),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(draft.rows[0].default_value, "Yes");
+        assert_eq!(definitions.as_slice()[0].default_value, "No");
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+            panic!("valid Boolean settings should save: {:?}", draft.error);
+        };
+        assert_eq!(saved.as_slice()[0].kind, AttributeType::YesNo);
+        assert_eq!(saved.as_slice()[0].default_value, "Yes");
+    }
+
+    #[test]
+    fn integer_settings_opens_for_clicked_row_without_prior_selection() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Text").unwrap();
+        definitions.insert_text(1, "Count").unwrap();
+        definitions
+            .set_integer_settings(1, Some(2), None, "3".into())
+            .unwrap();
+        let mut draft = State::new(&definitions);
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(0)),
+            Outcome::None
+        ));
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(99)),
+            Outcome::None
+        ));
+        assert!(draft.integer_settings.is_none());
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(1)),
+            Outcome::FocusControl("integer-settings-min")
+        ));
+        assert_eq!(draft.selected, Some(1));
+        draft.update(Event::IntegerSettings(integer_settings::Event::Maximum(
+            "5".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            Outcome::FocusName(1)
+        ));
+        assert_eq!(draft.rows[1].integer_max, "5");
+        assert!(matches!(
+            draft.key_event(
+                &keyboard::Key::Named(keyboard::key::Named::F3),
+                keyboard::Modifiers::default()
+            ),
+            Some(Event::OpenTypeSettings(1))
+        ));
+    }
+
+    #[test]
+    fn integer_settings_dialog_stages_valid_changes_and_discards_cancelled_edits() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Count").unwrap();
+        definitions
+            .set_integer_settings(0, Some(0), Some(10), "2".into())
+            .unwrap();
+        let mut draft = State::new(&definitions);
+        draft.update(Event::Select(0));
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl("integer-settings-min")
+        ));
+        assert!(matches!(
+            draft.key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Tab),
+                keyboard::Modifiers::default()
+            ),
+            Some(Event::IntegerSettings(integer_settings::Event::MoveFocus(
+                false
+            )))
+        ));
+        assert!(matches!(
+            draft.update(Event::IntegerSettings(integer_settings::Event::MoveFocus(
+                false
+            ))),
+            Outcome::MoveIntegerFocus(false)
+        ));
+        draft.update(Event::IntegerSettings(integer_settings::Event::Minimum(
+            "4".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            Outcome::None
+        ));
+        assert!(draft.integer_settings.is_some());
+        assert_eq!(draft.rows[0].integer_min, "0");
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            draft.update(Event::IntegerSettings(integer_settings::Event::Cancel)),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(draft.rows[0].integer_min, "0");
+
+        draft.update(Event::OpenTypeSettings(0));
+        draft.update(Event::IntegerSettings(integer_settings::Event::Minimum(
+            "4".into(),
+        )));
+        draft.update(Event::IntegerSettings(integer_settings::Event::Default(
+            " 05 ".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(draft.rows[0].integer_min, "4");
+        assert_eq!(draft.rows[0].default_value, "5");
+        assert_eq!(definitions.as_slice()[0].default_value, "2");
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+            panic!("valid integer settings should save: {:?}", draft.error);
+        };
+        assert_eq!(
+            saved.as_slice()[0].kind,
+            AttributeType::Integer {
+                min: Some(4),
+                max: Some(10)
+            }
+        );
+        assert_eq!(saved.as_slice()[0].default_value, "5");
+    }
 
     #[test]
     fn choice_draft_validates_and_round_trips() {

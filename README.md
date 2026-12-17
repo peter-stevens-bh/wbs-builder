@@ -190,9 +190,15 @@ Saving rejects constraints that existing work packages violate and identifies
 their codes. Invalid workbook values use the configured default.
 Yes/No values use checkboxes in the grid and whole-package editor. Their default
 is No. Empty values remain empty until edited; `1`/`true` convert to Yes and
-`0`/`false` to No when changing types or importing.
+`0`/`false` to No when changing types or importing. Choose **Edit...** in the
+Yes/No row's Settings column, click its default cell, or select it and press F3
+to edit the default in a dialog. Apply stages the change for the parent Save.
 Integer attributes accept signed 64-bit whole numbers and optional inclusive
-minimum and maximum values. Empty values are allowed.
+minimum and maximum values. Empty values are allowed. Choose **Edit...** in
+the Integer row's Settings column, click one of its parameter cells, or select
+it and press F3 to edit its bounds and default in a dialog. **Apply** stages
+the settings; save the definitions dialog to commit them, or cancel either
+dialog to discard its changes.
 Number attributes have optional inclusive bounds and 0–9 decimal places
 (default 2). Values round to the nearest configured precision, with midpoints
 away from zero. The original and rounded values must both fit the range.

@@ -47,6 +47,12 @@ impl WorkspaceState {
             definitions_editor::Outcome::FocusName(index) => {
                 iced::widget::operation::focus(format!("definition-input-{index}"))
             }
+            definitions_editor::Outcome::FocusControl(id) => iced::widget::operation::focus(id),
+            definitions_editor::Outcome::MoveIntegerFocus(reverse) => {
+                crate::ui::components::stdwidget_integer_settings::move_focus(reverse)
+                    .map(definitions_editor::Event::IntegerSettings)
+                    .map(Message::Definition)
+            }
             definitions_editor::Outcome::Cancel => {
                 self.handle_modal_action(Action::CloseAttributes)
             }
