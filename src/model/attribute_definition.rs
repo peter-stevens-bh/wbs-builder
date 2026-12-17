@@ -1,9 +1,12 @@
 //! Defines attribute identities, types, settings, and value validation.
 
 mod boolean;
+mod choice;
 mod integer;
 
 pub use boolean::{BooleanSettings, BooleanSettingsDraft, BooleanType};
+use choice::ChoiceSettingsError;
+pub use choice::{ChoiceSettings, ChoiceSettingsDraft, ChoiceType};
 use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
 
@@ -321,41 +324,26 @@ impl AttributeDefinitions {
             .definitions
             .get_mut(index)
             .ok_or_else(|| format!("Invalid attribute index {index}."))?;
-        if choices.is_empty() {
-            return Err(format!(
-                "'{}': at least one choice is required.",
-                definition.name
-            ));
-        }
-        let mut seen = HashSet::new();
-        let mut normalized = Vec::with_capacity(choices.len());
-        for choice in choices {
-            let choice = choice.trim();
-            if choice.is_empty() || choice.contains(',') {
-                return Err(format!(
-                    "'{}': choices must be non-empty and cannot contain commas.",
-                    definition.name
-                ));
-            }
-            if !seen.insert(
-                icu_casemap::CaseMapper::new()
-                    .fold_string(choice)
-                    .into_owned(),
-            ) {
-                return Err(format!(
-                    "'{}': duplicate choice '{choice}'.",
-                    definition.name
-                ));
-            }
-            normalized.push(choice.to_owned());
-        }
+        let mut choice = ChoiceType::default();
+        choice
+            .load_settings_detailed(ChoiceSettings {
+                choices,
+                default_value,
+            })
+            .map_err(|error| match error {
+                ChoiceSettingsError::InvalidChoices(error) => {
+                    format!("'{}': {error}", definition.name)
+                }
+                ChoiceSettingsError::InvalidDefault(error) => {
+                    format!("'{}' default: {error}", definition.name)
+                }
+            })?;
+        let settings = choice.settings();
         let mut candidate = definition.clone();
         candidate.kind = AttributeType::Choice {
-            choices: normalized,
+            choices: settings.choices,
         };
-        candidate.default_value = candidate
-            .normalize_value(&default_value)
-            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        candidate.default_value = settings.default_value;
         *definition = candidate;
         Ok(())
     }
@@ -541,17 +529,7 @@ impl AttributeDefinition {
                 return Ok(rounded.to_string());
             }
             AttributeType::Choice { choices } => {
-                let value = value.trim();
-                if value.is_empty() {
-                    return Ok(String::new());
-                }
-                let mapper = icu_casemap::CaseMapper::new();
-                let folded = mapper.fold_string(value);
-                return choices
-                    .iter()
-                    .find(|choice| mapper.fold_string(choice) == folded)
-                    .cloned()
-                    .ok_or_else(|| "value is not one of the configured choices.".to_owned());
+                return ChoiceType::normalize_choices(choices, value);
             }
         }
         Ok(value.to_owned())

@@ -211,7 +211,10 @@ the device or browser locale. Values may be entered with or without the displaye
 currency marker and round with midpoints away from zero. Currency has no range settings.
 Choice definitions require a comma-separated list of non-empty, distinct choices.
 Choices and entered values are trimmed, matched case-insensitively, and stored
-using the configured spelling. Select **(empty)** in either value editor to clear a choice.
+using the configured spelling. Choose **Edit...** in the Choice row's Settings
+column, click its Choices or Default cell, or select it and press F3 to edit
+choices and the default in a dialog. Apply stages changes for the parent Save.
+Select **(empty)** in either value editor to clear a choice.
 Choice pick lists currently require pointer or touch interaction; keyboard selection is
 not supported by the Iced pick-list control.
 Workbook import retains existing definitions and their IDs in order, and appends

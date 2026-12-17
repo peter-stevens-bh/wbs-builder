@@ -53,6 +53,11 @@ impl WorkspaceState {
                     .map(definitions_editor::Event::IntegerSettings)
                     .map(Message::Definition)
             }
+            definitions_editor::Outcome::MoveChoiceFocus => {
+                crate::ui::components::stdwidget_choice_settings::move_focus()
+                    .map(definitions_editor::Event::ChoiceSettings)
+                    .map(Message::Definition)
+            }
             definitions_editor::Outcome::Cancel => {
                 self.handle_modal_action(Action::CloseAttributes)
             }

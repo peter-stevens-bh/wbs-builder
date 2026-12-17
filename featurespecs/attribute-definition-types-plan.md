@@ -38,11 +38,11 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
 
 | Skill concern | Current implementation | Impact |
 | --- | --- | --- |
-| Types and settings | [`AttributeType`](../src/model/attribute_definition.rs) has Text, Yes/No, Integer, Number, Currency and Choice variants. Integer and Yes/No delegate settings and normalization to their own implementations; the other types remain in the shared file. Choice is a single selection; Text and Yes/No are the closest equivalents to string and boolean. | Refactor the remaining types one at a time into individual implementations, preserving behavior. Additional types such as Date follow later. |
+| Types and settings | [`AttributeType`](../src/model/attribute_definition.rs) has Text, Yes/No, Integer, Number, Currency and Choice variants. Integer, Yes/No and Choice delegate settings and normalization to their own implementations; the other types remain in the shared file. Choice is a single selection; Text and Yes/No are the closest equivalents to string and boolean. | Refactor the remaining types one at a time into individual implementations, preserving behavior. Additional types such as Date follow later. |
 | Definitions and identity | [`AttributeDefinition`](../src/model/attribute_definition.rs) combines a unique ID, name, type and settings, visibility and default. [`AttributeDefinitions`](../src/model/attribute_definition.rs) maintains their order and checks trimmed, nonempty, case-sensitive unique names. | Retain settings per attribute definition and allow different definitions to use the same scalar type independently. No separate configured-type catalog or type IDs are needed. |
 | Type behavior | [`normalize_value`](../src/model/attribute_definition.rs) and settings methods implement validation and normalization independently of Iced. Type-specific presentation and input also occur in the [definitions editor](../src/ui/components/stdwidget_attribute_editor.rs), [value editor](../src/ui/components/stdwidget_value_editor.rs), [WBS table](../src/ui/components/stdwidget_wbs_table.rs) and [locale adapter](../src/ui/number_locale.rs). | Give each type its own implementation of a shared, UI-independent trait for loading and retrieving settings, creating editable settings state, and validating values. An Iced adapter renders the type-specific child dialog. Avoid a second source of validation; review workbook import and undo. |
-| File organization | The shared definitions are in [`attribute_definition.rs`](../src/model/attribute_definition.rs); Integer and Boolean have their own files in the corresponding folder. | Move each remaining type's implementation into its own Rust source file in that folder while preserving the public model exports. This does not require separate persisted files. |
-| Edit UI | The [definitions editor](../src/ui/components/stdwidget_attribute_editor.rs) is a wide, horizontally scrolling table with staged Save/Cancel and error feedback. Integer and Yes/No have temporary child settings dialogs. | Replace the current definitions editor with a new one. Give type-specific settings a vertical label/input layout, clear type identification, validation and help. Preserve existing definition-management capabilities, accessibility, modal behavior and staged Save/Cancel, not the current layout or implementation. |
+| File organization | The shared definitions are in [`attribute_definition.rs`](../src/model/attribute_definition.rs); Integer, Boolean and Choice have their own files in the corresponding folder. | Move each remaining type's implementation into its own Rust source file in that folder while preserving the public model exports. This does not require separate persisted files. |
+| Edit UI | The [definitions editor](../src/ui/components/stdwidget_attribute_editor.rs) is a wide, horizontally scrolling table with staged Save/Cancel and error feedback. Integer, Yes/No and Choice have temporary child settings dialogs. | Replace the current definitions editor with a new one. Give type-specific settings a vertical label/input layout, clear type identification, validation and help. Preserve existing definition-management capabilities, accessibility, modal behavior and staged Save/Cancel, not the current layout or implementation. |
 | Existing data | The [WBS](../src/model/work_breakdown_structure.rs) validates existing values before applying changed definitions and reports affected package codes. [ProjectState](../src/app/project.rs) applies changes transactionally and updates compatible undo history. Imported invalid values use defaults. | Keep definition changes atomic and retain IDs, values, normalization and applicable undo. Validate affected work-package values for the changed definition without altering other definitions of the same type. |
 | Removal | The current dialog confirms removal of an attribute definition **and its work-package values**; the [existing spec](attribute_editor.md) explicitly requires this. The skill prohibits deleting an in-use **type**. | These are different operations: preserve confirmed attribute-definition removal. The application has no user-facing operation to delete a scalar type; any future type-removal operation must honor the in-use restriction. |
 | Documentation and impact | The [README](../README.md) explains current settings and conversion behavior; definitions have no user-facing description field. There is no pre-save impact preview. | Provide contextual parameter guidance. Decide whether user-authored descriptions and an impact summary are required, and define their storage and behavior before adding them. The skill says to *consider* a preview, not that it is mandatory. |
@@ -64,8 +64,8 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
    interaction details, description fields, help text versus tooltips and
    impact preview remain to be designed. Preserve keyboard accessibility and
    focus behavior.
-   The Integer and Yes/No settings dialogs are temporarily opened from the
-   current editor and will move to the replacement editor.
+   The Integer, Yes/No and Choice settings dialogs are temporarily opened from
+   the current editor and will move to the replacement editor.
 4. **Type names — decided:** Future JSON definitions refer to the scalar type
    by a descriptive name included in each definition. The developer is
    responsible for keeping published type names stable. The names above are
@@ -111,12 +111,12 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
 
    This introduces no persistence or new supported types.
 
-   **Progress:** The previous file-only split was discarded. Integer and
-   Boolean implement the shared trait and have temporary settings dialogs in
-   the current editor. The other types still use the existing implementation
+   **Progress:** The previous file-only split was discarded. Integer, Boolean
+   and Choice implement the shared trait and have temporary settings dialogs
+   in the current editor. The other types still use the existing implementation
    and have not yet been migrated. The agreed stable names are `text`,
-   `boolean`, `integer`, `number`, `currency` and `choice`; Integer and
-   Boolean expose their names so far.
+   `boolean`, `integer`, `number`, `currency` and `choice`; the migrated types
+   expose their names.
    The Rust tests and strict native and WebAssembly Clippy checks pass.
    Interactive verification of the child dialogs is still outstanding.
 

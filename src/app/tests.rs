@@ -2272,13 +2272,19 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
 
 #[test]
 fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
+    use crate::ui::components::stdwidget_choice_settings as choice_settings;
+
     let mut app = attribute_app();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     for event in [
         definitions_editor::Event::Insert,
         definitions_editor::Event::Name(2, "Status".into()),
         definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Choice),
-        definitions_editor::Event::Choices(2, "Open, Done".into()),
+        definitions_editor::Event::OpenTypeSettings(2),
+        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Choices(
+            "Open, Done".into(),
+        )),
+        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Save),
         definitions_editor::Event::Insert,
         definitions_editor::Event::Name(3, "Amount".into()),
         definitions_editor::Event::Kind(3, definitions_editor::DraftKind::Integer),

@@ -73,9 +73,9 @@ New iced components should be componentized using port/adapter. See wbs_table
   whole numbers. Empty Yes/No values remain empty until edited; an unchecked
   checkbox represents both empty and No, and new Yes/No definitions default to No.
 - Default values are configured per attribute. As a temporary step toward the
-  replacement editor, Integer settings and Yes/No defaults are edited in a
-  child dialog opened using the row's Settings button or parameter cells, or
-  F3 for the selected row; Apply stages them and the parent Save commits them.
+  replacement editor, Integer, Yes/No and Choice settings are edited in a child
+  dialog opened using the row's Settings button or parameter cells, or F3 for
+  the selected row; Apply stages them and the parent Save commits them.
 - Integer values can be converted to Number and Currency. For conversion to
   Yes/No, `1` and `true` convert to Yes, while `0` and `false` convert to No.
 - JSON import and export cover complete definitions, including their attribute

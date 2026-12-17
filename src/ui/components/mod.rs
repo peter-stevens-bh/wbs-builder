@@ -3,6 +3,7 @@
 pub(crate) mod stdwidget_attribute_editor;
 pub(crate) mod stdwidget_boolean_settings;
 pub(crate) mod stdwidget_choice;
+pub(crate) mod stdwidget_choice_settings;
 pub(crate) mod stdwidget_integer_settings;
 pub(crate) mod stdwidget_menu_bar;
 pub(crate) mod stdwidget_table;
