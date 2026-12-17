@@ -1,13 +1,14 @@
 //! Tests application message routing, workspace behavior, and feature integration.
 
 use super::*;
+use crate::app::workspace::import::ImportStatus;
 use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::components::stdwidget_value_editor::{self as value_editor, Event as ValueEvent};
 use crate::ui::components::stdwidget_wbs_table as wbs_table;
 use crate::ui::components::stdwidget_wbs_table::{ContextMenuEvent, Event as TableEvent};
-use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ViewMode};
+use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use crate::view::{Event as ViewEvent, org_chart};
 use iced::{Point, keyboard, mouse};
 
@@ -107,12 +108,12 @@ fn failed_import_preserves_existing_work_packages() {
     app.workspace
         .apply_import_result(Err("Selected file could not be read.".to_owned()));
     assert_eq!(app.workspace.project.wbs, before);
-    assert_eq!(app.workspace.import_status, ImportStatus::Error);
-    assert!(app.workspace.import_error.is_some());
+    assert_eq!(app.workspace.import.status, ImportStatus::Error);
+    assert!(app.workspace.import.error.is_some());
     app.workspace
         .apply_import_result(Ok(b"not a workbook".to_vec()));
     assert_eq!(app.workspace.project.wbs, before);
-    assert_eq!(app.workspace.import_status, ImportStatus::Error);
+    assert_eq!(app.workspace.import.status, ImportStatus::Error);
 }
 
 fn attribute_app() -> App {
@@ -682,19 +683,70 @@ fn import_request_task_and_completion_route_through_workspace() {
         )),
     )));
     assert_eq!(request.units(), 1);
-    assert_eq!(app.workspace.import_status, ImportStatus::Idle);
+    assert_eq!(app.workspace.import.status, ImportStatus::Idle);
 
     let picker = app.update(Message::Workspace(workspace::Message::OpenImport));
     assert_eq!(picker.units(), 1);
-    assert_eq!(app.workspace.import_status, ImportStatus::Reading);
-    let _ = app.update(Message::Workspace(workspace::Message::ImportSelected(Err(
-        "No workbook was selected.".into(),
-    ))));
-    assert_eq!(app.workspace.import_status, ImportStatus::Error);
+    assert_eq!(app.workspace.import.status, ImportStatus::Reading);
+    let request = app.workspace.import.active_request();
+    let _ = app.update(Message::Workspace(workspace::Message::Import(
+        workspace::import::Event::Completed(request, Err("No workbook was selected.".into())),
+    )));
+    assert_eq!(app.workspace.import.status, ImportStatus::Error);
     assert_eq!(
-        app.workspace.import_error.as_deref(),
+        app.workspace.import.error.as_deref(),
         Some("No workbook was selected.")
     );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn import_ignores_stale_completions_while_a_new_request_is_active() {
+    let mut app = attribute_app();
+    let original = app.workspace.project.wbs.clone();
+    let _ = app.workspace.import.start();
+    let first = app.workspace.import.active_request();
+    assert!(app.workspace.import.start().is_none());
+    let _ = app.update(Message::Workspace(workspace::Message::Import(
+        workspace::import::Event::Completed(first, Err("cancelled".into())),
+    )));
+    let _ = app.workspace.import.start();
+    let second = app.workspace.import.active_request();
+    assert_ne!(first, second);
+
+    let _ = app.update(Message::Workspace(workspace::Message::Import(
+        workspace::import::Event::Completed(
+            first,
+            Ok(include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/test_resources/import_valid.xlsx"
+            ))
+            .to_vec()),
+        ),
+    )));
+    assert_eq!(app.workspace.project.wbs, original);
+    assert_eq!(app.workspace.import.status, ImportStatus::Reading);
+    assert_eq!(app.workspace.import.active_request(), second);
+
+    let _ = app.update(Message::Workspace(workspace::Message::Import(
+        workspace::import::Event::Completed(second, Err("read failed".into())),
+    )));
+    assert_eq!(app.workspace.import.error.as_deref(), Some("read failed"));
+    assert_eq!(app.workspace.project.wbs, original);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn import_completion_is_not_dropped_by_definition_modal() {
+    let mut app = attribute_app();
+    let _ = app.workspace.import.start();
+    let request = app.workspace.import.active_request();
+    app.workspace.shell.attributes_open = true;
+    let _ = app.update(Message::Workspace(workspace::Message::Import(
+        workspace::import::Event::Completed(request, Err("cancelled".into())),
+    )));
+    assert_eq!(app.workspace.import.status, ImportStatus::Error);
+    assert_eq!(app.workspace.import.error.as_deref(), Some("cancelled"));
 }
 
 #[test]
@@ -720,15 +772,19 @@ fn definition_focus_and_pointer_release_tasks_reach_app() {
 #[test]
 fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
-    app.workspace.import_status = ImportStatus::Reading;
-    let _ = app.update(Message::Workspace(workspace::Message::ImportSelected(Ok(
-        include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/test_resources/import_valid.xlsx"
-        ))
-        .to_vec(),
-    ))));
-    assert_eq!(app.workspace.import_status, ImportStatus::Imported);
+    let _ = app.workspace.import.start();
+    let request = app.workspace.import.active_request();
+    let _ = app.update(Message::Workspace(workspace::Message::Import(
+        workspace::import::Event::Completed(
+            request,
+            Ok(include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/test_resources/import_valid.xlsx"
+            ))
+            .to_vec()),
+        ),
+    )));
+    assert_eq!(app.workspace.import.status, ImportStatus::Imported);
     assert_eq!(
         app.workspace.project.wbs.as_ref().unwrap().iter().count(),
         2
@@ -738,13 +794,14 @@ fn native_file_selection_imports_and_preserves_the_wbs_on_cancel_or_failure() {
         "No workbook was selected.",
         "The selected workbook could not be read.",
     ] {
-        app.workspace.import_status = ImportStatus::Reading;
-        let _ = app.update(Message::Workspace(workspace::Message::ImportSelected(Err(
-            error.to_owned(),
-        ))));
+        let _ = app.workspace.import.start();
+        let request = app.workspace.import.active_request();
+        let _ = app.update(Message::Workspace(workspace::Message::Import(
+            workspace::import::Event::Completed(request, Err(error.to_owned())),
+        )));
         assert_eq!(app.workspace.project.wbs, before);
-        assert_eq!(app.workspace.import_status, ImportStatus::Error);
-        assert_eq!(app.workspace.import_error.as_deref(), Some(error));
+        assert_eq!(app.workspace.import.status, ImportStatus::Error);
+        assert_eq!(app.workspace.import.error.as_deref(), Some(error));
     }
 }
 
@@ -2730,7 +2787,7 @@ fn workbook_import_matches_current_names_after_rename() {
         "/test_resources/import_valid.xlsx"
     ))
     .to_vec()));
-    assert_eq!(app.workspace.import_status, ImportStatus::Imported);
+    assert_eq!(app.workspace.import.status, ImportStatus::Imported);
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute_names(), ["Title", "Description", "Abstract"]);
     assert_eq!(wbs.definitions().as_slice()[0].id, renamed_id);
@@ -2976,7 +3033,7 @@ fn nested_menu_messages_reach_workspace_and_respect_import_guard() {
     use crate::ui::components::stdwidget_menu_bar;
 
     let mut app = attribute_app();
-    app.workspace.import_status = ImportStatus::Reading;
+    app.workspace.import.status = ImportStatus::Reading;
     for action in [
         Action::Toggle(MenuId::Edit),
         Action::Execute(CommandId::Attributes),
@@ -2992,7 +3049,7 @@ fn nested_menu_messages_reach_workspace_and_respect_import_guard() {
         Some("Wait for the workbook import to finish.")
     );
 
-    app.workspace.import_status = ImportStatus::Idle;
+    app.workspace.import.status = ImportStatus::Idle;
     let event = ViewEvent::Menu(stdwidget_menu_bar::Message::Action(Action::Execute(
         CommandId::Attributes,
     )));

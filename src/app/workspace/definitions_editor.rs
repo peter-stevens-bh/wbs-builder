@@ -1,10 +1,11 @@
 //! Coordinates the definitions editor with workspace state and focus.
 
+use super::import::ImportStatus;
 use super::{Message, Workspace, WorkspaceState};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
-use crate::ui::{Action, FocusTarget, ImportStatus};
+use crate::ui::{Action, FocusTarget};
 use iced::Task;
 
 impl WorkspaceState {
@@ -13,7 +14,7 @@ impl WorkspaceState {
         if self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
-        if self.import_status == ImportStatus::Reading {
+        if self.import.status == ImportStatus::Reading {
             self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
             return Task::none();
         }

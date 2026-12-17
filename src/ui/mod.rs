@@ -153,14 +153,6 @@ pub(crate) enum Action {
     FocusLeft,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum ImportStatus {
-    #[default]
-    Idle,
-    Reading,
-    Imported,
-    Error,
-}
 pub(crate) mod components;
 pub(crate) mod number_locale;
 pub(crate) mod style;

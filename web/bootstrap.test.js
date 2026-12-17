@@ -1,6 +1,64 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createController, suppressCanvasContextMenu } = require("./bootstrap.js");
+const { createController, suppressCanvasContextMenu, selectWorkbook } = require("./bootstrap.js");
+
+test("workbook picker reports cancellation and ignores late events", () => {
+  const input = { value: "old", files: [], click() {} };
+  const errors = [];
+  selectWorkbook(input, () => { throw new Error("unexpected reader"); }, () => assert.fail(), error => errors.push(error));
+  const change = input.onchange;
+  input.oncancel();
+  change();
+  assert.deepEqual(errors, ["No workbook was selected."]);
+  assert.equal(input.onchange, null);
+  assert.equal(input.oncancel, null);
+});
+
+test("workbook picker reports read success and failure exactly once", () => {
+  for (const outcome of ["success", "error", "abort"]) {
+    const input = { value: "", files: [{ name: "work.xlsx" }], click() {} };
+    const results = [];
+    const reader = { result: new Uint8Array([1, 2]).buffer, readAsArrayBuffer() {} };
+    selectWorkbook(input, () => reader, bytes => results.push([...bytes]), error => results.push(error));
+    input.onchange();
+    if (outcome !== "success") {
+      reader[outcome === "error" ? "onerror" : "onabort"]();
+      reader.onload();
+      assert.deepEqual(results, ["The selected file could not be read."]);
+    } else {
+      reader.onload();
+      reader.onerror();
+      assert.deepEqual(results, [[1, 2]]);
+    }
+  }
+});
+
+test("workbook picker rejects unsupported files and picker failures", () => {
+  const errors = [];
+  const input = { value: "", files: [{ name: "notes.txt" }], click() {} };
+  selectWorkbook(input, () => assert.fail(), () => assert.fail(), error => errors.push(error));
+  input.onchange();
+  assert.match(errors[0], /Unsupported file/);
+  input.click = () => { throw new Error("blocked"); };
+  selectWorkbook(input, () => assert.fail(), () => assert.fail(), error => errors.push(error));
+  assert.match(errors[1], /could not be opened.*blocked/);
+});
+
+test("late reader completion cannot call back into a later picker request", () => {
+  const input = { value: "", files: [{ name: "work.xlsx" }], click() {} };
+  const first = [];
+  const second = [];
+  const reader = { result: new Uint8Array([1]).buffer, readAsArrayBuffer() {} };
+  selectWorkbook(input, () => reader, bytes => first.push(bytes), error => first.push(error));
+  input.onchange();
+  input.oncancel();
+  selectWorkbook(input, () => assert.fail(), () => assert.fail(), error => second.push(error));
+  reader.onload();
+  assert.deepEqual(first, ["No workbook was selected."]);
+  assert.deepEqual(second, []);
+  input.oncancel();
+  assert.deepEqual(second, ["No workbook was selected."]);
+});
 
 test("the browser context menu is suppressed only on the app canvas", () => {
   for (const tagName of ["CANVAS", "BUTTON"]) {

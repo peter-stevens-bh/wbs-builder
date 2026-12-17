@@ -38,8 +38,47 @@
     if (event.target && event.target.tagName === "CANVAS") event.preventDefault();
   }
 
+  function selectWorkbook(input, createReader, onBytes, onError) {
+    let settled = false;
+    function finish(callback, value) {
+      if (settled) return;
+      settled = true;
+      input.onchange = null;
+      input.oncancel = null;
+      callback(value);
+    }
+
+    input.value = "";
+    input.oncancel = () => finish(onError, "No workbook was selected.");
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (!file) {
+        finish(onError, "No workbook was selected.");
+        return;
+      }
+      if (!/\.(xls|xlsx)$/i.test(file.name)) {
+        finish(onError, "Unsupported file. Select an .xls or .xlsx workbook.");
+        return;
+      }
+      try {
+        const reader = createReader();
+        reader.onload = () => finish(onBytes, new Uint8Array(reader.result));
+        reader.onerror = () => finish(onError, "The selected file could not be read.");
+        reader.onabort = () => finish(onError, "The selected file could not be read.");
+        reader.readAsArrayBuffer(file);
+      } catch (error) {
+        finish(onError, `The selected file could not be read: ${error}`);
+      }
+    };
+    try {
+      input.click();
+    } catch (error) {
+      finish(onError, `The workbook picker could not be opened: ${error}`);
+    }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { createController, suppressCanvasContextMenu };
+    module.exports = { createController, suppressCanvasContextMenu, selectWorkbook };
   }
 
   if (typeof window === "undefined") return;
@@ -47,24 +86,7 @@
   window.addEventListener("contextmenu", suppressCanvasContextMenu);
 
   window.wbsSelectFile = (onBytes, onError) => {
-    const input = document.getElementById("wbs-file-input");
-    input.value = "";
-    input.onchange = () => {
-      const file = input.files && input.files[0];
-      if (!file) {
-        onError("No workbook was selected.");
-        return;
-      }
-      if (!/\.(xls|xlsx)$/i.test(file.name)) {
-        onError("Unsupported file. Select an .xls or .xlsx workbook.");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => onBytes(new Uint8Array(reader.result));
-      reader.onerror = () => onError("The selected file could not be read.");
-      reader.readAsArrayBuffer(file);
-    };
-    input.click();
+    selectWorkbook(document.getElementById("wbs-file-input"), () => new FileReader(), onBytes, onError);
   };
 
   const status = document.getElementById("boot-status");

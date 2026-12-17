@@ -1,53 +1,92 @@
-//! Coordinates workbook selection, parsing, and import results in the workspace.
+//! Owns workbook import status and coordinates platform picker completions.
 
-use super::{Message, Workspace, WorkspaceState};
 use crate::import::parse_xls;
 use crate::model::WorkBreakdownStructure;
-use crate::ui::ImportStatus;
 use iced::Task;
 
-impl WorkspaceState {
-    /// Starts a workbook import if one is not already in progress.
-    pub(in crate::app) fn open_import(&mut self) -> Task<Message> {
-        if self.import_status == ImportStatus::Reading {
-            return Task::none();
+/// The current stage of the workspace's import workflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ImportStatus {
+    #[default]
+    Idle,
+    Reading,
+    Imported,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Event {
+    Completed(u64, Result<Vec<u8>, String>),
+}
+
+#[derive(Default)]
+pub(crate) struct ImportState {
+    pub(crate) status: ImportStatus,
+    pub(crate) error: Option<String>,
+    next_request: u64,
+    active_request: Option<u64>,
+}
+
+impl ImportState {
+    /// Starts a picker request unless an import is already active.
+    pub(in crate::app) fn start(&mut self) -> Option<Task<Event>> {
+        if self.active_request.is_some() {
+            return None;
         }
-        self.shell.menu.open_menu = None;
-        self.import_status = ImportStatus::Reading;
+        self.next_request = self
+            .next_request
+            .checked_add(1)
+            .expect("import request counter exhausted");
+        let request = self.next_request;
+        self.active_request = Some(request);
+        self.status = ImportStatus::Reading;
         #[cfg(target_arch = "wasm32")]
         {
-            crate::startup::open_file_picker();
-            Task::none()
+            crate::startup::open_file_picker(request);
+            Some(Task::none())
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Task::perform(crate::startup::pick_workbook(), Message::ImportSelected)
+            Some(Task::perform(
+                crate::startup::pick_workbook(),
+                move |result| Event::Completed(request, result),
+            ))
         }
     }
 
-    /// Parses the selected bytes and records an import result or error.
-    pub(crate) fn apply_import_result(&mut self, result: Result<Vec<u8>, String>) {
-        match result
-            .and_then(|bytes| parse_xls(&bytes).map_err(|error| error.to_string()))
-            .and_then(|imported| self.apply_imported_wbs(imported.wbs))
-        {
-            Ok(()) => {}
-            Err(error) => {
-                self.import_status = ImportStatus::Error;
-                self.import_error = Some(error);
-            }
-        }
-    }
-
-    /// Installs an imported WBS and closes any active value editor.
-    pub(in crate::app) fn apply_imported_wbs(
+    /// Accepts only the active request and parses its workbook bytes.
+    pub(super) fn complete(
         &mut self,
-        wbs: WorkBreakdownStructure,
-    ) -> Result<(), String> {
-        self.import(wbs)?;
-        if self.value_editor.draft.is_some() {
-            self.close_attribute_editor();
+        request: u64,
+        result: Result<Vec<u8>, String>,
+    ) -> Option<Result<WorkBreakdownStructure, String>> {
+        if self.active_request != Some(request) {
+            eprintln!("Ignoring stale workbook import completion {request}.");
+            return None;
         }
-        Ok(())
+        self.active_request = None;
+        Some(result.and_then(|bytes| {
+            parse_xls(&bytes)
+                .map(|imported| imported.wbs)
+                .map_err(|error| error.to_string())
+        }))
+    }
+
+    /// Records a successfully installed work breakdown.
+    pub(super) fn succeeded(&mut self) {
+        self.status = ImportStatus::Imported;
+        self.error = None;
+    }
+
+    /// Records a picker, parse, or project import error.
+    pub(super) fn failed(&mut self, error: String) {
+        self.status = ImportStatus::Error;
+        self.error = Some(error);
+    }
+
+    #[cfg(test)]
+    /// Returns the active request ID for routing tests.
+    pub(in crate::app) fn active_request(&self) -> u64 {
+        self.active_request.expect("an import is active")
     }
 }

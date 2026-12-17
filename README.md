@@ -158,7 +158,8 @@ row contains column headers:
 Packages are sorted into numeric preorder without changing their attribute-value alignment.
 **File > Import** opens a native Excel file picker in the desktop application and the
 browser file picker on the web. Cancellation or read failures are reported without
-discarding the current WBS.
+discarding the current WBS. Browser cancellation requires the file input's `cancel`
+event; if a browser does not emit it, the import can remain in progress.
 
 ## Editing Attributes
 

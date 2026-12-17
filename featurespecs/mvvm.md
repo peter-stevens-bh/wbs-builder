@@ -183,3 +183,29 @@ races, subscription identity and browser callback lifetime.
 - `cargo fmt --all -- --check`, `cargo test --locked` (159 tests), strict native
   and WebAssembly Clippy, and native and WebAssembly builds passed. No new
   interactive verification was performed; the limitations in step 2 remain.
+
+## Step 5: import effects (in progress)
+
+- [ImportState](../src/app/workspace/import.rs) owns import status, errors and
+  request identity. Native picker tasks and browser callbacks return identified
+  completions; stale or duplicate completions cannot replace a newer project.
+  The workspace installs successful imports and coordinates table and editor
+  state. Completion messages are not dropped by the definitions-modal guard.
+- The browser picker now reports the file input's `cancel` event, clears its
+  handlers after completion and retains Rust callbacks only until the result is
+  polled. JavaScript guards against late reader callbacks. Cancellation remains
+  an error message, matching the native behavior. A browser that does not emit
+  the file input's `cancel` event may leave the import in progress.
+- Workbook parsing still runs in the update path on both platforms. Native
+  file selection and reading use `spawn_blocking`, but the parsed WBS contains
+  `tree-struct` nodes with `NonNull` parent pointers, so moving the finished
+  tree between threads is not a straightforward `Send` task. A future change
+  could parse into a transferable intermediate representation before building
+  the tree on the UI thread; browser workers would require a separate adapter.
+  Neither approach was implemented or benchmarked here.
+- Formatting, `cargo test --locked` (161 tests), strict native and WebAssembly
+  Clippy, the WebAssembly build, and eight Node bootstrap tests passed. The
+  Node tests simulate picker events and late callbacks; they do not execute the
+  compiled WebAssembly or a real browser file dialog. Native and browser
+  interactive success, cancellation and repeated-import checks remain open, so
+  this step remains in progress.

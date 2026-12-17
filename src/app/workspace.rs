@@ -1,7 +1,7 @@
 //! Owns workspace state and coordinates component messages and project operations.
 
 mod definitions_editor;
-mod import;
+pub(super) mod import;
 mod table;
 mod value_editor;
 
@@ -16,9 +16,10 @@ use crate::ui::components::stdwidget_wbs_table::{self as wbs_table, WbsTable};
 use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor,
 };
-use crate::ui::{Action, CommandId, FocusTarget, ImportStatus, MenuId, ShellState, ViewMode};
+use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use crate::view::org_chart;
 use iced::{Task, keyboard};
+use import::{ImportState, ImportStatus};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
@@ -31,8 +32,7 @@ pub(crate) enum Message {
     PointerMoved(iced::Point),
     PointerReleased,
     OpenImport,
-    #[cfg(not(target_arch = "wasm32"))]
-    ImportSelected(Result<Vec<u8>, String>),
+    Import(import::Event),
     PollImport,
 }
 
@@ -51,8 +51,7 @@ pub(crate) struct WorkspaceState {
     pub(super) sync_focus: fn(ShellState),
     pub(crate) project: ProjectState,
     pub(crate) definitions_draft: Option<stdwidget_attribute_editor::State>,
-    pub(crate) import_status: ImportStatus,
-    pub(crate) import_error: Option<String>,
+    pub(crate) import: ImportState,
     pub(crate) value_editor: stdwidget_value_editor::State,
     pub(crate) attribute_error: Option<String>,
     pub(crate) table: wbs_table::State,
@@ -97,8 +96,7 @@ impl WorkspaceState {
             sync_focus,
             project,
             definitions_draft: None,
-            import_status: ImportStatus::Idle,
-            import_error: None,
+            import: ImportState::default(),
             value_editor: stdwidget_value_editor::State::default(),
             attribute_error: None,
             table: wbs_table::State::default(),
@@ -164,7 +162,7 @@ impl WorkspaceState {
         let mut pending = Task::none();
         if action == Action::Execute(CommandId::Attributes)
             && self.shell.menu.open_menu == Some(MenuId::Edit)
-            && self.import_status == ImportStatus::Reading
+            && self.import.status == ImportStatus::Reading
         {
             self.attribute_error = Some("Wait for the workbook import to finish.".to_owned());
             return ActionOutcome::Handled(Task::none());
@@ -250,6 +248,42 @@ impl WorkspaceState {
         self.shell.menu.open_menu = None;
         self.shell.menu.focused_target = Some(FocusTarget::Window(control));
     }
+
+    fn complete_import(&mut self, request: u64, result: Result<Vec<u8>, String>) {
+        let Some(result) = self.import.complete(request, result) else {
+            return;
+        };
+        let result = result.and_then(|wbs| {
+            self.import(wbs)?;
+            if self.value_editor.draft.is_some() {
+                self.close_attribute_editor();
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            self.import.failed(error);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn apply_import_result(&mut self, result: Result<Vec<u8>, String>) {
+        if self.import.status != ImportStatus::Reading {
+            let _ = self.import.start();
+        }
+        self.complete_import(self.import.active_request(), result);
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn apply_imported_wbs(
+        &mut self,
+        wbs: WorkBreakdownStructure,
+    ) -> Result<(), String> {
+        self.import(wbs)?;
+        if self.value_editor.draft.is_some() {
+            self.close_attribute_editor();
+        }
+        Ok(())
+    }
 }
 
 impl Workspace for WorkspaceState {
@@ -278,6 +312,7 @@ impl Workspace for WorkspaceState {
                 &message,
                 Message::Definition(_)
                     | Message::PollImport
+                    | Message::Import(_)
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
             )
@@ -309,17 +344,24 @@ impl Workspace for WorkspaceState {
                     Task::none()
                 }
             }
-            Message::OpenImport => self.open_import(),
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::ImportSelected(result) => {
-                self.apply_import_result(result);
+            Message::OpenImport => {
+                if let Some(task) = self.import.start() {
+                    self.shell.menu.open_menu = None;
+                    task.map(Message::Import)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::Import(import::Event::Completed(request, result)) => {
+                self.complete_import(request, result);
                 Task::none()
             }
             Message::PollImport => {
-                if let Some(result) = crate::startup::take_import_result() {
-                    self.apply_import_result(result);
+                if let Some((request, result)) = crate::startup::take_import_result() {
+                    self.update(Message::Import(import::Event::Completed(request, result)))
+                } else {
+                    Task::none()
                 }
-                Task::none()
             }
         }
     }
@@ -357,8 +399,7 @@ impl Workspace for WorkspaceState {
         self.table
             .reset(self.project.wbs.as_ref().expect("imported WBS exists"));
         self.attribute_error = None;
-        self.import_status = ImportStatus::Imported;
-        self.import_error = None;
+        self.import.succeeded();
         Ok(())
     }
 

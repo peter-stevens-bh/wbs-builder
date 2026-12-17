@@ -77,7 +77,7 @@ impl<'a> ShellView<'a> {
         let import_error = workspace
             .attribute_error
             .clone()
-            .or_else(|| workspace.import_error.clone());
+            .or_else(|| workspace.import.error.clone());
         let attribute_editor = workspace.value_editor.draft.clone();
         let definitions_draft = workspace.definitions_draft.clone();
         let attribute_error = workspace.attribute_error.clone();

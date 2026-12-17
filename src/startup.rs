@@ -9,6 +9,8 @@ mod browser {
     use std::cell::Cell;
     use wasm_bindgen::{JsCast, prelude::*};
 
+    type ImportResult = (u64, Result<Vec<u8>, String>);
+
     thread_local! {
         static TAB_EXITS: Cell<(bool, bool)> = const { Cell::new((false, false)) };
         static ENTRY_REVERSE: Cell<bool> = const { Cell::new(false) };
@@ -16,8 +18,15 @@ mod browser {
         static UNDO_SENDER: std::cell::RefCell<Option<mpsc::UnboundedSender<()>>> =
             const { std::cell::RefCell::new(None) };
         static PENDING_UNDO: std::cell::RefCell<Vec<()>> = const { std::cell::RefCell::new(Vec::new()) };
-        static IMPORT_RESULT: std::cell::RefCell<Option<Result<Vec<u8>, String>>> =
+        static IMPORT_RESULT: std::cell::RefCell<Option<ImportResult>> =
             const { std::cell::RefCell::new(None) };
+        static IMPORT_CALLBACKS: std::cell::RefCell<Option<ImportCallbacks>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    struct ImportCallbacks {
+        on_bytes: Closure<dyn FnMut(js_sys::Uint8Array)>,
+        on_error: Closure<dyn FnMut(wasm_bindgen::JsValue)>,
     }
 
     #[wasm_bindgen]
@@ -116,29 +125,40 @@ mod browser {
     }
 
     /// Starts the browser workbook picker and stores its callback result.
-    pub(super) fn open_file_picker() {
+    pub(super) fn open_file_picker(request: u64) {
         let on_bytes =
-            Closure::<dyn FnMut(js_sys::Uint8Array)>::new(|bytes: js_sys::Uint8Array| {
+            Closure::<dyn FnMut(js_sys::Uint8Array)>::new(move |bytes: js_sys::Uint8Array| {
                 IMPORT_RESULT.with(|result| {
-                    *result.borrow_mut() = Some(Ok(bytes.to_vec()));
+                    *result.borrow_mut() = Some((request, Ok(bytes.to_vec())));
                 });
             });
-        let on_error =
-            Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new(|error: wasm_bindgen::JsValue| {
+        let on_error = Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new(
+            move |error: wasm_bindgen::JsValue| {
                 IMPORT_RESULT.with(|result| {
-                    *result.borrow_mut() = Some(Err(error
-                        .as_string()
-                        .unwrap_or_else(|| "The selected file could not be read.".to_owned())));
+                    *result.borrow_mut() = Some((
+                        request,
+                        Err(error
+                            .as_string()
+                            .unwrap_or_else(|| "The selected file could not be read.".to_owned())),
+                    ));
                 });
-            });
-        select_file(on_bytes.as_ref(), on_error.as_ref());
-        on_bytes.forget();
-        on_error.forget();
+            },
+        );
+        IMPORT_CALLBACKS.with(|slot| {
+            *slot.borrow_mut() = Some(ImportCallbacks { on_bytes, on_error });
+            let callbacks = slot.borrow();
+            let callbacks = callbacks.as_ref().expect("import callbacks were stored");
+            select_file(callbacks.on_bytes.as_ref(), callbacks.on_error.as_ref());
+        });
     }
 
     /// Takes the pending browser picker result, if one is available.
-    pub(super) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
-        IMPORT_RESULT.with(|result| result.borrow_mut().take())
+    pub(super) fn take_import_result() -> Option<ImportResult> {
+        let result = IMPORT_RESULT.with(|result| result.borrow_mut().take());
+        if result.is_some() {
+            IMPORT_CALLBACKS.with(|callbacks| *callbacks.borrow_mut() = None);
+        }
+        result
     }
 
     fn request_undo() {
@@ -216,8 +236,8 @@ pub(crate) fn sync_focus(state: ShellState) {
 
 #[cfg(target_arch = "wasm32")]
 /// Starts the browser file picker for a workbook.
-pub(crate) fn open_file_picker() {
-    browser::open_file_picker();
+pub(crate) fn open_file_picker(request: u64) {
+    browser::open_file_picker(request);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -249,7 +269,7 @@ pub(crate) fn sync_attribute_editor(open: bool) {
 }
 
 /// Takes a completed browser import result, if available.
-pub(crate) fn take_import_result() -> Option<Result<Vec<u8>, String>> {
+pub(crate) fn take_import_result() -> Option<(u64, Result<Vec<u8>, String>)> {
     #[cfg(target_arch = "wasm32")]
     {
         browser::take_import_result()
