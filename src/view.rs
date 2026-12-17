@@ -2,8 +2,7 @@
 
 use crate::app::workspace::{self, WorkspaceState};
 use crate::app::{App, Message};
-use crate::model::WorkBreakdownStructure;
-use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
+use crate::ui::components::stdwidget_value_editor::AttributeTarget;
 use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor, stdwidget_wbs_table,
 };
@@ -71,31 +70,12 @@ struct ShellView<'a> {
 impl<'a> ShellView<'a> {
     fn view(self) -> Element<'a, Event> {
         let workspace = self.workspace;
-        let state = workspace.shell;
-        let wbs = workspace.project.wbs.as_ref();
-        let column_widths = &workspace.table.column_widths;
-        let import_error = workspace
-            .attribute_error
-            .clone()
-            .or_else(|| workspace.import.error.clone());
-        let attribute_editor = workspace.value_editor.draft.clone();
-        let definitions_draft = workspace.definitions_draft.clone();
-        let attribute_error = workspace.attribute_error.clone();
-        let can_undo = workspace.can_undo();
-        let selected = workspace.table.selected.clone();
-        let context_menu = workspace.table.context_menu;
         #[cfg(target_os = "windows")]
         let maximized = self.maximized;
         responsive(move |size| {
             shell(
-                state,
-                (wbs, column_widths, can_undo, selected.as_ref()),
-                import_error.clone(),
-                attribute_editor.clone(),
-                definitions_draft.clone(),
-                attribute_error.clone(),
+                workspace,
                 size,
-                context_menu,
                 #[cfg(target_os = "windows")]
                 maximized,
             )
@@ -104,24 +84,19 @@ impl<'a> ShellView<'a> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn shell(
-    state: ShellState,
-    workspace: (
-        Option<&WorkBreakdownStructure>,
-        &[f32],
-        bool,
-        Option<&crate::model::HierarchyCode>,
-    ),
-    import_error: Option<String>,
-    attribute_editor: Option<AttributeEditor>,
-    definitions_draft: Option<stdwidget_attribute_editor::State>,
-    attribute_error: Option<String>,
+    workspace: &WorkspaceState,
     size: iced::Size,
-    context_menu: Option<stdwidget_wbs_table::Position>,
     #[cfg(target_os = "windows")] maximized: bool,
 ) -> Element<'static, Event> {
-    let (wbs, column_widths, can_undo, selected) = workspace;
+    let state = workspace.shell;
+    let wbs = workspace.project.wbs.as_ref();
+    let import_error = workspace
+        .attribute_error
+        .as_ref()
+        .or(workspace.import.error.as_ref())
+        .cloned();
+    let attribute_editor = workspace.value_editor.draft.as_ref();
     let width = size.width;
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     let expanded = state.expanded;
@@ -141,20 +116,20 @@ fn shell(
         menu_width,
         bar_height,
         width,
-        can_undo,
+        can_undo: workspace.can_undo(),
         #[cfg(target_os = "windows")]
         maximized,
     };
     let bar = menu.view().map(Event::Menu);
-    let workspace = match wbs {
+    let workspace_content = match wbs {
         Some(wbs) => match state.view_mode {
             ViewMode::Grid => {
                 let editing = attribute_editor.is_some();
                 let model = stdwidget_wbs_table::TableModel::new(
                     wbs,
-                    column_widths,
-                    attribute_editor.as_ref(),
-                    selected,
+                    &workspace.table.column_widths,
+                    attribute_editor,
+                    workspace.table.selected.as_ref(),
                 );
                 let hint = if editing {
                     "Enter to save · Esc to cancel"
@@ -179,13 +154,13 @@ fn shell(
         },
         None => welcome_content(import_error),
     };
-    let base = container(column![bar, workspace, footer()])
+    let base = container(column![bar, workspace_content, footer()])
         .width(Fill)
         .height(Fill)
         .style(|_| container::Style::default().background(PAGE));
 
     let mut layers = stack![base].width(Fill).height(Fill);
-    if let Some(position) = context_menu {
+    if let Some(position) = workspace.table.context_menu {
         layers = layers.push(
             stdwidget_wbs_table::WbsContextMenu::new(
                 iced::Point::new(position.x, position.y),
@@ -202,7 +177,7 @@ fn shell(
     if state.about_open {
         layers = layers.push(about_panel(state));
     }
-    if let Some(draft) = &definitions_draft {
+    if let Some(draft) = &workspace.definitions_draft {
         layers = layers.push(modal_overlay(
             stdwidget_attribute_editor::AttributeEditorView::new(draft)
                 .view()
@@ -215,9 +190,13 @@ fn shell(
         && !matches!(editor.target, AttributeTarget::Existing { .. })
     {
         layers = layers.push(modal_overlay(
-            stdwidget_value_editor::ValueEditorView::new(editor, attribute_error, wbs)
-                .view()
-                .map(Event::ValueEditor),
+            stdwidget_value_editor::ValueEditorView::new(
+                editor.clone(),
+                workspace.attribute_error.clone(),
+                wbs,
+            )
+            .view()
+            .map(Event::ValueEditor),
         ));
     }
     #[cfg(target_os = "windows")]
