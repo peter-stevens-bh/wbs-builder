@@ -9,13 +9,8 @@ use crate::view::Event as ViewEvent;
 use iced::{Event, Subscription, Task, keyboard, mouse, window};
 use std::time::Duration;
 
-mod definitions;
-mod editor;
 mod events;
-mod platform;
 pub(crate) mod project;
-mod table;
-mod view;
 pub(crate) mod workspace;
 #[cfg(test)]
 use crate::ui::components::stdwidget_menu_bar::reduce;

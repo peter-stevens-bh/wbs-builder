@@ -1,7 +1,6 @@
 //! Coordinates the definitions editor with workspace state and focus.
 
-use super::workspace::Workspace;
-use super::workspace::{Message, WorkspaceState};
+use super::{Message, Workspace, WorkspaceState};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
@@ -10,7 +9,7 @@ use iced::Task;
 
 impl WorkspaceState {
     /// Opens the definitions dialog when modal and import guards permit it.
-    pub(super) fn add_attribute(&mut self) -> Task<Message> {
+    pub(in crate::app) fn add_attribute(&mut self) -> Task<Message> {
         if self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
@@ -27,7 +26,7 @@ impl WorkspaceState {
     }
 
     /// Creates a definitions draft and prepares the workspace for modal editing.
-    pub(super) fn open_definitions_draft(&mut self) {
+    pub(in crate::app) fn open_definitions_draft(&mut self) {
         self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
         self.table.stop_resize();
         self.table.context_menu = None;
@@ -35,7 +34,10 @@ impl WorkspaceState {
     }
 
     /// Delegates an editor event and coordinates its save, cancel, or focus outcome.
-    pub(super) fn update_definitions(&mut self, event: definitions_editor::Event) -> Task<Message> {
+    pub(in crate::app) fn update_definitions(
+        &mut self,
+        event: definitions_editor::Event,
+    ) -> Task<Message> {
         let Some(draft) = self.definitions_draft.as_mut() else {
             return Task::none();
         };
@@ -61,7 +63,7 @@ impl WorkspaceState {
     }
 
     /// Handles shell actions while the definitions dialog is open.
-    pub(super) fn handle_modal_action(&mut self, action: Action) -> Task<Message> {
+    pub(in crate::app) fn handle_modal_action(&mut self, action: Action) -> Task<Message> {
         self.shell.apply_menu_action(action);
         if !self.shell.attributes_open {
             self.definitions_draft = None;

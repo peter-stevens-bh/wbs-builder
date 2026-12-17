@@ -1,5 +1,10 @@
 //! Owns workspace state and coordinates component messages and project operations.
 
+mod definitions_editor;
+mod import;
+mod table;
+mod value_editor;
+
 use super::project::{Edit, Project, ProjectState};
 use crate::model::{AttributeDefinitions, AttributeId, WorkBreakdownStructure};
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;

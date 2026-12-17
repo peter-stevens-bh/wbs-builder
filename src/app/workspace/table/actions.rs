@@ -1,7 +1,6 @@
 //! Coordinates WBS table selection, context menus, resizing, and row insertion.
 
-use super::workspace::Workspace;
-use super::workspace::{Message, WorkspaceState};
+use super::super::{Message, Workspace, WorkspaceState};
 use crate::model::HierarchyCode;
 use crate::ui::ViewMode;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
@@ -9,7 +8,7 @@ use iced::Task;
 
 impl WorkspaceState {
     /// Starts a resize when the table is available, committing an inline draft first.
-    pub(super) fn start_column_resize(&mut self, index: usize) -> Task<Message> {
+    pub(in crate::app) fn start_column_resize(&mut self, index: usize) -> Task<Message> {
         if self.shell.view_mode != ViewMode::Grid
             || self.shell.menu.open_menu.is_some()
             || self.shell.about_open
@@ -34,7 +33,7 @@ impl WorkspaceState {
     }
 
     /// Opens a row context menu after checking modal state and package availability.
-    pub(super) fn open_row_menu(&mut self, code: HierarchyCode) -> Task<Message> {
+    pub(in crate::app) fn open_row_menu(&mut self, code: HierarchyCode) -> Task<Message> {
         if self.modal_editor_open() || self.shell.about_open || self.shell.attributes_open {
             return Task::none();
         }
@@ -58,7 +57,7 @@ impl WorkspaceState {
     }
 
     /// Inserts a parent or child row and coordinates the editor and error state.
-    pub(super) fn insert_row(&mut self, parent: bool) -> Task<Message> {
+    pub(in crate::app) fn insert_row(&mut self, parent: bool) -> Task<Message> {
         match Workspace::insert_row(self, parent) {
             Ok(()) => {
                 if self.inline_editor_open() {

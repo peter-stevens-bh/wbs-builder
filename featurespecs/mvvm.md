@@ -7,7 +7,7 @@
 - **Medium:** Components depend on [view.rs](../src/view.rs) for styles and,
   in some cases, widget construction.
 - **Medium:** Workbook parsing runs during the workspace update path in
-  [platform.rs](../src/app/platform.rs); large files may block interaction.
+  [import.rs](../src/app/workspace/import.rs); large files may block interaction.
 - **Investigate:** Browser picker cancellation and callback lifetime need
   verification; [bootstrap.js](../web/bootstrap.js) handles selection through
   `onchange`.
@@ -56,7 +56,7 @@ task is unnecessary; do not introduce a ViewModel for every widget.
    update followed by outcome handling. Test focus tasks, stale IDs, atomic
    saves and modal guards.
 
-5. **Isolate import effects.** Keep native and browser adapters separate, route
+5. **In progress - isolate import effects.** Keep native and browser adapters separate, route
    completion and errors as messages, and investigate non-blocking parsing and
    picker cancellation. Preserve existing behavior unless a demonstrated defect
    requires a change. Test success, failure, cancellation and stale completions
@@ -107,7 +107,7 @@ races, subscription identity and browser callback lifetime.
   adapter.
 - Native import uses a task for the file picker and read; browser import uses
   callbacks stored for polling. Both process the result through
-  [platform.rs](../src/app/platform.rs), where parsing currently occurs during
+  [import.rs](../src/app/workspace/import.rs), where parsing currently occurs during
   update. Import status prevents a second request while reading.
 - [startup.rs](../src/startup.rs) forgets the browser picker closures, and
   [bootstrap.js](../web/bootstrap.js) handles selection via `onchange`.

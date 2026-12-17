@@ -1,6 +1,6 @@
 //! Routes table outcomes to workspace operations and preserves their tasks.
 
-use super::workspace::{self, WorkspaceState};
+use super::super::{Message, WorkspaceState};
 use crate::model::{AttributeId, WorkPackageId};
 use crate::ui::components::stdwidget_value_editor::Event as EditorEvent;
 use crate::ui::components::stdwidget_wbs_table::{
@@ -10,7 +10,7 @@ use iced::Task;
 
 impl WorkspaceState {
     /// Delegates a table event and coordinates its outcome with other workspace features.
-    pub(super) fn update_table_view(&mut self, event: TableEvent) -> Task<workspace::Message> {
+    pub(in crate::app) fn update_table_view(&mut self, event: TableEvent) -> Task<Message> {
         match self.table.update(event) {
             TableOutcome::Handled => Task::none(),
             TableOutcome::InsertRow(parent) => self.insert_row(parent),
@@ -56,7 +56,7 @@ impl WorkspaceState {
         attribute_id: AttributeId,
         value: String,
         save: bool,
-    ) -> Task<workspace::Message> {
+    ) -> Task<Message> {
         let Some((code, name)) = self.cell_address(package_id, attribute_id) else {
             return Task::none();
         };
