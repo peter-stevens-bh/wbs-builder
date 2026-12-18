@@ -60,12 +60,18 @@ impl std::fmt::Display for DateFormat {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DateSettings {
     pub presentation: DatePresentation,
+    pub min: Option<String>,
+    pub max: Option<String>,
+    pub default_value: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DateSettingsDraft {
     pub format: DateFormat,
     pub custom_pattern: String,
+    pub min: String,
+    pub max: String,
+    pub default_value: String,
 }
 
 impl DateSettingsDraft {
@@ -76,8 +82,14 @@ impl DateSettingsDraft {
             DateFormat::Long => DatePresentation::Long,
             DateFormat::Custom => DatePresentation::Custom(self.custom_pattern.clone()),
         };
-        presentation.validate()?;
-        Ok(DateSettings { presentation })
+        let mut date = DateType::default();
+        date.load_settings(DateSettings {
+            presentation,
+            min: (!self.min.is_empty()).then(|| self.min.clone()),
+            max: (!self.max.is_empty()).then(|| self.max.clone()),
+            default_value: self.default_value.clone(),
+        })?;
+        Ok(date.settings())
     }
 }
 
@@ -85,6 +97,18 @@ impl DateSettingsDraft {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DateType {
     settings: DateSettings,
+}
+
+impl DateType {
+    pub(super) fn with_bounds(min: Option<String>, max: Option<String>) -> Self {
+        Self {
+            settings: DateSettings {
+                min,
+                max,
+                ..DateSettings::default()
+            },
+        }
+    }
 }
 
 impl AttributeDefinitionType for DateType {
@@ -101,6 +125,26 @@ impl AttributeDefinitionType for DateType {
 
     fn load_settings(&mut self, settings: Self::Settings) -> Result<(), String> {
         settings.presentation.validate()?;
+        let unbounded = DateType::default();
+        for (label, bound) in [("Minimum", &settings.min), ("Maximum", &settings.max)] {
+            if let Some(value) = bound {
+                if value.is_empty() {
+                    return Err(format!("{label}: enter a date or leave the field empty."));
+                }
+                unbounded
+                    .normalize_value(value)
+                    .map_err(|error| format!("{label}: {error}"))?;
+            }
+        }
+        if matches!((&settings.min, &settings.max), (Some(min), Some(max)) if min > max) {
+            return Err("Minimum date exceeds maximum date.".into());
+        }
+        let candidate = Self {
+            settings: settings.clone(),
+        };
+        candidate
+            .normalize_value(&settings.default_value)
+            .map_err(|error| format!("Default: {error}"))?;
         self.settings = settings;
         Ok(())
     }
@@ -115,6 +159,9 @@ impl AttributeDefinitionType for DateType {
         DateSettingsDraft {
             format,
             custom_pattern,
+            min: self.settings.min.clone().unwrap_or_default(),
+            max: self.settings.max.clone().unwrap_or_default(),
+            default_value: self.settings.default_value.clone(),
         }
     }
 
@@ -134,6 +181,16 @@ impl AttributeDefinitionType for DateType {
             && let Ok(date) = NaiveDate::parse_from_str(value, "%Y-%m-%d")
             && (1..=9999).contains(&date.year())
         {
+            if let Some(min) = &self.settings.min
+                && value < min.as_str()
+            {
+                return Err(format!("date is before the minimum {min}."));
+            }
+            if let Some(max) = &self.settings.max
+                && value > max.as_str()
+            {
+                return Err(format!("date is after the maximum {max}."));
+            }
             return Ok(value.to_owned());
         }
         Err("expected a valid Gregorian date in YYYY-MM-DD format (years 0001–9999).".into())
@@ -172,6 +229,7 @@ mod tests {
         for pattern in ["d/mm/yyyy", "mmm/yy", "yyyy", "dd-mm"] {
             let settings = DateSettings {
                 presentation: DatePresentation::Custom(pattern.into()),
+                ..DateSettings::default()
             };
             date.load_settings(settings.clone()).unwrap();
             assert_eq!(date.edit_settings().validated().unwrap(), settings);
@@ -192,12 +250,48 @@ mod tests {
         ] {
             assert!(
                 date.load_settings(DateSettings {
-                    presentation: DatePresentation::Custom(pattern.into())
+                    presentation: DatePresentation::Custom(pattern.into()),
+                    ..DateSettings::default()
                 })
                 .is_err(),
                 "{pattern}"
             );
             assert_eq!(date.settings(), before);
+        }
+    }
+
+    #[test]
+    fn validates_inclusive_bounds_defaults_and_invalid_settings_atomically() {
+        let mut date = DateType::default();
+        let settings = DateSettings {
+            min: Some("2024-02-29".into()),
+            max: Some("2024-03-01".into()),
+            default_value: "2024-02-29".into(),
+            ..DateSettings::default()
+        };
+        date.load_settings(settings.clone()).unwrap();
+        for valid in ["", "2024-02-29", "2024-03-01"] {
+            assert_eq!(date.normalize_value(valid).unwrap(), valid);
+        }
+        for invalid in ["2024-02-28", "2024-03-02", "2023-02-29"] {
+            assert!(date.normalize_value(invalid).is_err());
+        }
+        for invalid in [
+            DateSettings {
+                min: Some("1900-02-29".into()),
+                ..settings.clone()
+            },
+            DateSettings {
+                min: Some("2024-03-02".into()),
+                ..settings.clone()
+            },
+            DateSettings {
+                default_value: "2024-03-02".into(),
+                ..settings.clone()
+            },
+        ] {
+            assert!(date.load_settings(invalid).is_err());
+            assert_eq!(date.settings(), settings);
         }
     }
 }

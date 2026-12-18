@@ -215,6 +215,11 @@ definitions model and selector. New definitions have
    Test inclusive boundaries, leap dates, defaults, invalid locale input,
    current-year behavior and unchanged project state on failure.
 
+   Implementation and automated checks cover settings, local entry and
+   transactional validation. Native and browser dialog, scrolling and keyboard
+   focus still require interactive verification. Windows supplies the regional
+   two-digit-year cutoff when available; other targets require four-digit years.
+
 4. **Enable Date value entry and type changes.** Use the same localized parser
    in both inline grid and whole-package editors, independent of presentation.
    On editing, present a complete localized entry value, not a possibly partial
@@ -254,10 +259,8 @@ definitions model and selector. New definitions have
   component appears at most once and components are separated by a single
   `-` or `/`. `mmm` uses the locale's abbreviated month name. All Date
   presentation uses the Gregorian calendar.
-- Which date formats and separators Excel-like input accepts in each locale,
-  including ambiguous dates, abbreviated month names, and whether a
-  two-digit-year cutoff can be obtained on each supported platform. When it
-  cannot, require a four-digit year as specified.
+- Whether additional Excel-like date input forms or platform-specific
+  two-digit-year settings should be supported beyond the current parser.
 - Accepted workbook text dates and conversion from existing non-Date values;
   clarify how empty workbook cells interact with an optional default.
 - Focus behavior when editing a date whose display omits components; specify

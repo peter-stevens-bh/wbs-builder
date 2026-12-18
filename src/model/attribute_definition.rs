@@ -234,10 +234,13 @@ impl AttributeDefinitions {
         let mut date = DateType::default();
         date.load_settings(settings)
             .map_err(|error| format!("'{}': {error}", definition.name))?;
+        let settings = date.settings();
         definition.kind = AttributeType::Date {
-            presentation: date.settings().presentation,
+            presentation: settings.presentation,
+            min: settings.min,
+            max: settings.max,
         };
-        definition.default_value.clear();
+        definition.default_value = settings.default_value;
         Ok(())
     }
 
@@ -459,6 +462,8 @@ pub enum AttributeType {
     YesNo,
     Date {
         presentation: DatePresentation,
+        min: Option<String>,
+        max: Option<String>,
     },
     Integer {
         min: Option<i64>,
@@ -518,7 +523,9 @@ impl AttributeDefinition {
                 }
             }
             AttributeType::YesNo => return BooleanType::default().normalize_value(value),
-            AttributeType::Date { .. } => return DateType::default().normalize_value(value),
+            AttributeType::Date { min, max, .. } => {
+                return DateType::with_bounds(min.clone(), max.clone()).normalize_value(value);
+            }
             AttributeType::Integer { min, max } => {
                 return IntegerType::with_bounds(*min, *max).normalize_value(value);
             }

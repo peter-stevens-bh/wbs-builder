@@ -63,6 +63,11 @@ impl WorkspaceState {
                     .map(definitions_editor::Event::NumberSettings)
                     .map(Message::Definition)
             }
+            definitions_editor::Outcome::MoveDateFocus(reverse, custom) => {
+                crate::ui::components::stdwidget_date_settings::move_focus(reverse, custom)
+                    .map(definitions_editor::Event::DateSettings)
+                    .map(Message::Definition)
+            }
             definitions_editor::Outcome::Cancel => {
                 self.handle_modal_action(Action::CloseAttributes)
             }

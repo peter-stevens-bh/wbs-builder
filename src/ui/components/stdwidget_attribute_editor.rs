@@ -156,6 +156,7 @@ pub(crate) enum Outcome {
     MoveIntegerFocus(bool),
     MoveChoiceFocus,
     MoveNumberFocus(bool),
+    MoveDateFocus(bool, bool),
     Save(AttributeDefinitions, Vec<AttributeId>),
     Cancel,
 }
@@ -295,8 +296,15 @@ impl State {
                         definition.default_value.clone()
                     },
                     date_settings: match &definition.kind {
-                        AttributeType::Date { presentation } => DateSettings {
+                        AttributeType::Date {
+                            presentation,
+                            min,
+                            max,
+                        } => DateSettings {
                             presentation: presentation.clone(),
+                            min: min.clone(),
+                            max: max.clone(),
+                            default_value: definition.default_value.clone(),
                         },
                         _ => DateSettings::default(),
                     },
@@ -335,9 +343,9 @@ impl DefinitionsEditor for State {
                 Key::Named(Named::Escape) => {
                     Some(Event::DateSettings(date_settings::Event::Cancel))
                 }
-                Key::Named(Named::Tab) => {
-                    Some(Event::DateSettings(date_settings::Event::FocusPattern))
-                }
+                Key::Named(Named::Tab) => Some(Event::DateSettings(
+                    date_settings::Event::MoveFocus(modifiers.shift()),
+                )),
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::DateSettings(date_settings::Event::Save))
                 }
@@ -445,6 +453,12 @@ impl DefinitionsEditor for State {
                 date_settings::Outcome::None => return Outcome::None,
                 date_settings::Outcome::FocusPattern => {
                     return Outcome::FocusControl("date-settings-pattern");
+                }
+                date_settings::Outcome::FocusMinimum => {
+                    return Outcome::FocusControl("date-settings-min");
+                }
+                date_settings::Outcome::MoveFocus(reverse, custom) => {
+                    return Outcome::MoveDateFocus(reverse, custom);
                 }
                 date_settings::Outcome::Cancel => {
                     self.date_settings = None;
@@ -774,7 +788,7 @@ impl DefinitionsEditor for State {
                             let focus = if draft.format == crate::model::DateFormat::Custom {
                                 "date-settings-pattern"
                             } else {
-                                "no-active-input"
+                                "date-settings-min"
                             };
                             self.date_settings = Some((index, date_settings::State::new(draft)));
                             focus
@@ -1481,19 +1495,25 @@ mod tests {
         assert_eq!(
             saved.as_slice()[0].kind,
             AttributeType::Date {
-                presentation: DatePresentation::Custom("mmm/yy".into())
+                presentation: DatePresentation::Custom("mmm/yy".into()),
+                min: None,
+                max: None,
             }
         );
         assert_eq!(
             saved.as_slice()[1].kind,
             AttributeType::Date {
-                presentation: DatePresentation::Medium
+                presentation: DatePresentation::Medium,
+                min: None,
+                max: None,
             }
         );
         assert_eq!(
             definitions.as_slice()[0].kind,
             AttributeType::Date {
-                presentation: DatePresentation::Medium
+                presentation: DatePresentation::Medium,
+                min: None,
+                max: None,
             }
         );
         let restored = State::new(&saved);
@@ -1532,7 +1552,7 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::empty()
             ),
-            Some(Event::DateSettings(date_settings::Event::FocusPattern))
+            Some(Event::DateSettings(date_settings::Event::MoveFocus(false)))
         ));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(

@@ -47,8 +47,16 @@ New iced components should be componentized using port/adapter. See wbs_table
   using month names or abbreviations.
 - Interpret two-digit years using the device's regional settings where
   available; require a four-digit year when those settings are unavailable.
+- For definition settings, accept numeric dates in local field order separated
+  by `/`, `-` or `.`, unambiguous ISO `YYYY-MM-DD`, and localized full or
+  abbreviated month names before or after the day. Bounds and defaults are
+  stored as ISO dates. The Windows regional cutoff is used when available;
+  other platforms currently require four-digit years.
 - A Date definition can specify optional, inclusive minimum and maximum dates.
 - Empty dates are allowed; a definition can specify an optional default date.
+- Definition changes reject out-of-range existing values atomically, reporting
+  affected work packages. Date value entry and Date-column import remain
+  unavailable until their respective implementation steps.
 - When importing a date-time cell for a Date attribute, discard the time and
   retain the date. Reject the import for an invalid or out-of-range date.
 

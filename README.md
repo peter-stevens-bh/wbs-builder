@@ -72,9 +72,15 @@ Date definitions support locale-aware short, medium (the default), long, and
 custom Gregorian presentation. Custom patterns use lowercase `d`, `dd`, `mm`,
 `mmm`, `yy`, or `yyyy`, each component at most once, separated by `-` or `/`.
 The custom-pattern field shows a live example in the current locale.
-There are no bounds and the default is empty for now. Date value editing, conversion
-of existing nonempty values, and importing into Date columns are not yet
-supported; those operations are rejected without replacing project data.
+Date settings allow optional inclusive minimum and maximum dates and an optional
+default. Settings accept numeric dates in local order with `/`, `-`, or `.`,
+localized month names, and ISO `YYYY-MM-DD`; a missing year uses the current
+year. Two-digit years use the Windows regional cutoff when available; otherwise
+enter four digits. Changing bounds rejects existing out-of-range values without
+changing the project. Date value editing, conversion of existing nonempty values,
+and importing into Date columns are not yet supported; those operations are
+rejected without replacing project data. Native and browser dialog interaction
+and focus still require manual verification.
 
 Tree construction sorts codes in numeric hierarchy order and reports duplicate codes, invalid
 codes, multiple roots, and missing parents. Parsing an empty code also fails.

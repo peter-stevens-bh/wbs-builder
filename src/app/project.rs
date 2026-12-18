@@ -289,4 +289,68 @@ mod tests {
         project.import(wbs).unwrap();
         assert_eq!(project.wbs.unwrap().attribute(&code, "Due"), Some(""));
     }
+
+    #[test]
+    fn date_bounds_reject_existing_values_atomically_and_defaults_fill_new_packages() {
+        use crate::model::{DatePresentation, DateSettings};
+        let code = HierarchyCode::parse("1").unwrap();
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code.clone(), vec![String::new()])).build(),
+            vec!["Due".into()],
+        )
+        .unwrap();
+        let mut project = ProjectState::default();
+        project.import(wbs).unwrap();
+        let mut definitions = project.definitions.clone();
+        definitions.set_date_settings(0).unwrap();
+        project.apply_definitions(definitions, &[]).unwrap();
+        project
+            .wbs
+            .as_mut()
+            .unwrap()
+            .set_attribute(&code, "Due", "2024-02-29".into())
+            .unwrap();
+        let before = project.wbs.clone();
+        let mut changed = project.definitions.clone();
+        changed
+            .set_date_presentation(
+                0,
+                DateSettings {
+                    presentation: DatePresentation::Medium,
+                    min: Some("2024-03-01".into()),
+                    max: None,
+                    default_value: String::new(),
+                },
+            )
+            .unwrap();
+        let error = project.apply_definitions(changed, &[]).unwrap_err();
+        assert!(
+            error.contains("Due") && error.contains("1") && error.contains("minimum"),
+            "{error}"
+        );
+        assert_eq!(project.wbs, before);
+        let mut changed = project.definitions.clone();
+        changed
+            .set_date_presentation(
+                0,
+                DateSettings {
+                    presentation: DatePresentation::Medium,
+                    min: Some("2024-02-29".into()),
+                    max: Some("2024-03-01".into()),
+                    default_value: "2024-03-01".into(),
+                },
+            )
+            .unwrap();
+        project.apply_definitions(changed, &[]).unwrap();
+        let child = project
+            .wbs
+            .as_mut()
+            .unwrap()
+            .insert_first_child(&code)
+            .unwrap()
+            .inserted_code;
+        let wbs = project.wbs.as_ref().unwrap();
+        assert_eq!(wbs.attribute(&code, "Due"), Some("2024-02-29"));
+        assert_eq!(wbs.attribute(&child, "Due"), Some("2024-03-01"));
+    }
 }

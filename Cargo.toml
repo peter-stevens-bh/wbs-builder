@@ -22,9 +22,10 @@ icu_experimental = "0.7"
 icu_locale = "2.1"
 iso_currency = { version = "0.7", features = ["iterator"] }
 sys-locale = { version = "0.3", features = ["js"] }
-chrono = { version = "0.4.46", default-features = false, features = ["std"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "wasmbind"] }
 icu_datetime = "2.1"
 icu_calendar = "2.1"
+writeable = "0.6"
 
 [build-dependencies]
 winresource = "0.1.34"
@@ -38,3 +39,6 @@ wasm-bindgen = "0.2.130"
 
 [target.wasm32-unknown-unknown.dependencies]
 web-sys = { version = "0.3.107", features = ["Window", "EventTarget", "KeyboardEvent", "Event", "Element"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
