@@ -5,6 +5,9 @@ use crate::ui::style::{INK, attribute_input_style, control_style, panel_style};
 use iced::widget::{Space, button, column, container, pick_list, row, text, text_input};
 use iced::{Element, Fill, color};
 
+const EXAMPLE_PATTERN: &str = "d/mm/yyyy";
+const EXAMPLE_DATE: &str = "2004-02-09";
+
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Format(DateFormat),
@@ -59,10 +62,16 @@ impl State {
         Outcome::None
     }
 
-    fn example(&self) -> Result<String, String> {
-        let presentation = DatePresentation::Custom(self.draft.custom_pattern.clone());
+    fn example(&self) -> Result<(&str, String), String> {
+        let pattern = if self.draft.custom_pattern.is_empty() {
+            EXAMPLE_PATTERN
+        } else {
+            &self.draft.custom_pattern
+        };
+        let presentation = DatePresentation::Custom(pattern.to_owned());
         presentation.validate()?;
-        crate::ui::date_locale::display(&presentation, "2004-02-09")
+        let value = crate::ui::date_locale::display(&presentation, EXAMPLE_DATE)?;
+        Ok((pattern, value))
     }
 
     pub(crate) fn view(&self) -> Element<'static, Event> {
@@ -96,7 +105,7 @@ impl State {
             content = content.push(
                 row![
                     text("Pattern").width(100).size(14).color(INK),
-                    text_input("d/mm/yyyy", &self.draft.custom_pattern)
+                    text_input(EXAMPLE_PATTERN, &self.draft.custom_pattern)
                         .id("date-settings-pattern")
                         .on_input(Event::Pattern)
                         .on_submit(Event::Save)
@@ -106,7 +115,7 @@ impl State {
                 ].spacing(12).align_y(iced::Alignment::Center),
             ).push(
                 text(match self.example() {
-                    Ok(example) => format!("Example (2004-02-09): {example}"),
+                    Ok((pattern, example)) => format!("Example ({pattern}, {EXAMPLE_DATE}): {example}"),
                     Err(error) => format!("Example unavailable: {error}"),
                 })
                 .size(13)
@@ -149,11 +158,14 @@ mod tests {
     fn example_updates_with_the_pattern_and_reports_invalid_input() {
         let mut state = State::new(DateSettingsDraft {
             format: DateFormat::Custom,
-            custom_pattern: "d/mm/yyyy".into(),
+            custom_pattern: String::new(),
         });
-        assert_eq!(state.example().unwrap(), "9/02/2004");
+        assert_eq!(state.example().unwrap(), ("d/mm/yyyy", "9/02/2004".into()));
         state.update(Event::Pattern("yyyy-mm-dd".into()));
-        assert_eq!(state.example().unwrap(), "2004-02-09");
+        assert_eq!(
+            state.example().unwrap(),
+            ("yyyy-mm-dd", "2004-02-09".into())
+        );
         state.update(Event::Pattern("dd//mm".into()));
         assert!(state.example().is_err());
     }
