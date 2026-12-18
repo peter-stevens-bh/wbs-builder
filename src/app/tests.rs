@@ -80,6 +80,38 @@ fn integer_settings_dialog_routes_through_application_and_saves() {
 }
 
 #[test]
+fn number_settings_save_after_changing_new_yes_no_definition() {
+    use crate::ui::components::stdwidget_number_settings as number_settings;
+
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Amount").unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    for kind in [
+        definitions_editor::DraftKind::YesNo,
+        definitions_editor::DraftKind::Number,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::Kind(0, kind),
+        )));
+    }
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::NumberSettings(number_settings::Event::Save),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].default_value,
+        "0.00"
+    );
+}
+
+#[test]
 fn boolean_settings_dialog_routes_through_application_and_saves() {
     use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 
@@ -342,6 +374,198 @@ fn workspace_messages_respect_definition_modal_and_restore_focus() {
         app.workspace.shell.menu.focused_target,
         Some(FocusTarget::Menu(MenuId::Edit))
     );
+}
+
+#[test]
+fn about_and_package_modals_block_background_workspace_events() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let package = package_id(&app, &code);
+    let attribute = attribute_id(&app, "Abstract");
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package,
+        attribute_id: attribute,
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("Saved before dialog".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    let original = app.workspace.project.wbs.clone();
+
+    move_pointer(&mut app, Point::new(100.0, 100.0));
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::StartColumnResize(1),
+    )));
+    let widths = app.workspace.table.column_widths.clone();
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+        MenuId::Help,
+    ))));
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
+    assert!(app.workspace.shell.about_open);
+    move_pointer(&mut app, Point::new(300.0, 100.0));
+    assert_eq!(app.workspace.table.column_widths, widths);
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
+        package,
+    ))));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(package),
+    )));
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        package_id: package,
+        attribute_id: attribute,
+        value: "Unexpected".into(),
+    })));
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert!(app.workspace.table.context_menu.is_none());
+    assert!(!app.workspace.shell.attributes_open);
+    assert_eq!(app.workspace.project.wbs, original);
+    let _ = app.update(Message::View(ViewEvent::Action(Action::CloseAbout)));
+
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(package),
+    )));
+    assert!(app.workspace.value_editor.draft.is_some());
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        package_id: package,
+        attribute_id: attribute,
+        value: "Unexpected".into(),
+    })));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
+    let _ = app.update(Message::Undo);
+    assert!(matches!(
+        app.workspace
+            .value_editor
+            .draft
+            .as_ref()
+            .map(|editor| &editor.target),
+        Some(AttributeTarget::Package { .. })
+    ));
+    assert_eq!(app.workspace.project.wbs, original);
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
+    assert_eq!(
+        app.workspace.dialog_feedback,
+        Some("Work-package changes cancelled.")
+    );
+}
+
+#[test]
+fn escape_goes_to_active_modal_before_a_stale_table_menu() {
+    for about in [true, false] {
+        let mut app = attribute_app();
+        let code = HierarchyCode::parse("1.2").unwrap();
+        if about {
+            let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+                MenuId::Help,
+            ))));
+            let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
+        } else {
+            let _ = app.update(Message::View(ViewEvent::Tree(
+                org_chart::Event::EditPackage(package_id(&app, &code)),
+            )));
+        }
+        app.workspace.table.context_menu = Some(wbs_table::Position { x: 1.0, y: 1.0 });
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Escape),
+            keyboard::Modifiers::default(),
+        );
+        assert!(!app.workspace.shell.about_open);
+        assert!(app.workspace.value_editor.draft.is_none());
+        assert!(app.workspace.table.context_menu.is_some());
+        if !about {
+            assert_eq!(
+                app.workspace.dialog_feedback,
+                Some("Work-package changes cancelled.")
+            );
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn import_completion_is_not_dropped_by_about_or_package_modal() {
+    for about in [true, false] {
+        for succeeds in [true, false] {
+            let mut app = attribute_app();
+            let _ = app.workspace.import.start();
+            let request = app.workspace.import.active_request();
+            if about {
+                let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+                    MenuId::Help,
+                ))));
+                let _ = app.update(Message::View(ViewEvent::Action(Action::Activate)));
+            } else {
+                let code = HierarchyCode::parse("1.2").unwrap();
+                let _ = app.update(Message::View(ViewEvent::Tree(
+                    org_chart::Event::EditPackage(package_id(&app, &code)),
+                )));
+                assert!(app.workspace.value_editor.draft.is_some());
+            }
+            let result = if succeeds {
+                Ok(include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/test_resources/import_valid.xlsx"
+                ))
+                .to_vec())
+            } else {
+                Err("read failed".to_owned())
+            };
+            let _ = app.update(Message::Workspace(workspace::Message::Import(
+                workspace::import::Event::Completed(request, result),
+            )));
+            assert_eq!(
+                app.workspace.import.status,
+                if succeeds {
+                    ImportStatus::Imported
+                } else {
+                    ImportStatus::Error
+                }
+            );
+            assert_eq!(app.workspace.shell.about_open, about);
+            if !about {
+                assert_eq!(app.workspace.value_editor.draft.is_some(), !succeeds);
+            }
+        }
+    }
+}
+
+#[test]
+fn dialog_feedback_distinguishes_save_cancel_and_failed_save() {
+    let mut app = attribute_app();
+    let original = app.workspace.project.definitions.clone();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::MaxLength(0, "2".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(app.workspace.shell.attributes_open);
+    assert_eq!(app.workspace.dialog_feedback, None);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Cancel,
+    )));
+    assert_eq!(
+        app.workspace.dialog_feedback,
+        Some("Attribute changes cancelled.")
+    );
+    assert_eq!(app.workspace.project.definitions, original);
+
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    assert_eq!(app.workspace.dialog_feedback, None);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert_eq!(app.workspace.dialog_feedback, Some("Attributes saved."));
+
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(package_id(&app, &code)),
+    )));
+    assert_eq!(app.workspace.dialog_feedback, None);
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    assert_eq!(app.workspace.dialog_feedback, Some("Work package saved."));
 }
 
 #[cfg(target_os = "windows")]

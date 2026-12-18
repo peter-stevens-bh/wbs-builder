@@ -4,14 +4,13 @@ use crate::model::{
     AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
-use crate::ui::components::stdwidget_choice;
+use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
-    DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_CONTENT_HEIGHT, DIALOG_FIELD_SPACING,
-    DIALOG_PADDING, DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, INK, MUTED,
-    attribute_input_style, control_style, panel_style,
+    DIALOG_FIELD_SPACING, DIALOG_SECTION_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH,
+    INK, MUTED, attribute_input_style,
 };
-use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
-use iced::{Element, Fill, color, keyboard};
+use iced::widget::{checkbox, column, text, text_input};
+use iced::{Element, color, keyboard};
 
 const PACKAGE_INPUT_ID_PREFIX: &str = "package-attribute-";
 
@@ -245,12 +244,12 @@ impl<'a> ValueEditorView<'a> {
         if let Some(error) = error {
             content = content.push(text(error).size(14).color(color!(0xf14c4c)));
         }
-        content = content.push(actions());
-        container(scrollable(content))
-            .padding(DIALOG_PADDING)
-            .width(DIALOG_STANDARD_WIDTH)
-            .style(panel_style)
-            .into()
+        stdwidget_dialog::panel(
+            DIALOG_STANDARD_WIDTH,
+            DIALOG_SETTINGS_HEIGHT,
+            content,
+            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+        )
     }
 }
 
@@ -322,7 +321,7 @@ fn package_editor_fields(
     if values.is_empty() {
         fields = fields.push(text("No attributes. Use Add attribute to create one.").color(MUTED));
     }
-    scrollable(fields).height(DIALOG_CONTENT_HEIGHT).into()
+    fields.into()
 }
 
 fn package_attribute_field(
@@ -351,21 +350,6 @@ fn package_attribute_field(
     ]
     .spacing(4)
     .into()
-}
-
-fn actions() -> iced::widget::Row<'static, Event> {
-    row![
-        Space::new().width(Fill),
-        button(text("Cancel").size(15))
-            .padding(DIALOG_ACTION_PADDING)
-            .style(|_, status| control_style(status, false, false))
-            .on_press(Event::Cancel),
-        button(text("Save").size(15))
-            .padding(DIALOG_ACTION_PADDING)
-            .style(|_, status| control_style(status, false, true))
-            .on_press(Event::Save),
-    ]
-    .spacing(DIALOG_ACTION_SPACING)
 }
 
 #[cfg(test)]

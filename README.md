@@ -188,8 +188,8 @@ Escape discards the draft. Ctrl+Up/Down selects rows, F2 inserts, and F9
 saves. Edit an existing name in the table to rename it; saving preserves its
 values, column width, and value-edit undo history. To remove an attribute,
 select it and choose **Remove** (also available by right-click, F4, or Ctrl+D).
-Confirm with **Remove** or Enter, then save the draft to delete the definition
-and its work-package values. Cancel the confirmation or the draft to keep them.
+Confirm with **Yes** or Enter, then save the draft to delete the definition
+and its work-package values. Choose **No** or cancel the draft to keep them.
 Undo history retains edits to remaining attributes, but cannot restore removed
 values or values invalid under newly saved constraints. Other attribute types
 are not yet available.
@@ -206,11 +206,13 @@ Yes/No values use checkboxes in the grid and whole-package editor. Their default
 is No. Empty values remain empty until edited; `1`/`true` convert to Yes and
 `0`/`false` to No when changing types or importing. Choose **Edit...** in the
 Yes/No row's Settings column, click its default cell, or select it and press F3
-to edit the default in a dialog. Apply stages the change for the parent Save.
+to edit the default in a dialog. Save stages the change for the parent Save.
+When changing a Yes/No definition to a numeric type, its default changes from
+No to 0 or Yes to 1; an empty default stays empty.
 Integer attributes accept signed 64-bit whole numbers and optional inclusive
 minimum and maximum values. Empty values are allowed. Choose **Edit...** in
 the Integer row's Settings column, click one of its parameter cells, or select
-it and press F3 to edit its bounds and default in a dialog. **Apply** stages
+it and press F3 to edit its bounds and default in a dialog. **Save** stages
 the settings; save the definitions dialog to commit them, or cancel either
 dialog to discard its changes.
 Number attributes have optional inclusive bounds and 0–9 decimal places
@@ -220,7 +222,7 @@ Entry and display use the device or browser locale, including grouping
 separators; workbook numeric cells are locale-independent. Values use exact
 96-bit decimal arithmetic with up to 28 fractional digits. Choose **Edit...**
 in the Number row's Settings column, click a parameter cell, or select the row
-and press F3 to edit its settings. Apply stages them for the parent Save.
+and press F3 to edit its settings. Save stages them for the parent Save.
 Currency definitions select an ISO 4217 currency (default USD), symbol or ISO-code
 presentation, and 0 or 2 decimal places (default 2). Placement and separators use
 the device or browser locale. Values may be entered with or without the displayed
@@ -229,7 +231,7 @@ Choice definitions require a comma-separated list of non-empty, distinct choices
 Choices and entered values are trimmed, matched case-insensitively, and stored
 using the configured spelling. Choose **Edit...** in the Choice row's Settings
 column, click its Choices or Default cell, or select it and press F3 to edit
-choices and the default in a dialog. Apply stages changes for the parent Save.
+choices and the default in a dialog. Save stages changes for the parent Save.
 Select **(empty)** in either value editor to clear a choice (the label is
 numbered if a configured choice already uses it).
 Choice pick lists currently require pointer or touch interaction; keyboard selection is
@@ -245,6 +247,8 @@ Empty values are valid; Text value whitespace is preserved.
 Validation errors keep the editor open.
 In Tree view, click a box to edit all its attributes together. The hierarchy code is
 read-only. Save applies all fields atomically to both views; Cancel/Escape discards them.
+Dialog content scrolls within its fixed panel while its actions remain visible.
+Status feedback appears after saving or cancelling a definitions or work-package dialog.
 Use **Edit > Undo** or Ctrl+Z to undo committed edits; a saved tree-view package edit is
 undone as one action. While editing a cell, undo applies to its draft instead.
 Successful imports clear undo history; failed imports preserve it.

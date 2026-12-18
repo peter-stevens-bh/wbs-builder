@@ -28,6 +28,7 @@ impl WorkspaceState {
 
     /// Creates a definitions draft and prepares the workspace for modal editing.
     pub(in crate::app) fn open_definitions_draft(&mut self) {
+        self.dialog_feedback = None;
         self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
         self.table.stop_resize();
         self.table.context_menu = None;
@@ -69,6 +70,7 @@ impl WorkspaceState {
                     .map(Message::Definition)
             }
             definitions_editor::Outcome::Cancel => {
+                self.dialog_feedback = Some("Attribute changes cancelled.");
                 self.handle_modal_action(Action::CloseAttributes)
             }
             definitions_editor::Outcome::Save(definitions, removed) => {
@@ -79,6 +81,7 @@ impl WorkspaceState {
                     return Task::none();
                 }
                 self.attribute_error = None;
+                self.dialog_feedback = Some("Attributes saved.");
                 self.handle_modal_action(Action::CloseAttributes)
             }
         }

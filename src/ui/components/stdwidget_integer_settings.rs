@@ -1,12 +1,12 @@
 //! Adapts the integer settings draft to a child settings dialog.
 
 use crate::model::{IntegerSettings, IntegerSettingsDraft};
+use crate::ui::components::stdwidget_dialog;
 use crate::ui::style::{
-    DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING,
-    DIALOG_LABEL_WIDTH, DIALOG_PADDING, DIALOG_SETTINGS_WIDTH, INK, attribute_input_style,
-    control_style, panel_style,
+    DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT,
+    DIALOG_SETTINGS_WIDTH, INK, attribute_input_style,
 };
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::{column, row, text, text_input};
 use iced::{Element, Fill, Task, color};
 
 pub(crate) const MINIMUM_INPUT_ID: &str = "integer-settings-min";
@@ -93,6 +93,9 @@ impl State {
             text("Tab moves between fields; Ctrl+Enter applies; Escape cancels.")
                 .size(13)
                 .color(INK),
+            text("Save stages these settings; save Attributes to apply them.")
+                .size(13)
+                .color(INK),
             field("Minimum", &self.draft.min, MINIMUM_INPUT_ID, Event::Minimum),
             field("Maximum", &self.draft.max, MAXIMUM_INPUT_ID, Event::Maximum),
             field(
@@ -107,25 +110,12 @@ impl State {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
 
-        content = content.push(
-            row![
-                Space::new().width(Fill),
-                button(text("Cancel"))
-                    .padding(DIALOG_ACTION_PADDING)
-                    .style(|_, status| control_style(status, false, false))
-                    .on_press(Event::Cancel),
-                button(text("Apply"))
-                    .padding(DIALOG_ACTION_PADDING)
-                    .style(|_, status| control_style(status, false, true))
-                    .on_press(Event::Save),
-            ]
-            .spacing(DIALOG_ACTION_SPACING),
-        );
-        container(content)
-            .padding(DIALOG_PADDING)
-            .width(DIALOG_SETTINGS_WIDTH)
-            .style(panel_style)
-            .into()
+        stdwidget_dialog::panel(
+            DIALOG_SETTINGS_WIDTH,
+            DIALOG_SETTINGS_HEIGHT,
+            content,
+            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+        )
     }
 }
 

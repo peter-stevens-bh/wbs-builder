@@ -178,6 +178,9 @@ impl WorkspaceState {
             }
             Outcome::Save => self.save_attribute(),
             Outcome::Cancel => {
+                if self.modal_editor_open() {
+                    self.dialog_feedback = Some("Work-package changes cancelled.");
+                }
                 self.close_attribute_editor();
                 Task::none()
             }
@@ -201,6 +204,9 @@ impl WorkspaceState {
     pub(in crate::app) fn commit_attribute(&mut self) -> bool {
         match Workspace::save_attribute(self) {
             Ok(()) => {
+                if self.modal_editor_open() {
+                    self.dialog_feedback = Some("Work package saved.");
+                }
                 self.close_attribute_editor();
                 true
             }
@@ -219,6 +225,9 @@ impl WorkspaceState {
     ) -> Task<Message> {
         match self.value_editor.key_action(&key, modifiers) {
             Some(KeyAction::Cancel) => {
+                if self.modal_editor_open() {
+                    self.dialog_feedback = Some("Work-package changes cancelled.");
+                }
                 self.close_attribute_editor();
                 Task::none()
             }
@@ -303,6 +312,9 @@ impl WorkspaceState {
 
     /// Installs a draft and synchronizes selection, menus, and platform focus.
     pub(in crate::app) fn set_attribute_editor(&mut self, editor: AttributeEditor) {
+        if matches!(editor.target, AttributeTarget::Package { .. }) {
+            self.dialog_feedback = None;
+        }
         self.table.stop_resize();
         self.table.context_menu = None;
         if let AttributeTarget::Existing { code, .. } = &editor.target {

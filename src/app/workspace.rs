@@ -54,6 +54,7 @@ pub(crate) struct WorkspaceState {
     pub(crate) import: ImportState,
     pub(crate) value_editor: stdwidget_value_editor::State,
     pub(crate) attribute_error: Option<String>,
+    pub(crate) dialog_feedback: Option<&'static str>,
     pub(crate) table: wbs_table::State,
 }
 
@@ -99,6 +100,7 @@ impl WorkspaceState {
             import: ImportState::default(),
             value_editor: stdwidget_value_editor::State::default(),
             attribute_error: None,
+            dialog_feedback: None,
             table: wbs_table::State::default(),
         }
     }
@@ -118,6 +120,12 @@ impl WorkspaceState {
                 Some(event) => self.update(Message::Definition(event)),
                 None => Task::none(),
             });
+        }
+        if self.shell.about_open {
+            return self.menu_key(key, modifiers);
+        }
+        if self.modal_editor_open() {
+            return ActionOutcome::Handled(self.editor_key(key, modifiers));
         }
         if let Some(event) = self.table.key_event(&key) {
             return ActionOutcome::Handled(self.update(Message::Table(event)));
@@ -209,7 +217,12 @@ impl WorkspaceState {
         {
             return ActionOutcome::ToggleExpanded;
         }
+        let was_about_open = self.shell.about_open;
         self.shell.apply_menu_action(action);
+        if self.shell.about_open && !was_about_open {
+            self.table.stop_resize();
+            self.table.context_menu = None;
+        }
         if self.shell.attributes_open {
             self.open_definitions_draft();
         }
@@ -321,6 +334,29 @@ impl Workspace for WorkspaceState {
         {
             return Task::none();
         }
+        if self.shell.about_open
+            && !matches!(
+                &message,
+                Message::PollImport
+                    | Message::Import(_)
+                    | Message::PointerMoved(_)
+                    | Message::PointerReleased
+            )
+        {
+            return Task::none();
+        }
+        if self.modal_editor_open()
+            && !matches!(
+                &message,
+                Message::ValueEditor(_)
+                    | Message::PollImport
+                    | Message::Import(_)
+                    | Message::PointerMoved(_)
+                    | Message::PointerReleased
+            )
+        {
+            return Task::none();
+        }
         match message {
             Message::OpenAddAttribute if self.value_editor.draft.is_none() => self.add_attribute(),
             Message::OpenAddAttribute => Task::none(),
@@ -378,7 +414,7 @@ impl Workspace for WorkspaceState {
 
     #[cfg(target_os = "windows")]
     fn permits_window_message(&self) -> bool {
-        !self.shell.attributes_open
+        !self.shell.attributes_open && !self.shell.about_open && !self.modal_editor_open()
     }
 
     fn apply_definitions(

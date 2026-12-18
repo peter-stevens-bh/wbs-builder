@@ -4,10 +4,11 @@ use crate::app::workspace::{self, WorkspaceState};
 use crate::app::{App, Message};
 use crate::ui::components::stdwidget_value_editor::AttributeTarget;
 use crate::ui::components::{
-    stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor, stdwidget_wbs_table,
+    stdwidget_attribute_editor, stdwidget_dialog, stdwidget_menu_bar, stdwidget_value_editor,
+    stdwidget_wbs_table,
 };
 use crate::ui::style::{
-    ACCENT, BAR, DIALOG_ABOUT_PADDING, DIALOG_ABOUT_SPACING, DIALOG_ABOUT_WIDTH, DIALOG_PADDING,
+    ACCENT, BAR, DIALOG_ABOUT_WIDTH, DIALOG_INFO_HEIGHT, DIALOG_PADDING, DIALOG_SECTION_SPACING,
     INK, LINE, MUTED, OVERLAY, PAGE, control_style, panel_style,
 };
 use crate::ui::{Action, FocusTarget, ShellState, ViewMode};
@@ -157,10 +158,14 @@ fn shell(
         },
         None => welcome_content(import_error),
     };
-    let base = container(column![bar, workspace_content, footer()])
-        .width(Fill)
-        .height(Fill)
-        .style(|_| container::Style::default().background(PAGE));
+    let base = container(column![
+        bar,
+        workspace_content,
+        footer(workspace.dialog_feedback)
+    ])
+    .width(Fill)
+    .height(Fill)
+    .style(|_| container::Style::default().background(PAGE));
 
     let mut layers = stack![base].width(Fill).height(Fill);
     if let Some(position) = workspace.table.context_menu {
@@ -209,11 +214,11 @@ fn shell(
     layers.into()
 }
 
-fn footer() -> Element<'static, Event> {
+fn footer(feedback: Option<&'static str>) -> Element<'static, Event> {
     container(row![
         text("Foundation").size(12).color(MUTED),
         Space::new().width(Fill),
-        text("A space to build your next plan")
+        text(feedback.unwrap_or("A space to build your next plan"))
             .size(12)
             .color(MUTED),
     ])
@@ -238,7 +243,9 @@ fn about_panel(state: ShellState) -> Element<'static, Event> {
         .padding([10, 24])
         .style(move |_, status| control_style(status, close_focused, true))
         .on_press(Event::Action(Action::CloseAbout));
-    let panel = container(
+    let panel = stdwidget_dialog::panel(
+        DIALOG_ABOUT_WIDTH,
+        DIALOG_INFO_HEIGHT,
         column![
             text("About WBS Builder").size(25).color(INK),
             text("A foundation for thoughtful project planning.")
@@ -247,13 +254,10 @@ fn about_panel(state: ShellState) -> Element<'static, Event> {
             text("Import a work breakdown to manage custom attributes.")
                 .size(15)
                 .color(MUTED),
-            row![Space::new().width(Fill), close],
         ]
-        .spacing(DIALOG_ABOUT_SPACING),
-    )
-    .padding(DIALOG_ABOUT_PADDING)
-    .width(DIALOG_ABOUT_WIDTH)
-    .style(panel_style);
+        .spacing(DIALOG_SECTION_SPACING),
+        row![Space::new().width(Fill), close],
+    );
     modal_overlay(panel)
 }
 

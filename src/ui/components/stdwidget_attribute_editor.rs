@@ -7,6 +7,7 @@ use crate::model::{
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_date_settings as date_settings;
+use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
 use crate::ui::components::stdwidget_table::{
@@ -15,8 +16,9 @@ use crate::ui::components::stdwidget_table::{
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{
     ACCENT_HOVER, DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_CONTENT_HEIGHT,
-    DIALOG_DEFINITIONS_WIDTH, DIALOG_PADDING, DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, INK,
-    OVERLAY, attribute_input_style, control_style, panel_style,
+    DIALOG_DEFINITIONS_HEIGHT, DIALOG_DEFINITIONS_WIDTH, DIALOG_INFO_HEIGHT,
+    DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, INK, OVERLAY, attribute_input_style,
+    control_style,
 };
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, pick_list, row, scrollable,
@@ -120,6 +122,7 @@ pub(crate) struct State {
     date_settings: Option<(usize, date_settings::State)>,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
+    notice: Option<&'static str>,
     pub(crate) error: Option<String>,
 }
 
@@ -331,6 +334,7 @@ impl State {
             date_settings: None,
             drag: None,
             locale,
+            notice: None,
             error: locale_error,
         }
     }
@@ -468,12 +472,14 @@ impl DefinitionsEditor for State {
                 }
                 date_settings::Outcome::Cancel => {
                     self.date_settings = None;
+                    self.notice = Some("Settings cancelled; previous settings retained.");
                     return Outcome::FocusName(index);
                 }
                 date_settings::Outcome::Save(settings) => {
                     self.rows[index].date_settings = settings;
                     self.date_settings = None;
                     self.error = None;
+                    self.notice = Some("Settings staged. Save Attributes to apply them.");
                     return Outcome::FocusName(index);
                 }
             }
@@ -490,6 +496,7 @@ impl DefinitionsEditor for State {
                 integer_settings::Outcome::MoveFocus(reverse) => Outcome::MoveIntegerFocus(reverse),
                 integer_settings::Outcome::Cancel => {
                     self.integer_settings = None;
+                    self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
                 integer_settings::Outcome::Save(settings) => {
@@ -505,6 +512,7 @@ impl DefinitionsEditor for State {
                     row.default_value = settings.default_value;
                     self.integer_settings = None;
                     self.error = None;
+                    self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
                 }
             };
@@ -523,12 +531,14 @@ impl DefinitionsEditor for State {
                 }
                 boolean_settings::Outcome::Cancel => {
                     self.boolean_settings = None;
+                    self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
                 boolean_settings::Outcome::Save(settings) => {
                     self.rows[index].default_value = settings.default_value;
                     self.boolean_settings = None;
                     self.error = None;
+                    self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
                 }
             };
@@ -545,6 +555,7 @@ impl DefinitionsEditor for State {
                 choice_settings::Outcome::MoveFocus => Outcome::MoveChoiceFocus,
                 choice_settings::Outcome::Cancel => {
                     self.choice_settings = None;
+                    self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
                 choice_settings::Outcome::Save(settings) => {
@@ -552,6 +563,7 @@ impl DefinitionsEditor for State {
                     self.rows[index].default_value = settings.default_value;
                     self.choice_settings = None;
                     self.error = None;
+                    self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
                 }
             };
@@ -568,6 +580,7 @@ impl DefinitionsEditor for State {
                 number_settings::Outcome::MoveFocus(reverse) => Outcome::MoveNumberFocus(reverse),
                 number_settings::Outcome::Cancel => {
                     self.number_settings = None;
+                    self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
                 number_settings::Outcome::Save(settings) => {
@@ -578,6 +591,7 @@ impl DefinitionsEditor for State {
                     row.default_value = settings.default_value;
                     self.number_settings = None;
                     self.error = None;
+                    self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
                 }
             };
@@ -588,6 +602,7 @@ impl DefinitionsEditor for State {
                     self.rows.remove(index);
                     self.confirming_removal = None;
                     self.error = None;
+                    self.notice = Some("Removal staged. Save Attributes to apply it.");
                     self.selected = if self.rows.is_empty() {
                         None
                     } else {
@@ -597,6 +612,7 @@ impl DefinitionsEditor for State {
                 }
                 Event::CancelRemove | Event::Cancel => {
                     self.confirming_removal = None;
+                    self.notice = Some("Removal cancelled.");
                     Outcome::FocusName(index)
                 }
                 _ => Outcome::None,
@@ -707,6 +723,18 @@ impl DefinitionsEditor for State {
             }
             Event::Kind(index, kind) if index < self.rows.len() => {
                 let row = &mut self.rows[index];
+                if row.kind == DraftKind::YesNo
+                    && matches!(
+                        kind,
+                        DraftKind::Integer | DraftKind::Number | DraftKind::Currency
+                    )
+                {
+                    match row.default_value.trim().to_ascii_lowercase().as_str() {
+                        "no" | "false" => row.default_value = "0".to_owned(),
+                        "yes" | "true" => row.default_value = "1".to_owned(),
+                        _ => {}
+                    }
+                }
                 if kind == DraftKind::Date && row.kind != kind {
                     row.default_value.clear();
                 }
@@ -1008,7 +1036,9 @@ impl<'a> AttributeEditorView<'a> {
 fn panel(state: &State) -> Element<'static, Event> {
     if let Some(index) = state.confirming_removal {
         let name = &state.rows[index].name;
-        return container(
+        return stdwidget_dialog::panel(
+            DIALOG_STANDARD_WIDTH,
+            DIALOG_INFO_HEIGHT,
             column![
                 text("Remove attribute?").size(22).color(INK),
                 text(format!(
@@ -1017,24 +1047,21 @@ fn panel(state: &State) -> Element<'static, Event> {
                 .size(15)
                 .color(INK),
                 text("Enter confirms; Escape cancels.").size(13).color(INK),
-                row![
-                    button(text("Cancel").size(15))
-                        .padding(DIALOG_ACTION_PADDING)
-                        .style(|_, status| control_style(status, false, false))
-                        .on_press(Event::CancelRemove),
-                    button(text("Remove").size(15))
-                        .padding(DIALOG_ACTION_PADDING)
-                        .style(|_, status| control_style(status, false, true))
-                        .on_press(Event::ConfirmRemove),
-                ]
-                .spacing(DIALOG_ACTION_SPACING),
             ]
             .spacing(DIALOG_SECTION_SPACING),
-        )
-        .padding(DIALOG_PADDING)
-        .width(DIALOG_STANDARD_WIDTH)
-        .style(panel_style)
-        .into();
+            row![
+                Space::new().width(Fill),
+                button(text("Yes").size(15))
+                    .padding(DIALOG_ACTION_PADDING)
+                    .style(|_, status| control_style(status, false, true))
+                    .on_press(Event::ConfirmRemove),
+                button(text("No").size(15))
+                    .padding(DIALOG_ACTION_PADDING)
+                    .style(|_, status| control_style(status, false, false))
+                    .on_press(Event::CancelRemove),
+            ]
+            .spacing(DIALOG_ACTION_SPACING),
+        );
     }
     let mut rows = Vec::new();
     for (index, item) in state.rows.iter().enumerate() {
@@ -1118,27 +1145,22 @@ fn panel(state: &State) -> Element<'static, Event> {
                         .filter(|index| *index + 1 < state.rows.len())
                         .map(|_| Event::Reorder(false))
                 ),
-            Space::new().width(Fill),
-            button(text("Cancel").size(15))
-                .padding(DIALOG_ACTION_PADDING)
-                .style(|_, status| control_style(status, false, false))
-                .on_press(Event::Cancel),
-            button(text("Save").size(15))
-                .padding(DIALOG_ACTION_PADDING)
-                .style(|_, status| control_style(status, false, true))
-                .on_press(Event::Save),
         ]
         .spacing(DIALOG_ACTION_SPACING),
     ]
     .spacing(DIALOG_SECTION_SPACING);
+    if let Some(notice) = state.notice {
+        content = content.push(text(notice).size(14).color(INK));
+    }
     if let Some(error) = &state.error {
         content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
     }
-    let parent: Element<'static, Event> = container(content)
-        .padding(DIALOG_PADDING)
-        .width(DIALOG_DEFINITIONS_WIDTH)
-        .style(panel_style)
-        .into();
+    let parent = stdwidget_dialog::panel(
+        DIALOG_DEFINITIONS_WIDTH,
+        DIALOG_DEFINITIONS_HEIGHT,
+        content,
+        stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+    );
     let child = if let Some((_, editor)) = &state.integer_settings {
         Some(editor.view().map(Event::IntegerSettings))
     } else if let Some((_, editor)) = &state.boolean_settings {
@@ -1732,6 +1754,10 @@ mod tests {
             draft.update(Event::IntegerSettings(integer_settings::Event::Cancel)),
             Outcome::FocusName(0)
         ));
+        assert_eq!(
+            draft.notice,
+            Some("Settings cancelled; previous settings retained.")
+        );
         assert_eq!(draft.rows[0].integer_min, "0");
 
         draft.update(Event::OpenTypeSettings(0));
@@ -1745,6 +1771,10 @@ mod tests {
             draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
             Outcome::FocusName(0)
         ));
+        assert_eq!(
+            draft.notice,
+            Some("Settings staged. Save Attributes to apply them.")
+        );
         assert_eq!(draft.rows[0].integer_min, "4");
         assert_eq!(draft.rows[0].default_value, "5");
         assert_eq!(definitions.as_slice()[0].default_value, "2");
@@ -1759,6 +1789,76 @@ mod tests {
             }
         );
         assert_eq!(saved.as_slice()[0].default_value, "5");
+    }
+
+    #[test]
+    fn yes_no_defaults_convert_when_changing_to_numeric_types() {
+        for (boolean, numeric) in [("No", "0"), ("Yes", "1"), ("", "")] {
+            for kind in [DraftKind::Integer, DraftKind::Number, DraftKind::Currency] {
+                let mut definitions = AttributeDefinitions::default();
+                definitions.insert_text(0, "Value").unwrap();
+                definitions.set_yes_no_settings(0, boolean.into()).unwrap();
+                let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
+                draft.update(Event::Kind(0, kind));
+                assert_eq!(draft.rows[0].default_value, numeric);
+                match kind {
+                    DraftKind::Integer => {
+                        draft.update(Event::OpenTypeSettings(0));
+                        assert!(matches!(
+                            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+                            Outcome::FocusName(0)
+                        ));
+                    }
+                    DraftKind::Number => {
+                        draft.update(Event::OpenTypeSettings(0));
+                        assert!(matches!(
+                            draft.update(Event::NumberSettings(number_settings::Event::Save)),
+                            Outcome::FocusName(0)
+                        ));
+                    }
+                    DraftKind::Currency => {}
+                    _ => unreachable!(),
+                }
+                let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+                    panic!("numeric default should save: {:?}", draft.error);
+                };
+                let expected = if numeric.is_empty() || kind == DraftKind::Integer {
+                    numeric.to_owned()
+                } else {
+                    format!("{numeric}.00")
+                };
+                assert_eq!(saved.as_slice()[0].default_value, expected);
+                assert_eq!(definitions.as_slice()[0].default_value, boolean);
+            }
+        }
+    }
+
+    #[test]
+    fn numeric_conversion_does_not_replace_non_boolean_or_invalid_defaults() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Value").unwrap();
+        let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+        draft.update(Event::DefaultValue(0, "No".into()));
+        draft.update(Event::Kind(0, DraftKind::Number));
+        draft.update(Event::OpenTypeSettings(0));
+        assert!(matches!(
+            draft.update(Event::NumberSettings(number_settings::Event::Save)),
+            Outcome::None
+        ));
+        assert!(draft.number_settings.is_some());
+        assert_eq!(draft.rows[0].default_value, "No");
+
+        let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+        draft.update(Event::Kind(0, DraftKind::YesNo));
+        draft.update(Event::DefaultValue(0, "invalid".into()));
+        draft.update(Event::Kind(0, DraftKind::Integer));
+        assert_eq!(draft.rows[0].default_value, "invalid");
+        draft.update(Event::OpenTypeSettings(0));
+        assert!(matches!(
+            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            Outcome::None
+        ));
+        assert!(draft.integer_settings.is_some());
     }
 
     #[test]

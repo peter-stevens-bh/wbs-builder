@@ -1,12 +1,12 @@
 //! Adapts the Boolean settings draft to a child settings dialog.
 
 use crate::model::{BooleanSettings, BooleanSettingsDraft};
+use crate::ui::components::stdwidget_dialog;
 use crate::ui::style::{
-    DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING,
-    DIALOG_LABEL_WIDTH, DIALOG_PADDING, DIALOG_SETTINGS_WIDTH, INK, attribute_input_style,
-    control_style, panel_style,
+    DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT,
+    DIALOG_SETTINGS_WIDTH, INK, attribute_input_style,
 };
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::{column, row, text, text_input};
 use iced::{Element, Fill, color};
 
 pub(crate) const DEFAULT_INPUT_ID: &str = "boolean-settings-default";
@@ -63,7 +63,7 @@ impl State {
             text("Use Yes, No, true, false, 1, or 0; leave empty for no default.")
                 .size(13)
                 .color(INK),
-            text("Ctrl+Enter applies; Escape cancels.")
+            text("Save stages these settings; save Attributes to apply them. Escape cancels.")
                 .size(13)
                 .color(INK),
             row![
@@ -86,24 +86,11 @@ impl State {
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
-        content = content.push(
-            row![
-                Space::new().width(Fill),
-                button(text("Cancel"))
-                    .padding(DIALOG_ACTION_PADDING)
-                    .style(|_, status| control_style(status, false, false))
-                    .on_press(Event::Cancel),
-                button(text("Apply"))
-                    .padding(DIALOG_ACTION_PADDING)
-                    .style(|_, status| control_style(status, false, true))
-                    .on_press(Event::Save),
-            ]
-            .spacing(DIALOG_ACTION_SPACING),
-        );
-        container(content)
-            .padding(DIALOG_PADDING)
-            .width(DIALOG_SETTINGS_WIDTH)
-            .style(panel_style)
-            .into()
+        stdwidget_dialog::panel(
+            DIALOG_SETTINGS_WIDTH,
+            DIALOG_SETTINGS_HEIGHT,
+            content,
+            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+        )
     }
 }

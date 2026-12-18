@@ -11,7 +11,7 @@ The rules apply to dialogs added or modified in future work. This plan also
 brings existing application-owned dialogs into alignment. Native file pickers
 are platform dialogs and are outside the application's layout control.
 
-## Current state
+## Baseline before implementation
 
 | Area | Current behavior | Work needed |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ choice-list keys while a list is open.
 centralized where shared, with their current values retained. The skill has
 standard metadata and a matching directory name; runtime discovery after a
 skill reload remains to be verified. No dialog layout or interaction has been
-changed intentionally. Steps 2–6 remain outstanding.
+changed intentionally.
 
 ## Decisions
 
@@ -127,6 +127,22 @@ active dialog, and existing dialogs still build and behave as before.
 **Verify:** mouse and keyboard cannot interact with underlying dialogs or the
 workspace; actions and content remain reachable within the fixed dialog.
 Check staged Save and Cancel, focus restoration, and confirmation.
+
+**Step 2 status:** The fixed-size shared panel, scrolling content, pinned
+actions, confirmation labels, modal message guards, and save/cancel feedback
+are implemented. Child settings Save stages changes for the parent; it does not
+commit them. Automated tests cover panel geometry and action clicks, modal
+routing, confirmation state, feedback, and import completion. A successful
+in-flight import retains the existing behavior of closing an open work-package
+draft.
+
+Step 2 is not fully verified: native and browser pointer/keyboard interaction
+and screen-reader behavior have not been tested manually. Focus restoration to
+the initiating control is incomplete: child settings currently return focus to
+the selected definition name, and a work-package dialog returns shell focus to
+File. Iced's button widget does not expose a focus operation; resolve and
+verify restoration alongside the focus work in step 3. No claim is made that
+all modal keyboard behavior or accessibility requirements are complete.
 
 ### 3. Shared navigation and focus-loss validation
 
