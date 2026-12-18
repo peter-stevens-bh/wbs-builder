@@ -14,6 +14,7 @@ pub(crate) const MENU_BAR_HIGHLIGHT: Color = color!(0x303030);
 pub(crate) const PANEL: Color = color!(0x252526);
 pub(crate) const LINE: Color = color!(0x454545);
 pub(crate) const DISABLED: Color = color!(0x858585);
+pub(crate) const ERROR: Color = color!(0xf14c4c);
 pub(crate) const OVERLAY: Color = color!(0x000000);
 
 pub(crate) const DIALOG_SETTINGS_WIDTH: f32 = 440.0;

@@ -215,6 +215,8 @@ also move focus, and Space activates an action or checkbox. In Date settings,
 Choice settings, and the work-package editor, Space opens a focused choice;
 Up/Down select an option and Enter confirms it. Ctrl+Enter saves definition
 settings. Selectors in the definitions table still require a pointer.
+Number settings validate each field when it loses focus and show errors beside
+the field; dependent bounds and defaults are rechecked when edited.
 Integer attributes accept signed 64-bit whole numbers and optional inclusive
 minimum and maximum values. Empty values are allowed. Choose **Edit...** in
 the Integer row's Settings column, click one of its parameter cells, or select

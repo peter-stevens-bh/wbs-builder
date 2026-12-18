@@ -6,11 +6,14 @@ use crate::ui::style::{
 };
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
-    Clipboard, Layout, Shell, Widget, layout, mouse, renderer,
+    Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
     widget::{self, Operation, Tree, operation, tree},
 };
 use iced::widget::{Space, button, column, container, row, scrollable, text};
-use iced::{Border, Color, Element, Event, Fill, Length, Rectangle, Size, Task, Theme, keyboard};
+use iced::{
+    Border, Color, Element, Event, Fill, Length, Rectangle, Size, Task, Theme, Vector, keyboard,
+};
+use std::any::Any;
 
 pub(crate) const ABOUT_SCOPE: &str = "about-dialog";
 pub(crate) const DEFINITIONS_SCOPE: &str = "definitions-dialog";
@@ -98,15 +101,245 @@ fn focus_operation<T: Send + 'static>(scope: &'static str, reverse: bool) -> imp
     )
 }
 
-pub(crate) fn move_focus<Message: Send + 'static>(
+struct BlurState<Message> {
+    pending: bool,
+    message: Message,
+}
+
+struct CollectBlur<Message> {
+    messages: Vec<Message>,
+}
+
+impl<Message: Clone + Send + 'static> Operation<Vec<Message>> for CollectBlur<Message> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Vec<Message>>)) {
+        operate(self);
+    }
+
+    fn custom(&mut self, _id: Option<&widget::Id>, _bounds: Rectangle, state: &mut dyn Any) {
+        if let Some(state) = state.downcast_mut::<BlurState<Message>>()
+            && state.pending
+        {
+            state.pending = false;
+            self.messages.push(state.message.clone());
+        }
+    }
+
+    fn finish(&self) -> operation::Outcome<Vec<Message>> {
+        operation::Outcome::Some(self.messages.clone())
+    }
+}
+
+pub(crate) fn collect_blurs<Message: Clone + Send + 'static>(scope: &'static str) -> Task<Message> {
+    widget::operate(operation::scope(
+        widget::Id::new(scope),
+        CollectBlur::<Message> {
+            messages: Vec::new(),
+        },
+    ))
+    .then(|messages| Task::batch(messages.into_iter().map(Task::done)))
+}
+
+pub(crate) fn move_focus<Message: Clone + Send + 'static>(
     scope: &'static str,
     reverse: bool,
 ) -> Task<Message> {
-    widget::operate(focus_operation(scope, reverse))
+    widget::operate(focus_operation(scope, reverse)).chain(collect_blurs(scope))
 }
 
-pub(crate) fn focus_first<Message: Send + 'static>(scope: &'static str) -> Task<Message> {
+pub(crate) fn focus_first<Message: Clone + Send + 'static>(scope: &'static str) -> Task<Message> {
     iced::widget::operation::focus(NO_ACTIVE_INPUT_ID).chain(move_focus(scope, false))
+}
+
+struct ObserveBlur<'a, Message, Renderer: TextRenderer> {
+    content: Element<'a, Message, Theme, Renderer>,
+    message: Message,
+}
+
+impl<Message: Clone + 'static, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
+    for ObserveBlur<'_, Message, Renderer>
+{
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<BlurState<Message>>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(BlurState {
+            pending: false,
+            message: self.message.clone(),
+        })
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.state.downcast_mut::<BlurState<Message>>().message = self.message.clone();
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        op: &mut dyn Operation,
+    ) {
+        let before = is_focused(&mut self.content, &mut tree.children[0], layout, renderer);
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, op);
+        let after = is_focused(&mut self.content, &mut tree.children[0], layout, renderer);
+        let state = tree.state.downcast_mut::<BlurState<Message>>();
+        state.pending |= before && !after;
+        op.custom(None, layout.bounds(), state);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let can_change_focus = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                | Event::Touch(iced::touch::Event::FingerPressed { .. })
+                | Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                })
+        );
+        if !can_change_focus {
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            return;
+        }
+        let before = is_focused(&mut self.content, &mut tree.children[0], layout, renderer);
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        let after = is_focused(&mut self.content, &mut tree.children[0], layout, renderer);
+        if before && !after {
+            shell.publish(self.message.clone());
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+fn is_focused<Message, Renderer: TextRenderer>(
+    content: &mut Element<'_, Message, Theme, Renderer>,
+    tree: &mut Tree,
+    layout: Layout<'_>,
+    renderer: &Renderer,
+) -> bool {
+    let mut count = operation::focusable::count();
+    content.as_widget_mut().operate(
+        tree,
+        layout,
+        renderer,
+        &mut operation::black_box(&mut count),
+    );
+    matches!(count.finish(), operation::Outcome::Some(count) if count.focused.is_some())
+}
+
+pub(crate) fn observe_blur<'a, Message: Clone + 'static, Renderer: TextRenderer + 'a>(
+    content: impl Into<Element<'a, Message, Theme, Renderer>>,
+    message: Message,
+) -> Element<'a, Message, Theme, Renderer> {
+    Element::new(ObserveBlur {
+        content: content.into(),
+        message,
+    })
 }
 
 #[derive(Default)]
@@ -357,6 +590,113 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observed_input_reports_pointer_blur_immediately() {
+        use iced::advanced::clipboard;
+        use iced::widget::text_input;
+
+        let first = observe_blur(
+            text_input("", "")
+                .id("blur-first")
+                .on_input(|_| "edit")
+                .width(100),
+            "first-blurred",
+        );
+        let second = observe_blur(
+            text_input("", "")
+                .id("blur-second")
+                .on_input(|_| "edit")
+                .width(100),
+            "second-blurred",
+        );
+        let mut fields: Element<'_, &str, Theme, ()> = iced::widget::row![first, second].into();
+        let mut tree = Tree::new(&fields);
+        let node = fields.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(500.0, 200.0)),
+        );
+        let mut focus = operation::focusable::focus(widget::Id::new("blur-first"));
+        fields
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &(), &mut focus);
+        let bounds = node.children()[1].bounds();
+        let point = iced::Point::new(bounds.x + 2.0, bounds.y + 2.0);
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        fields.as_widget_mut().update(
+            &mut tree,
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Layout::new(&node),
+            mouse::Cursor::Available(point),
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+            &Rectangle::with_size(node.size()),
+        );
+        assert_eq!(messages, ["first-blurred"]);
+    }
+
+    #[test]
+    fn observed_input_reports_programmatic_blur_once_after_focus_operation() {
+        use iced::widget::text_input;
+
+        const SCOPE: &str = "test-blur-dialog";
+        let first = observe_blur(
+            text_input("", "").id("blur-first").on_input(|_| "edit"),
+            "first-blurred",
+        );
+        let second = observe_blur(
+            text_input("", "").id("blur-second").on_input(|_| "edit"),
+            "second-blurred",
+        );
+        let mut dialog = panel(
+            SCOPE,
+            480.0,
+            520.0,
+            iced::widget::column![first, second],
+            save_cancel("save", "cancel"),
+        );
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        let mut focus = operation::focusable::focus(widget::Id::new("blur-first"));
+        dialog
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &(), &mut focus);
+        let mut op: Box<dyn Operation> = Box::new(focus_operation(SCOPE, false));
+        loop {
+            dialog
+                .as_widget_mut()
+                .operate(&mut tree, Layout::new(&node), &(), op.as_mut());
+            match op.finish() {
+                operation::Outcome::Chain(next) => op = next,
+                operation::Outcome::None | operation::Outcome::Some(()) => break,
+            }
+        }
+        for expected in [vec!["first-blurred"], Vec::new()] {
+            let mut collect = operation::scope(
+                widget::Id::new(SCOPE),
+                CollectBlur::<&str> {
+                    messages: Vec::new(),
+                },
+            );
+            dialog.as_widget_mut().operate(
+                &mut tree,
+                Layout::new(&node),
+                &(),
+                &mut operation::black_box(&mut collect),
+            );
+            let operation::Outcome::Some(messages) = collect.finish() else {
+                panic!("blur messages were not returned");
+            };
+            assert_eq!(messages, expected);
+        }
+    }
     use iced::advanced::{layout, widget::Tree};
     use iced::{Length, Size};
 

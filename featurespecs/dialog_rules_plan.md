@@ -180,12 +180,15 @@ open, Up/Down to navigate, and Enter to select. Dialogs initially focus the
 first editable control, falling back to an action. Automated tests cover layout, focus traversal, and key routing,
 but actual native/browser keyboard interaction has not been verified.
 
-Focus-loss tracking and field-level validation are not implemented. Iced
-widget operations do not receive a message shell, so detecting mouse blur
-alone cannot report programmatic focus changes; a solution must demonstrate
-both without relying on a later unrelated event. Definitions-table selectors
-remain pointer-only; focus restoration and screen-reader behavior also remain
-unresolved. Do not treat this step as complete.
+An observed-input wrapper now reports pointer blur directly and collects
+programmatic blur notifications after shared focus operations. Number settings
+use it to validate fields on blur, revalidate touched dependent fields, and
+show errors beside invalid inputs; Save still validates the whole draft.
+Headless tests cover pointer and programmatic transitions and nested routing.
+The remaining dialogs have not yet been migrated to field-level validation.
+Definitions-table selectors remain pointer-only; focus restoration and
+screen-reader behavior also remain unresolved. Do not treat this step as
+complete.
 Automatic scrolling to a newly focused off-screen field has not been verified.
 Keyboard highlight movement in a long choice menu does not automatically scroll
 the menu to keep the highlighted option visible.

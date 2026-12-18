@@ -2133,6 +2133,42 @@ mod tests {
     }
 
     #[test]
+    fn number_blur_validation_routes_through_the_definitions_editor() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Amount").unwrap();
+        let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+        draft.update(Event::Kind(0, DraftKind::Number));
+        draft.update(Event::OpenTypeSettings(0));
+        draft.update(Event::NumberSettings(number_settings::Event::Minimum(
+            "not a number".into(),
+        )));
+        draft.update(Event::NumberSettings(number_settings::Event::Blur(
+            number_settings::Field::Minimum,
+        )));
+        let settings = &draft.number_settings.as_ref().unwrap().1;
+        assert!(
+            settings
+                .field_error(number_settings::Field::Minimum)
+                .is_some()
+        );
+
+        draft.update(Event::NumberSettings(number_settings::Event::Minimum(
+            "2".into(),
+        )));
+        let settings = &draft.number_settings.as_ref().unwrap().1;
+        assert!(
+            settings
+                .field_error(number_settings::Field::Minimum)
+                .is_none()
+        );
+        assert!(matches!(
+            draft.update(Event::NumberSettings(number_settings::Event::Cancel)),
+            Outcome::FocusName(0)
+        ));
+        assert!(draft.rows[0].number_min.is_empty());
+    }
+
+    #[test]
     fn draft_inserts_below_selection_and_rejects_invalid_names() {
         let mut original = AttributeDefinitions::default();
         let first = original.insert_text(0, "First").unwrap();

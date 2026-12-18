@@ -127,7 +127,7 @@ fn number_settings_enter_navigates_and_control_enter_stages() {
         keyboard::Key::Named(keyboard::key::Named::Enter),
         keyboard::Modifiers::empty(),
     );
-    assert_eq!(task.units(), 1);
+    assert_eq!(task.units(), 2);
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
