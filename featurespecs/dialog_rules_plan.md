@@ -188,12 +188,14 @@ Save still validates the whole draft. Choice also immediately reports a removed
 default. Headless tests cover pointer and programmatic transitions and nested
 routing. Date settings, the definitions editor, and the work-package editor
 have not yet been migrated to field-level validation.
-Definitions-table selectors remain pointer-only; focus restoration and
-screen-reader behavior also remain unresolved. Do not treat this step as
-complete.
-Automatic scrolling to a newly focused off-screen field has not been verified.
+The definitions table's Type, Currency, and Format selectors now participate
+in scoped focus traversal and use the same keyboard choice behavior. Focus
+restoration and screen-reader behavior remain unresolved. Do not treat this
+step as complete.
+Automatic scrolling to a newly focused off-screen field has not been verified;
+this is especially relevant to the horizontally scrolling definitions table.
 Keyboard highlight movement in a long choice menu does not automatically scroll
-the menu to keep the highlighted option visible.
+the menu to keep the highlighted option visible, including the Currency list.
 
 ### 4. Pilot: Date settings
 

@@ -214,7 +214,10 @@ is none. Tab and Enter move focus forward; Shift+Tab moves backwards. Up/Down
 also move focus, and Space activates an action or checkbox. In Date settings,
 Choice settings, and the work-package editor, Space opens a focused choice;
 Up/Down select an option and Enter confirms it. Ctrl+Enter saves definition
-settings. Selectors in the definitions table still require a pointer.
+settings. The definitions table's Type, Currency, and Format selectors support
+the same keyboard controls. Long choice lists do not yet scroll automatically
+to follow the keyboard highlight, and focused table cells may need manual
+scrolling into view.
 Number, Integer, Yes/No, and Choice settings validate fields when they lose
 focus and show errors beside the field; dependent bounds and defaults are
 rechecked when edited. Date and other dialogs still validate on Save.

@@ -5,6 +5,7 @@ use crate::model::{
     ChoiceType, CurrencyFormat, DateSettings, DateType, IntegerType, NumberType,
 };
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
+use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_dialog;
@@ -21,8 +22,8 @@ use crate::ui::style::{
     control_style,
 };
 use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, opaque, pick_list, row, scrollable,
-    stack, text, text_input,
+    Space, button, checkbox, column, container, mouse_area, opaque, row, scrollable, stack, text,
+    text_input,
 };
 use iced::{Color, Element, Fill, color, keyboard};
 use iso_currency::IntoEnumIterator;
@@ -1227,27 +1228,31 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
 fn type_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
-        DisplayRow::Definition { index, item, .. } => mouse_area(
-            pick_list(
-                [
-                    DraftKind::Text,
-                    DraftKind::YesNo,
-                    DraftKind::Integer,
-                    DraftKind::Number,
-                    DraftKind::Currency,
-                    DraftKind::Choice,
-                    DraftKind::Date,
-                ],
-                Some(item.kind),
-                move |kind| Event::Kind(index, kind),
-            )
-            .width(Fill)
-            .padding([8, 4]),
-        )
-        .on_right_press(Event::OpenMenu(index))
-        .on_release(Event::Drop(index))
-        .into(),
+        DisplayRow::Definition { index, item, .. } => mouse_area(type_selector(index, item.kind))
+            .on_right_press(Event::OpenMenu(index))
+            .on_release(Event::Drop(index))
+            .into(),
     }
+}
+
+fn type_selector<Renderer: iced::advanced::text::Renderer + 'static>(
+    index: usize,
+    kind: DraftKind,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    stdwidget_choice::focusable(
+        vec![
+            DraftKind::Text,
+            DraftKind::YesNo,
+            DraftKind::Integer,
+            DraftKind::Number,
+            DraftKind::Currency,
+            DraftKind::Choice,
+            DraftKind::Date,
+        ],
+        Some(kind),
+        move |kind| Event::Kind(index, kind),
+        None,
+    )
 }
 
 fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
@@ -1403,32 +1408,43 @@ fn precision_cell(row: DisplayRow) -> Element<'static, Event> {
 fn currency_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
-            let currencies: Vec<_> = iso_currency::Currency::iter().map(CurrencyChoice).collect();
-            pick_list(currencies, Some(item.currency), move |value| {
-                Event::Currency(index, value)
-            })
-            .width(Fill)
-            .padding([8, 4])
-            .into()
+            currency_selector(index, item.currency)
         }
         _ => Space::new().into(),
     }
 }
 
+fn currency_selector<Renderer: iced::advanced::text::Renderer + 'static>(
+    index: usize,
+    currency: CurrencyChoice,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    stdwidget_choice::focusable(
+        iso_currency::Currency::iter().map(CurrencyChoice).collect(),
+        Some(currency),
+        move |value| Event::Currency(index, value),
+        None,
+    )
+}
+
 fn currency_format_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
-            pick_list(
-                [CurrencyFormatChoice::Symbol, CurrencyFormatChoice::Code],
-                Some(item.currency_format),
-                move |value| Event::CurrencyFormat(index, value),
-            )
-            .width(Fill)
-            .padding([8, 4])
-            .into()
+            currency_format_selector(index, item.currency_format)
         }
         _ => Space::new().into(),
     }
+}
+
+fn currency_format_selector<Renderer: iced::advanced::text::Renderer + 'static>(
+    index: usize,
+    format: CurrencyFormatChoice,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    stdwidget_choice::focusable(
+        vec![CurrencyFormatChoice::Symbol, CurrencyFormatChoice::Code],
+        Some(format),
+        move |value| Event::CurrencyFormat(index, value),
+        None,
+    )
 }
 
 fn default_cell(row: DisplayRow) -> Element<'static, Event> {
@@ -1472,6 +1488,98 @@ fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn definition_selectors_are_focusable_and_stage_keyboard_selections() {
+        use iced::advanced::{
+            Layout, Shell, clipboard, layout, mouse,
+            widget::{Operation, Tree, operation},
+        };
+        use iced::keyboard::{
+            Key, Modifiers,
+            key::{Code, Named, Physical},
+        };
+        use iced::{Rectangle, Size, Theme};
+
+        fn choose(mut selector: Element<'static, Event, Theme, ()>, steps: usize) -> Event {
+            let mut tree = Tree::new(&selector);
+            let node = selector.as_widget_mut().layout(
+                &mut tree,
+                &(),
+                &layout::Limits::new(Size::ZERO, Size::new(240.0, 100.0)),
+            );
+            let mut focus: Box<dyn Operation> = Box::new(operation::focusable::focus_next::<()>());
+            loop {
+                selector.as_widget_mut().operate(
+                    &mut tree,
+                    Layout::new(&node),
+                    &(),
+                    focus.as_mut(),
+                );
+                match focus.finish() {
+                    operation::Outcome::Chain(next) => focus = next,
+                    operation::Outcome::None | operation::Outcome::Some(()) => break,
+                }
+            }
+            let keys = std::iter::once((Named::Space, Code::Space))
+                .chain(std::iter::repeat_n(
+                    (Named::ArrowDown, Code::ArrowDown),
+                    steps,
+                ))
+                .chain(std::iter::once((Named::Enter, Code::Enter)));
+            let mut messages = Vec::new();
+            for (named, code) in keys {
+                let key = Key::Named(named);
+                let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: key.clone(),
+                    modified_key: key,
+                    physical_key: Physical::Code(code),
+                    location: keyboard::Location::Standard,
+                    modifiers: Modifiers::empty(),
+                    text: None,
+                    repeat: false,
+                });
+                let mut shell = Shell::new(&mut messages);
+                selector.as_widget_mut().update(
+                    &mut tree,
+                    &event,
+                    Layout::new(&node),
+                    mouse::Cursor::Unavailable,
+                    &(),
+                    &mut clipboard::Null,
+                    &mut shell,
+                    &Rectangle::with_size(node.size()),
+                );
+                assert!(shell.is_event_captured());
+            }
+            assert_eq!(messages.len(), 1);
+            messages.pop().unwrap()
+        }
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "First").unwrap();
+        definitions.insert_text(1, "Second").unwrap();
+        let mut state = State::new(&definitions);
+        state.update(choose(type_selector(1, DraftKind::Text), 4));
+        assert_eq!(state.rows[1].kind, DraftKind::Currency);
+        assert_eq!(state.selected, Some(1));
+
+        let mut currencies = iso_currency::Currency::iter();
+        let first = CurrencyChoice(currencies.next().unwrap());
+        let second = CurrencyChoice(currencies.next().unwrap());
+        state.update(choose(currency_selector(1, first), 1));
+        assert_eq!(state.rows[1].currency, second);
+        state.update(choose(
+            currency_format_selector(1, CurrencyFormatChoice::Symbol),
+            1,
+        ));
+        assert_eq!(state.rows[1].currency_format, CurrencyFormatChoice::Code);
+        assert!(matches!(state.update(Event::Cancel), Outcome::Cancel));
+        assert!(matches!(
+            definitions.as_slice()[1].kind,
+            AttributeType::Text { .. }
+        ));
+    }
 
     #[test]
     fn date_format_changes_validate_and_stage_without_affecting_other_rows() {
