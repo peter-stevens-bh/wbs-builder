@@ -14,7 +14,7 @@ pub(crate) const DEFAULT_INPUT_ID: &str = "boolean-settings-default";
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Default(String),
-    FocusDefault,
+    MoveFocus(bool),
     Save,
     Cancel,
 }
@@ -27,7 +27,7 @@ pub(crate) struct State {
 
 pub(crate) enum Outcome {
     None,
-    FocusDefault,
+    MoveFocus(bool),
     Save(BooleanSettings),
     Cancel,
 }
@@ -42,7 +42,7 @@ impl State {
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
             Event::Default(value) => self.draft.default_value = value,
-            Event::FocusDefault => return Outcome::FocusDefault,
+            Event::MoveFocus(reverse) => return Outcome::MoveFocus(reverse),
             Event::Save => match self.draft.validated() {
                 Ok(settings) => return Outcome::Save(settings),
                 Err(error) => {
@@ -74,7 +74,6 @@ impl State {
                 text_input("", &self.draft.default_value)
                     .id(DEFAULT_INPUT_ID)
                     .on_input(Event::Default)
-                    .on_submit(Event::Save)
                     .padding(DIALOG_INPUT_PADDING)
                     .style(attribute_input_style)
                     .width(Fill),
@@ -87,6 +86,7 @@ impl State {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
         stdwidget_dialog::panel(
+            stdwidget_dialog::BOOLEAN_SCOPE,
             DIALOG_SETTINGS_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,

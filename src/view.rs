@@ -11,7 +11,7 @@ use crate::ui::style::{
     ACCENT, BAR, DIALOG_ABOUT_WIDTH, DIALOG_INFO_HEIGHT, DIALOG_PADDING, DIALOG_SECTION_SPACING,
     INK, LINE, MUTED, OVERLAY, PAGE, control_style, panel_style,
 };
-use crate::ui::{Action, FocusTarget, ShellState, ViewMode};
+use crate::ui::{Action, ViewMode};
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
 use iced::widget::{
@@ -183,7 +183,7 @@ fn shell(
         layers = layers.push(menu.overlay(open_menu).map(Event::Menu));
     }
     if state.about_open {
-        layers = layers.push(about_panel(state));
+        layers = layers.push(about_panel());
     }
     if let Some(draft) = &workspace.definitions_draft {
         layers = layers.push(modal_overlay(
@@ -237,13 +237,10 @@ fn footer(feedback: Option<&'static str>) -> Element<'static, Event> {
     .into()
 }
 
-fn about_panel(state: ShellState) -> Element<'static, Event> {
-    let close_focused = state.menu.focused_target == Some(FocusTarget::AboutClose);
-    let close = button(text("Close").size(15))
-        .padding([10, 24])
-        .style(move |_, status| control_style(status, close_focused, true))
-        .on_press(Event::Action(Action::CloseAbout));
+fn about_panel() -> Element<'static, Event> {
+    let close = stdwidget_dialog::action("Close", Event::Action(Action::CloseAbout), true);
     let panel = stdwidget_dialog::panel(
+        stdwidget_dialog::ABOUT_SCOPE,
         DIALOG_ABOUT_WIDTH,
         DIALOG_INFO_HEIGHT,
         column![
@@ -394,7 +391,7 @@ mod tests {
     use super::*;
     use crate::ui::components::stdwidget_menu_bar::{CHECKMARK, command_status};
     use crate::ui::style::{ACCENT_FOCUS, DISABLED, MENU_BAR_HIGHLIGHT, menu_bar_style};
-    use crate::ui::{CommandId, MenuId};
+    use crate::ui::{CommandId, MenuId, ShellState};
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     #[test]

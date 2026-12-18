@@ -1,26 +1,342 @@
-//! Shared fixed-size dialog layout and actions.
+//! Shared content-sized dialog layout and actions.
 
 use crate::ui::style::{
-    DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_PADDING, DIALOG_SECTION_SPACING,
-    control_style, panel_style,
+    ACCENT_FOCUS, DIALOG_ACTION_PADDING, DIALOG_ACTION_RESERVED_HEIGHT, DIALOG_ACTION_SPACING,
+    DIALOG_PADDING, DIALOG_SECTION_SPACING, control_style, panel_style,
 };
 use iced::advanced::text::Renderer as TextRenderer;
+use iced::advanced::{
+    Clipboard, Layout, Shell, Widget, layout, mouse, renderer,
+    widget::{self, Operation, Tree, operation, tree},
+};
 use iced::widget::{Space, button, column, container, row, scrollable, text};
-use iced::{Element, Fill, Theme};
+use iced::{Border, Color, Element, Event, Fill, Length, Rectangle, Size, Task, Theme, keyboard};
+
+pub(crate) const ABOUT_SCOPE: &str = "about-dialog";
+pub(crate) const DEFINITIONS_SCOPE: &str = "definitions-dialog";
+pub(crate) const CONFIRM_SCOPE: &str = "confirm-removal-dialog";
+pub(crate) const BOOLEAN_SCOPE: &str = "boolean-settings-dialog";
+pub(crate) const CHOICE_SCOPE: &str = "choice-settings-dialog";
+pub(crate) const DATE_SCOPE: &str = "date-settings-dialog";
+pub(crate) const INTEGER_SCOPE: &str = "integer-settings-dialog";
+pub(crate) const NUMBER_SCOPE: &str = "number-settings-dialog";
+pub(crate) const PACKAGE_SCOPE: &str = "package-dialog";
+pub(crate) const NO_ACTIVE_INPUT_ID: &str = "no-active-input";
+
+pub(crate) fn navigation_direction(
+    key: &keyboard::Key,
+    modifiers: keyboard::Modifiers,
+) -> Option<bool> {
+    use keyboard::{Key, key::Named};
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    match key.as_ref() {
+        Key::Named(Named::Tab) => Some(modifiers.shift()),
+        Key::Named(Named::ArrowUp) => Some(true),
+        Key::Named(Named::Enter | Named::ArrowDown) => Some(false),
+        _ => None,
+    }
+}
+
+struct FocusAt {
+    target: Option<usize>,
+    index: usize,
+}
+
+impl<T> Operation<T> for FocusAt {
+    fn focusable(
+        &mut self,
+        _id: Option<&widget::Id>,
+        _bounds: Rectangle,
+        state: &mut dyn operation::Focusable,
+    ) {
+        if Some(self.index) == self.target {
+            state.focus();
+        } else {
+            state.unfocus();
+        }
+        self.index += 1;
+    }
+
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
+    }
+}
+
+fn focus_at(count: operation::focusable::Count, reverse: bool) -> FocusAt {
+    let target = if count.total == 0 {
+        None
+    } else {
+        Some(match count.focused {
+            Some(index) if reverse => (index + count.total - 1) % count.total,
+            Some(index) => (index + 1) % count.total,
+            None if reverse => count.total - 1,
+            None => 0,
+        })
+    };
+    FocusAt { target, index: 0 }
+}
+
+fn focus_forward(count: operation::focusable::Count) -> FocusAt {
+    focus_at(count, false)
+}
+
+fn focus_backward(count: operation::focusable::Count) -> FocusAt {
+    focus_at(count, true)
+}
+
+fn focus_operation<T: Send + 'static>(scope: &'static str, reverse: bool) -> impl Operation<T> {
+    let next = if reverse {
+        focus_backward
+    } else {
+        focus_forward
+    };
+    operation::scope(
+        widget::Id::new(scope),
+        operation::then(operation::focusable::count(), next),
+    )
+}
+
+pub(crate) fn move_focus<Message: Send + 'static>(
+    scope: &'static str,
+    reverse: bool,
+) -> Task<Message> {
+    widget::operate(focus_operation(scope, reverse))
+}
+
+pub(crate) fn focus_first<Message: Send + 'static>(scope: &'static str) -> Task<Message> {
+    iced::widget::operation::focus(NO_ACTIVE_INPUT_ID).chain(move_focus(scope, false))
+}
+
+#[derive(Default)]
+struct ActionFocus {
+    focused: bool,
+}
+
+impl operation::Focusable for ActionFocus {
+    fn is_focused(&self) -> bool {
+        self.focused
+    }
+
+    fn focus(&mut self) {
+        self.focused = true;
+    }
+
+    fn unfocus(&mut self) {
+        self.focused = false;
+    }
+}
+
+struct FocusableAction<'a, Message, Renderer: TextRenderer> {
+    content: Element<'a, Message, Theme, Renderer>,
+    on_press: Message,
+}
+
+impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
+    for FocusableAction<'_, Message, Renderer>
+{
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<ActionFocus>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(ActionFocus::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.focusable(
+            None,
+            layout.bounds(),
+            tree.state.downcast_mut::<ActionFocus>(),
+        );
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let press = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => cursor.position(),
+            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => Some(*position),
+            _ => None,
+        };
+        if let Some(point) = press {
+            let focused = viewport.contains(point) && layout.bounds().contains(point);
+            let state = tree.state.downcast_mut::<ActionFocus>();
+            if state.focused != focused {
+                state.focused = focused;
+                shell.request_redraw();
+            }
+        }
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            repeat: false,
+            ..
+        }) = event
+            && tree.state.downcast_ref::<ActionFocus>().focused
+            && !modifiers.control()
+            && !modifiers.alt()
+            && !modifiers.logo()
+            && matches!(
+                key.as_ref(),
+                keyboard::Key::Named(keyboard::key::Named::Space) | keyboard::Key::Character(" ")
+            )
+        {
+            shell.publish(self.on_press.clone());
+            shell.capture_event();
+            return;
+        }
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+        if tree.state.downcast_ref::<ActionFocus>().focused {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: layout.bounds(),
+                    border: Border {
+                        color: ACCENT_FOCUS,
+                        width: 1.0,
+                        radius: 2.0.into(),
+                    },
+                    ..renderer::Quad::default()
+                },
+                Color::TRANSPARENT,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+}
+
+pub(crate) fn action<Message: Clone + 'static, Renderer: TextRenderer + 'static>(
+    label: &'static str,
+    message: Message,
+    primary: bool,
+) -> Element<'static, Message, Theme, Renderer> {
+    let content = button(text(label))
+        .padding(DIALOG_ACTION_PADDING)
+        .style(move |_, status| control_style(status, false, primary))
+        .on_press(message.clone())
+        .into();
+    focusable_control(content, message)
+}
+
+pub(crate) fn focusable_control<Message: Clone + 'static, Renderer: TextRenderer + 'static>(
+    content: Element<'static, Message, Theme, Renderer>,
+    message: Message,
+) -> Element<'static, Message, Theme, Renderer> {
+    Element::new(FocusableAction {
+        content,
+        on_press: message,
+    })
+}
 
 pub(crate) fn panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+    scope: &'static str,
     width: f32,
-    height: f32,
+    max_height: f32,
     content: impl Into<Element<'a, Message, Theme, Renderer>>,
     actions: impl Into<Element<'a, Message, Theme, Renderer>>,
 ) -> Element<'a, Message, Theme, Renderer> {
     container(
-        column![scrollable(content).width(Fill).height(Fill), actions.into()]
-            .spacing(DIALOG_SECTION_SPACING),
+        column![
+            container(scrollable(content).width(Fill).height(Length::Shrink)).max_height(
+                (max_height
+                    - f32::from(DIALOG_PADDING) * 2.0
+                    - DIALOG_SECTION_SPACING
+                    - DIALOG_ACTION_RESERVED_HEIGHT)
+                    .max(0.0)
+            ),
+            actions.into()
+        ]
+        .spacing(DIALOG_SECTION_SPACING),
     )
+    .id(scope)
     .padding(DIALOG_PADDING)
     .width(width)
-    .height(height)
+    .max_height(max_height)
+    .height(Length::Shrink)
     .style(panel_style)
     .into()
 }
@@ -31,14 +347,8 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
 ) -> Element<'static, Message, Theme, Renderer> {
     row![
         Space::new().width(Fill),
-        button(text("Save"))
-            .padding(DIALOG_ACTION_PADDING)
-            .style(|_, status| control_style(status, false, true))
-            .on_press(save),
-        button(text("Cancel"))
-            .padding(DIALOG_ACTION_PADDING)
-            .style(|_, status| control_style(status, false, false))
-            .on_press(cancel),
+        action("Save", save, true),
+        action("Cancel", cancel, false),
     ]
     .spacing(DIALOG_ACTION_SPACING)
     .into()
@@ -51,17 +361,19 @@ mod tests {
     use iced::{Length, Size};
 
     #[test]
-    fn long_content_scrolls_without_moving_actions_outside_fixed_panel() {
+    fn long_content_scrolls_without_moving_actions_outside_capped_panel() {
         let content = Space::new().width(Fill).height(1400);
         let actions = Space::new().width(Fill).height(40);
-        let mut dialog: Element<'_, (), Theme, ()> = panel(480.0, 520.0, content, actions);
+        let mut dialog: Element<'_, (), Theme, ()> =
+            panel("test-dialog", 480.0, 520.0, content, actions);
         let mut tree = Tree::new(&dialog);
         let node = dialog.as_widget_mut().layout(
             &mut tree,
             &(),
             &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
         );
-        assert_eq!(node.size(), Size::new(480.0, 520.0));
+        assert_eq!(node.size().width, 480.0);
+        assert!(node.size().height <= 520.0);
         let inner = &node.children()[0];
         let body = &inner.children()[0];
         let footer = &inner.children()[1];
@@ -69,9 +381,291 @@ mod tests {
         assert_eq!(footer.bounds().height, 40.0);
         assert_eq!(
             inner.bounds().y + footer.bounds().y + footer.bounds().height,
-            520.0 - f32::from(DIALOG_PADDING)
+            node.size().height - f32::from(DIALOG_PADDING)
         );
-        assert_eq!(dialog.as_widget().size().height, Length::Fixed(520.0));
+        assert_eq!(dialog.as_widget().size().height, Length::Shrink);
+    }
+
+    #[test]
+    fn short_content_uses_only_the_required_height() {
+        let content = Space::new().width(Fill).height(50);
+        let actions = Space::new().width(Fill).height(40);
+        let mut dialog: Element<'_, (), Theme, ()> =
+            panel("test-short-dialog", 480.0, 520.0, content, actions);
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        assert_eq!(node.size(), Size::new(480.0, 154.0));
+    }
+
+    #[test]
+    fn scoped_focus_cycles_through_input_and_actions_and_space_activates() {
+        use iced::advanced::{Shell, clipboard};
+        use iced::widget::text_input;
+
+        const SCOPE: &str = "test-focus-dialog";
+        let input: Element<'_, &str, Theme, ()> = text_input("", "")
+            .id("test-field")
+            .on_input(|_| "edit")
+            .into();
+        let mut dialog = panel(SCOPE, 480.0, 520.0, input, save_cancel("save", "cancel"));
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+
+        fn cycle(
+            dialog: &mut Element<'_, &str, Theme, ()>,
+            tree: &mut Tree,
+            node: &layout::Node,
+            reverse: bool,
+        ) {
+            let mut op: Box<dyn Operation> = Box::new(focus_operation::<()>(SCOPE, reverse));
+            loop {
+                dialog
+                    .as_widget_mut()
+                    .operate(tree, Layout::new(node), &(), op.as_mut());
+                match op.finish() {
+                    operation::Outcome::Chain(next) => op = next,
+                    operation::Outcome::None | operation::Outcome::Some(()) => break,
+                }
+            }
+        }
+
+        fn focused(
+            dialog: &mut Element<'_, &str, Theme, ()>,
+            tree: &mut Tree,
+            node: &layout::Node,
+        ) -> operation::focusable::Count {
+            let mut op = operation::scope(widget::Id::new(SCOPE), operation::focusable::count());
+            dialog.as_widget_mut().operate(
+                tree,
+                Layout::new(node),
+                &(),
+                &mut operation::black_box(&mut op),
+            );
+            let operation::Outcome::Some(count) = op.finish() else {
+                panic!("focus count was not returned");
+            };
+            count
+        }
+
+        for expected in [0, 1, 2, 0] {
+            cycle(&mut dialog, &mut tree, &node, false);
+            let count = focused(&mut dialog, &mut tree, &node);
+            assert_eq!(count.total, 3);
+            assert_eq!(count.focused, Some(expected));
+        }
+        cycle(&mut dialog, &mut tree, &node, true);
+        assert_eq!(focused(&mut dialog, &mut tree, &node).focused, Some(2));
+
+        let enter = keyboard::Key::Named(keyboard::key::Named::Enter);
+        let enter_event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: enter.clone(),
+            modified_key: enter,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Enter),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        dialog.as_widget_mut().update(
+            &mut tree,
+            &enter_event,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+            &Rectangle::with_size(node.size()),
+        );
+        assert!(!shell.is_event_captured());
+        assert!(messages.is_empty());
+
+        let key = keyboard::Key::Named(keyboard::key::Named::Space);
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        dialog.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+            &Rectangle::with_size(node.size()),
+        );
+        assert!(shell.is_event_captured());
+        assert_eq!(messages, ["cancel"]);
+    }
+
+    #[test]
+    fn opening_nested_dialog_clears_background_focus_and_cycles_only_child() {
+        use iced::widget::{stack, text_input};
+
+        const PARENT: &str = "test-parent-dialog";
+        const CHILD: &str = "test-child-dialog";
+        const FIELD: &str = "test-parent-field";
+        let input: Element<'_, &str, Theme, ()> =
+            text_input("", "").id(FIELD).on_input(|_| "edit").into();
+        let parent = panel(PARENT, 480.0, 520.0, input, save_cancel("save", "cancel"));
+        let child = panel(
+            CHILD,
+            480.0,
+            520.0,
+            Space::new().height(40),
+            save_cancel("yes", "no"),
+        );
+        let mut dialogs: Element<'_, &str, Theme, ()> = stack![parent, child].into();
+        let mut tree = Tree::new(&dialogs);
+        let node = dialogs.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+
+        fn run(
+            dialogs: &mut Element<'_, &str, Theme, ()>,
+            tree: &mut Tree,
+            node: &layout::Node,
+            mut op: Box<dyn Operation>,
+        ) {
+            loop {
+                dialogs
+                    .as_widget_mut()
+                    .operate(tree, Layout::new(node), &(), op.as_mut());
+                match op.finish() {
+                    operation::Outcome::Chain(next) => op = next,
+                    operation::Outcome::None | operation::Outcome::Some(()) => break,
+                }
+            }
+        }
+
+        fn selected(
+            dialogs: &mut Element<'_, &str, Theme, ()>,
+            tree: &mut Tree,
+            node: &layout::Node,
+            scope: &'static str,
+        ) -> Option<usize> {
+            let mut op = operation::scope(widget::Id::new(scope), operation::focusable::count());
+            dialogs.as_widget_mut().operate(
+                tree,
+                Layout::new(node),
+                &(),
+                &mut operation::black_box(&mut op),
+            );
+            let operation::Outcome::Some(count) = op.finish() else {
+                panic!("focus count was not returned");
+            };
+            count.focused
+        }
+
+        run(
+            &mut dialogs,
+            &mut tree,
+            &node,
+            Box::new(operation::focusable::focus(widget::Id::new(FIELD))),
+        );
+        assert_eq!(selected(&mut dialogs, &mut tree, &node, PARENT), Some(0));
+        run(
+            &mut dialogs,
+            &mut tree,
+            &node,
+            Box::new(operation::focusable::focus(widget::Id::new(
+                NO_ACTIVE_INPUT_ID,
+            ))),
+        );
+        for expected in [0, 1, 0] {
+            run(
+                &mut dialogs,
+                &mut tree,
+                &node,
+                Box::new(focus_operation(CHILD, false)),
+            );
+            assert_eq!(selected(&mut dialogs, &mut tree, &node, PARENT), None);
+            assert_eq!(
+                selected(&mut dialogs, &mut tree, &node, CHILD),
+                Some(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn first_focus_prefers_choice_or_checkbox_over_a_later_text_field() {
+        use crate::ui::components::stdwidget_choice;
+        use iced::widget::{checkbox, text_input};
+
+        for choice_first in [true, false] {
+            let first: Element<'_, &str, Theme, ()> = if choice_first {
+                stdwidget_choice::focusable(
+                    vec!["one", "two"],
+                    Some("one"),
+                    |value| value,
+                    Some("first-choice"),
+                )
+            } else {
+                focusable_control(checkbox(false).on_toggle(|_| "toggle").into(), "toggle")
+            };
+            let field: Element<'_, &str, Theme, ()> = text_input("", "")
+                .id("later-field")
+                .on_input(|_| "edit")
+                .into();
+            let mut dialog = panel(
+                "first-control-dialog",
+                480.0,
+                520.0,
+                iced::widget::column![first, field],
+                save_cancel("save", "cancel"),
+            );
+            let mut tree = Tree::new(&dialog);
+            let node = dialog.as_widget_mut().layout(
+                &mut tree,
+                &(),
+                &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+            );
+            let mut op: Box<dyn Operation> =
+                Box::new(focus_operation("first-control-dialog", false));
+            loop {
+                dialog
+                    .as_widget_mut()
+                    .operate(&mut tree, Layout::new(&node), &(), op.as_mut());
+                match op.finish() {
+                    operation::Outcome::Chain(next) => op = next,
+                    operation::Outcome::None | operation::Outcome::Some(()) => break,
+                }
+            }
+            let mut count = operation::scope(
+                widget::Id::new("first-control-dialog"),
+                operation::focusable::count(),
+            );
+            dialog.as_widget_mut().operate(
+                &mut tree,
+                Layout::new(&node),
+                &(),
+                &mut operation::black_box(&mut count),
+            );
+            let operation::Outcome::Some(count) = count.finish() else {
+                panic!("focus count was not returned");
+            };
+            assert_eq!(count.total, 4);
+            assert_eq!(count.focused, Some(0));
+        }
     }
 
     #[test]

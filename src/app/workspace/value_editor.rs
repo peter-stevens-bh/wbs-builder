@@ -233,8 +233,12 @@ impl WorkspaceState {
             }
             Some(KeyAction::Save) => self.save_attribute(),
             Some(KeyAction::TabInline(reverse)) => self.tab_between_cells(reverse),
-            Some(KeyAction::TabModal(true)) => iced::widget::operation::focus_previous(),
-            Some(KeyAction::TabModal(false)) => iced::widget::operation::focus_next(),
+            Some(KeyAction::TabModal(reverse)) => {
+                crate::ui::components::stdwidget_dialog::move_focus(
+                    crate::ui::components::stdwidget_dialog::PACKAGE_SCOPE,
+                    reverse,
+                )
+            }
             None => Task::none(),
         }
     }
@@ -306,8 +310,15 @@ impl WorkspaceState {
         &mut self,
         editor: AttributeEditor,
     ) -> Task<Message> {
+        let package = matches!(editor.target, AttributeTarget::Package { .. });
         self.set_attribute_editor(editor);
-        iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID)
+        if package {
+            crate::ui::components::stdwidget_dialog::focus_first(
+                crate::ui::components::stdwidget_dialog::PACKAGE_SCOPE,
+            )
+        } else {
+            iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID)
+        }
     }
 
     /// Installs a draft and synchronizes selection, menus, and platform focus.

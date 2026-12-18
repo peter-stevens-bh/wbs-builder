@@ -149,6 +149,7 @@ pub(crate) enum Event {
     Drop(usize),
     CancelDrag,
     OpenTypeSettings(usize),
+    MoveFocus(bool),
     IntegerSettings(integer_settings::Event),
     BooleanSettings(boolean_settings::Event),
     ChoiceSettings(choice_settings::Event),
@@ -163,9 +164,13 @@ pub(crate) enum Outcome {
     FocusName(usize),
     FocusControl(&'static str),
     MoveIntegerFocus(bool),
-    MoveChoiceFocus,
+    MoveChoiceFocus(bool),
+    MoveBooleanFocus(bool),
     MoveNumberFocus(bool),
-    MoveDateFocus(bool, bool),
+    MoveDateFocus(bool),
+    MoveDefinitionsFocus(bool),
+    MoveConfirmationFocus(bool),
+    OpenConfirmation,
     Save(AttributeDefinitions, Vec<AttributeId>),
     Cancel,
 }
@@ -353,13 +358,11 @@ impl DefinitionsEditor for State {
                 Key::Named(Named::Escape) => {
                     Some(Event::DateSettings(date_settings::Event::Cancel))
                 }
-                Key::Named(Named::Tab) => Some(Event::DateSettings(
-                    date_settings::Event::MoveFocus(modifiers.shift()),
-                )),
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::DateSettings(date_settings::Event::Save))
                 }
-                _ => None,
+                _ => stdwidget_dialog::navigation_direction(key, modifiers)
+                    .map(|reverse| Event::DateSettings(date_settings::Event::MoveFocus(reverse))),
             };
         }
         if self.integer_settings.is_some() {
@@ -367,13 +370,12 @@ impl DefinitionsEditor for State {
                 Key::Named(Named::Escape) => {
                     Some(Event::IntegerSettings(integer_settings::Event::Cancel))
                 }
-                Key::Named(Named::Tab) => Some(Event::IntegerSettings(
-                    integer_settings::Event::MoveFocus(modifiers.shift()),
-                )),
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::IntegerSettings(integer_settings::Event::Save))
                 }
-                _ => None,
+                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
+                    Event::IntegerSettings(integer_settings::Event::MoveFocus(reverse))
+                }),
             };
         }
         if self.boolean_settings.is_some() {
@@ -381,13 +383,12 @@ impl DefinitionsEditor for State {
                 Key::Named(Named::Escape) => {
                     Some(Event::BooleanSettings(boolean_settings::Event::Cancel))
                 }
-                Key::Named(Named::Tab) => Some(Event::BooleanSettings(
-                    boolean_settings::Event::FocusDefault,
-                )),
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::BooleanSettings(boolean_settings::Event::Save))
                 }
-                _ => None,
+                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
+                    Event::BooleanSettings(boolean_settings::Event::MoveFocus(reverse))
+                }),
             };
         }
         if self.choice_settings.is_some() {
@@ -395,13 +396,12 @@ impl DefinitionsEditor for State {
                 Key::Named(Named::Escape) => {
                     Some(Event::ChoiceSettings(choice_settings::Event::Cancel))
                 }
-                Key::Named(Named::Tab) => {
-                    Some(Event::ChoiceSettings(choice_settings::Event::MoveFocus))
-                }
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::ChoiceSettings(choice_settings::Event::Save))
                 }
-                _ => None,
+                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
+                    Event::ChoiceSettings(choice_settings::Event::MoveFocus(reverse))
+                }),
             };
         }
         if self.number_settings.is_some() {
@@ -409,20 +409,18 @@ impl DefinitionsEditor for State {
                 Key::Named(Named::Escape) => {
                     Some(Event::NumberSettings(number_settings::Event::Cancel))
                 }
-                Key::Named(Named::Tab) => Some(Event::NumberSettings(
-                    number_settings::Event::MoveFocus(modifiers.shift()),
-                )),
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::NumberSettings(number_settings::Event::Save))
                 }
-                _ => None,
+                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
+                    Event::NumberSettings(number_settings::Event::MoveFocus(reverse))
+                }),
             };
         }
         if self.confirming_removal.is_some() {
             return match key.as_ref() {
                 Key::Named(Named::Escape) => Some(Event::CancelRemove),
-                Key::Named(Named::Enter) => Some(Event::ConfirmRemove),
-                _ => None,
+                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(Event::MoveFocus),
             };
         }
         match key.as_ref() {
@@ -442,8 +440,7 @@ impl DefinitionsEditor for State {
             Key::Named(Named::F2) => Some(Event::Insert),
             Key::Named(Named::Enter) if modifiers.control() => Some(Event::Save),
             Key::Named(Named::F9) => Some(Event::Save),
-            Key::Named(Named::Tab) => Some(Event::Move(modifiers.shift())),
-            _ => None,
+            _ => stdwidget_dialog::navigation_direction(key, modifiers).map(Event::MoveFocus),
         }
     }
 
@@ -461,14 +458,8 @@ impl DefinitionsEditor for State {
             let index = *index;
             match editor.update(event) {
                 date_settings::Outcome::None => return Outcome::None,
-                date_settings::Outcome::FocusPattern => {
-                    return Outcome::FocusControl(date_settings::PATTERN_INPUT_ID);
-                }
-                date_settings::Outcome::FocusMinimum => {
-                    return Outcome::FocusControl(date_settings::MINIMUM_INPUT_ID);
-                }
-                date_settings::Outcome::MoveFocus(reverse, custom) => {
-                    return Outcome::MoveDateFocus(reverse, custom);
+                date_settings::Outcome::MoveFocus(reverse) => {
+                    return Outcome::MoveDateFocus(reverse);
                 }
                 date_settings::Outcome::Cancel => {
                     self.date_settings = None;
@@ -526,9 +517,7 @@ impl DefinitionsEditor for State {
             let index = *index;
             return match editor.update(event) {
                 boolean_settings::Outcome::None => Outcome::None,
-                boolean_settings::Outcome::FocusDefault => {
-                    Outcome::FocusControl(boolean_settings::DEFAULT_INPUT_ID)
-                }
+                boolean_settings::Outcome::MoveFocus(reverse) => Outcome::MoveBooleanFocus(reverse),
                 boolean_settings::Outcome::Cancel => {
                     self.boolean_settings = None;
                     self.notice = Some("Settings cancelled; previous settings retained.");
@@ -552,7 +541,7 @@ impl DefinitionsEditor for State {
             let index = *index;
             return match editor.update(event) {
                 choice_settings::Outcome::None => Outcome::None,
-                choice_settings::Outcome::MoveFocus => Outcome::MoveChoiceFocus,
+                choice_settings::Outcome::MoveFocus(reverse) => Outcome::MoveChoiceFocus(reverse),
                 choice_settings::Outcome::Cancel => {
                     self.choice_settings = None;
                     self.notice = Some("Settings cancelled; previous settings retained.");
@@ -598,6 +587,7 @@ impl DefinitionsEditor for State {
         }
         if let Some(index) = self.confirming_removal {
             return match event {
+                Event::MoveFocus(reverse) => Outcome::MoveConfirmationFocus(reverse),
                 Event::ConfirmRemove => {
                     self.rows.remove(index);
                     self.confirming_removal = None;
@@ -670,8 +660,10 @@ impl DefinitionsEditor for State {
                 if let Some(index) = self.selected {
                     self.confirming_removal = Some(index);
                     self.menu = None;
+                    return Outcome::OpenConfirmation;
                 }
             }
+            Event::MoveFocus(reverse) => return Outcome::MoveDefinitionsFocus(reverse),
             Event::Name(index, name) if index < self.rows.len() => {
                 self.rows[index].name = name;
                 self.selected = Some(index);
@@ -723,6 +715,15 @@ impl DefinitionsEditor for State {
             }
             Event::Kind(index, kind) if index < self.rows.len() => {
                 let row = &mut self.rows[index];
+                if kind == DraftKind::Choice
+                    && matches!(
+                        row.kind,
+                        DraftKind::Integer | DraftKind::Number | DraftKind::Currency
+                    )
+                    && row.choices.trim().is_empty()
+                {
+                    row.default_value.clear();
+                }
                 if row.kind == DraftKind::YesNo
                     && matches!(
                         kind,
@@ -819,13 +820,8 @@ impl DefinitionsEditor for State {
                                 return Outcome::None;
                             }
                             let draft = date.edit_settings();
-                            let focus = if draft.format == crate::model::DateFormat::Custom {
-                                date_settings::PATTERN_INPUT_ID
-                            } else {
-                                date_settings::MINIMUM_INPUT_ID
-                            };
                             self.date_settings = Some((index, date_settings::State::new(draft)));
-                            focus
+                            date_settings::FORMAT_INPUT_ID
                         }
                         _ => return Outcome::None,
                     };
@@ -1037,6 +1033,7 @@ fn panel(state: &State) -> Element<'static, Event> {
     if let Some(index) = state.confirming_removal {
         let name = &state.rows[index].name;
         return stdwidget_dialog::panel(
+            stdwidget_dialog::CONFIRM_SCOPE,
             DIALOG_STANDARD_WIDTH,
             DIALOG_INFO_HEIGHT,
             column![
@@ -1046,19 +1043,13 @@ fn panel(state: &State) -> Element<'static, Event> {
                 ))
                 .size(15)
                 .color(INK),
-                text("Enter confirms; Escape cancels.").size(13).color(INK),
+                text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color(INK),
             ]
             .spacing(DIALOG_SECTION_SPACING),
             row![
                 Space::new().width(Fill),
-                button(text("Yes").size(15))
-                    .padding(DIALOG_ACTION_PADDING)
-                    .style(|_, status| control_style(status, false, true))
-                    .on_press(Event::ConfirmRemove),
-                button(text("No").size(15))
-                    .padding(DIALOG_ACTION_PADDING)
-                    .style(|_, status| control_style(status, false, false))
-                    .on_press(Event::CancelRemove),
+                stdwidget_dialog::action("Yes", Event::ConfirmRemove, true),
+                stdwidget_dialog::action("No", Event::CancelRemove, false),
             ]
             .spacing(DIALOG_ACTION_SPACING),
         );
@@ -1156,6 +1147,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
     }
     let parent = stdwidget_dialog::panel(
+        stdwidget_dialog::DEFINITIONS_SCOPE,
         DIALOG_DEFINITIONS_WIDTH,
         DIALOG_DEFINITIONS_HEIGHT,
         content,
@@ -1561,7 +1553,7 @@ mod tests {
         draft.update(Event::Kind(0, DraftKind::Date));
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(0)),
-            Outcome::FocusControl(_)
+            Outcome::FocusControl(date_settings::FORMAT_INPUT_ID)
         ));
         assert!(matches!(
             draft.key_event(
@@ -1621,6 +1613,31 @@ mod tests {
     }
 
     #[test]
+    fn date_dialog_initial_focus_is_format_for_standard_and_custom_dates() {
+        for presentation in [
+            crate::model::DatePresentation::Medium,
+            crate::model::DatePresentation::Custom("yyyy-mm-dd".into()),
+        ] {
+            let mut definitions = AttributeDefinitions::default();
+            definitions.insert_text(0, "Due").unwrap();
+            definitions
+                .set_date_presentation(
+                    0,
+                    DateSettings {
+                        presentation,
+                        ..DateSettings::default()
+                    },
+                )
+                .unwrap();
+            let mut draft = State::new(&definitions);
+            assert!(matches!(
+                draft.update(Event::OpenTypeSettings(0)),
+                Outcome::FocusControl(date_settings::FORMAT_INPUT_ID)
+            ));
+        }
+    }
+
+    #[test]
     fn boolean_settings_dialog_validates_and_stages_only_on_apply() {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Flag").unwrap();
@@ -1635,9 +1652,9 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::default()
             ),
-            Some(Event::BooleanSettings(
-                boolean_settings::Event::FocusDefault
-            ))
+            Some(Event::BooleanSettings(boolean_settings::Event::MoveFocus(
+                false
+            )))
         ));
         draft.update(Event::BooleanSettings(boolean_settings::Event::Default(
             "maybe".into(),
@@ -1792,6 +1809,55 @@ mod tests {
     }
 
     #[test]
+    fn text_settings_navigation_keys_do_not_save_the_dialog() {
+        use keyboard::{Key, Modifiers, key::Named};
+        for kind in [DraftKind::Integer, DraftKind::Number, DraftKind::YesNo] {
+            let mut definitions = AttributeDefinitions::default();
+            definitions.insert_text(0, "Value").unwrap();
+            let mut draft = State::new(&definitions);
+            draft.update(Event::Kind(0, kind));
+            draft.update(Event::OpenTypeSettings(0));
+            for (key, modifiers, reverse) in [
+                (Named::Enter, Modifiers::empty(), false),
+                (Named::ArrowDown, Modifiers::empty(), false),
+                (Named::ArrowUp, Modifiers::empty(), true),
+                (Named::Tab, Modifiers::empty(), false),
+                (Named::Tab, Modifiers::SHIFT, true),
+            ] {
+                let event = draft.key_event(&Key::Named(key), modifiers).unwrap();
+                let outcome = draft.update(event);
+                assert!(match (kind, outcome) {
+                    (DraftKind::Integer, Outcome::MoveIntegerFocus(actual))
+                    | (DraftKind::Number, Outcome::MoveNumberFocus(actual)) => actual == reverse,
+                    (DraftKind::YesNo, Outcome::MoveBooleanFocus(actual)) => actual == reverse,
+                    _ => false,
+                });
+            }
+            assert!(
+                draft
+                    .key_event(&Key::Named(Named::ArrowDown), Modifiers::ALT)
+                    .is_none()
+            );
+            assert!(matches!(
+                (
+                    kind,
+                    draft.key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+                ),
+                (
+                    DraftKind::Integer,
+                    Some(Event::IntegerSettings(integer_settings::Event::Save))
+                ) | (
+                    DraftKind::Number,
+                    Some(Event::NumberSettings(number_settings::Event::Save))
+                ) | (
+                    DraftKind::YesNo,
+                    Some(Event::BooleanSettings(boolean_settings::Event::Save))
+                )
+            ));
+        }
+    }
+
+    #[test]
     fn yes_no_defaults_convert_when_changing_to_numeric_types() {
         for (boolean, numeric) in [("No", "0"), ("Yes", "1"), ("", "")] {
             for kind in [DraftKind::Integer, DraftKind::Number, DraftKind::Currency] {
@@ -1876,11 +1942,15 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::default()
             ),
-            Some(Event::ChoiceSettings(choice_settings::Event::MoveFocus))
+            Some(Event::ChoiceSettings(choice_settings::Event::MoveFocus(
+                false
+            )))
         ));
         assert!(matches!(
-            draft.update(Event::ChoiceSettings(choice_settings::Event::MoveFocus)),
-            Outcome::MoveChoiceFocus
+            draft.update(Event::ChoiceSettings(choice_settings::Event::MoveFocus(
+                false
+            ))),
+            Outcome::MoveChoiceFocus(false)
         ));
         draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
             " Open, OPEN ".into(),
@@ -1928,6 +1998,31 @@ mod tests {
             definitions.as_slice()[0].kind,
             AttributeType::Text { .. }
         ));
+    }
+
+    #[test]
+    fn changing_a_numeric_definition_to_choice_clears_an_inherited_default() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Value").unwrap();
+        definitions
+            .set_number_settings(0, 2, None, None, "4".into())
+            .unwrap();
+        let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+        draft.update(Event::Kind(0, DraftKind::Choice));
+        assert_eq!(draft.rows[0].default_value, "");
+        draft.update(Event::OpenTypeSettings(0));
+        draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
+            "Open, Done".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::ChoiceSettings(choice_settings::Event::Save)),
+            Outcome::FocusName(0)
+        ));
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+            panic!("choice should save without an inherited numeric default");
+        };
+        assert_eq!(saved.as_slice()[0].default_value, "");
+        assert_eq!(definitions.as_slice()[0].default_value, "4.00");
     }
 
     #[test]

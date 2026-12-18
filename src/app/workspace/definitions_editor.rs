@@ -23,7 +23,9 @@ impl WorkspaceState {
         self.shell.menu.focused_target = Some(FocusTarget::AttributesClose);
         self.open_definitions_draft();
         (self.sync_focus)(self.shell);
-        Task::none()
+        crate::ui::components::stdwidget_dialog::focus_first(
+            crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+        )
     }
 
     /// Creates a definitions draft and prepares the workspace for modal editing.
@@ -54,21 +56,46 @@ impl WorkspaceState {
                     .map(definitions_editor::Event::IntegerSettings)
                     .map(Message::Definition)
             }
-            definitions_editor::Outcome::MoveChoiceFocus => {
-                crate::ui::components::stdwidget_choice_settings::move_focus()
+            definitions_editor::Outcome::MoveChoiceFocus(reverse) => {
+                crate::ui::components::stdwidget_choice_settings::move_focus(reverse)
                     .map(definitions_editor::Event::ChoiceSettings)
                     .map(Message::Definition)
+            }
+            definitions_editor::Outcome::MoveBooleanFocus(reverse) => {
+                crate::ui::components::stdwidget_dialog::move_focus(
+                    crate::ui::components::stdwidget_dialog::BOOLEAN_SCOPE,
+                    reverse,
+                )
             }
             definitions_editor::Outcome::MoveNumberFocus(reverse) => {
                 crate::ui::components::stdwidget_number_settings::move_focus(reverse)
                     .map(definitions_editor::Event::NumberSettings)
                     .map(Message::Definition)
             }
-            definitions_editor::Outcome::MoveDateFocus(reverse, custom) => {
-                crate::ui::components::stdwidget_date_settings::move_focus(reverse, custom)
+            definitions_editor::Outcome::MoveDateFocus(reverse) => {
+                crate::ui::components::stdwidget_date_settings::move_focus(reverse)
                     .map(definitions_editor::Event::DateSettings)
                     .map(Message::Definition)
             }
+            definitions_editor::Outcome::MoveDefinitionsFocus(reverse) => {
+                crate::ui::components::stdwidget_dialog::move_focus(
+                    crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+                    reverse,
+                )
+            }
+            definitions_editor::Outcome::MoveConfirmationFocus(reverse) => {
+                crate::ui::components::stdwidget_dialog::move_focus(
+                    crate::ui::components::stdwidget_dialog::CONFIRM_SCOPE,
+                    reverse,
+                )
+            }
+            definitions_editor::Outcome::OpenConfirmation => iced::widget::operation::focus(
+                crate::ui::components::stdwidget_dialog::NO_ACTIVE_INPUT_ID,
+            )
+            .chain(crate::ui::components::stdwidget_dialog::move_focus(
+                crate::ui::components::stdwidget_dialog::CONFIRM_SCOPE,
+                false,
+            )),
             definitions_editor::Outcome::Cancel => {
                 self.dialog_feedback = Some("Attribute changes cancelled.");
                 self.handle_modal_action(Action::CloseAttributes)

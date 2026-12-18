@@ -31,6 +31,7 @@ pub(crate) const DIALOG_ACTION_SPACING: f32 = 8.0;
 pub(crate) const DIALOG_LABEL_WIDTH: f32 = 100.0;
 pub(crate) const DIALOG_INPUT_PADDING: u16 = 8;
 pub(crate) const DIALOG_ACTION_PADDING: [u16; 2] = [10, 16];
+pub(crate) const DIALOG_ACTION_RESERVED_HEIGHT: f32 = 48.0;
 
 /// Styles an attribute input according to its focus status.
 pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {

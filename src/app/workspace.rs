@@ -122,6 +122,16 @@ impl WorkspaceState {
             });
         }
         if self.shell.about_open {
+            if let Some(reverse) =
+                crate::ui::components::stdwidget_dialog::navigation_direction(&key, modifiers)
+            {
+                return ActionOutcome::Handled(
+                    crate::ui::components::stdwidget_dialog::move_focus(
+                        crate::ui::components::stdwidget_dialog::ABOUT_SCOPE,
+                        reverse,
+                    ),
+                );
+            }
             return self.menu_key(key, modifiers);
         }
         if self.modal_editor_open() {
@@ -225,11 +235,19 @@ impl WorkspaceState {
         }
         if self.shell.attributes_open {
             self.open_definitions_draft();
+            pending = pending.chain(crate::ui::components::stdwidget_dialog::focus_first(
+                crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+            ));
         }
         if self.shell.view_mode != ViewMode::Grid {
             self.table.stop_resize();
         }
         (self.sync_focus)(self.shell);
+        if self.shell.about_open && !was_about_open {
+            pending = pending.chain(crate::ui::components::stdwidget_dialog::focus_first(
+                crate::ui::components::stdwidget_dialog::ABOUT_SCOPE,
+            ));
+        }
         ActionOutcome::Handled(pending)
     }
 

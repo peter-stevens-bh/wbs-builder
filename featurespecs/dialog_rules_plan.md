@@ -72,13 +72,16 @@ changed intentionally.
 
 ## Decisions
 
-1. **Viewport:** Assume each fixed-size dialog is smaller than the available
-   viewport. Handling a viewport smaller than the dialog is outside this plan.
-   Content that exceeds the fixed dialog area must still be reachable.
+1. **Viewport:** Dialogs have fixed widths and use their content's height up
+   to a maximum. Assume each dialog is smaller than the available viewport.
+   Overflowing content must remain reachable without hiding actions.
 2. **Choice navigation:** In an open choice list, Up/Down navigate the choices
-   and Enter closes the list. Other editable widgets use Enter, Up, Down, Tab,
-   and Shift+Tab for navigation. Preserve Ctrl+Enter as a save shortcut unless
-   explicitly changed.
+   and Enter closes the list. Otherwise Enter, Up, Down, Tab, and Shift+Tab
+   navigate between editable controls and action buttons, cycling within the
+   active dialog. Space activates the focused action. Preserve Ctrl+Enter as
+   a save shortcut unless explicitly changed.
+   Initially focus the first visible editable widget, or the first action when
+   no editable widgets are available.
 3. **Actions:** A dialog with editable widgets has Cancel at the bottom right
    and Save to its left when changes can be saved. An informational dialog
    with nothing to edit only shows Close; About retains Close. A confirmation
@@ -115,20 +118,20 @@ active dialog, and existing dialogs still build and behave as before.
 - Reuse the existing overlay and modal guards where appropriate. Ensure the
   active dialog owns pointer and keyboard input, including nested settings and
   confirmation dialogs; restore focus to the initiating control on close.
-- Apply fixed dimensions, a clear title, consistent content padding, and a
+- Apply a fixed width, content-sized height, clear title, consistent padding, and a
   bottom-right action area. Place Save to the left of Cancel when changes can
   be saved. Informational dialogs show only Close; confirmation dialogs show
   Yes and No.
-- Within the fixed dialog, keep content and actions reachable when text grows
+- Within the height limit, keep content and actions reachable when text grows
   or errors appear. The viewport is assumed to be larger than the dialog.
 - Give clear feedback for successful saves and cancellations without implying
   that a child settings Save has committed the parent definition.
 
 **Verify:** mouse and keyboard cannot interact with underlying dialogs or the
-workspace; actions and content remain reachable within the fixed dialog.
+workspace; actions and content remain reachable within the height limit.
 Check staged Save and Cancel, focus restoration, and confirmation.
 
-**Step 2 status:** The fixed-size shared panel, scrolling content, pinned
+**Step 2 status:** The shared panel, scrolling content, pinned
 actions, confirmation labels, modal message guards, and save/cancel feedback
 are implemented. Child settings Save stages changes for the parent; it does not
 commit them. Automated tests cover panel geometry and action clicks, modal
@@ -140,8 +143,8 @@ Step 2 is not fully verified: native and browser pointer/keyboard interaction
 and screen-reader behavior have not been tested manually. Focus restoration to
 the initiating control is incomplete: child settings currently return focus to
 the selected definition name, and a work-package dialog returns shell focus to
-File. Iced's button widget does not expose a focus operation; resolve and
-verify restoration alongside the focus work in step 3. No claim is made that
+File. The shared action wrapper adds focus support to Iced buttons, but exact
+restoration still needs verification. No claim is made that
 all modal keyboard behavior or accessibility requirements are complete.
 
 ### 3. Shared navigation and focus-loss validation
@@ -167,6 +170,25 @@ all modal keyboard behavior or accessibility requirements are complete.
 **Verify:** focused tests cover each navigation direction, choice-list keys, mouse and
 programmatic focus loss, invalid-to-valid corrections, dependent fields,
 Save with untouched invalid data, Cancel, and nested task routing.
+
+**Step 3 status: in progress.** Dialog text inputs and action buttons use
+scoped, cyclic focus traversal. Enter and Down move forward, Up moves backward,
+Tab/Shift+Tab move in either direction, and Space activates a focused action.
+Ctrl+Enter still stages definition settings. Date Format, Choice defaults,
+and work-package choices participate in focus traversal and support Space to
+open, Up/Down to navigate, and Enter to select. Dialogs initially focus the
+first editable control, falling back to an action. Automated tests cover layout, focus traversal, and key routing,
+but actual native/browser keyboard interaction has not been verified.
+
+Focus-loss tracking and field-level validation are not implemented. Iced
+widget operations do not receive a message shell, so detecting mouse blur
+alone cannot report programmatic focus changes; a solution must demonstrate
+both without relying on a later unrelated event. Definitions-table selectors
+remain pointer-only; focus restoration and screen-reader behavior also remain
+unresolved. Do not treat this step as complete.
+Automatic scrolling to a newly focused off-screen field has not been verified.
+Keyboard highlight movement in a long choice menu does not automatically scroll
+the menu to keep the highlighted option visible.
 
 ### 4. Pilot: Date settings
 

@@ -116,7 +116,6 @@ impl State {
                 text_input("", value)
                     .id(id)
                     .on_input(event)
-                    .on_submit(Event::Save)
                     .padding(DIALOG_INPUT_PADDING)
                     .style(attribute_input_style)
                     .width(Fill),
@@ -134,7 +133,7 @@ impl State {
             text("Use regional number separators. Leave the default empty for no default.")
                 .size(13)
                 .color(INK),
-            text("Tab moves between fields; Ctrl+Enter applies; Escape cancels.")
+            text("Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.")
                 .size(13)
                 .color(INK),
             text("Save stages these settings; save Attributes to apply them.")
@@ -160,6 +159,7 @@ impl State {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
         stdwidget_dialog::panel(
+            stdwidget_dialog::NUMBER_SCOPE,
             DIALOG_SETTINGS_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
@@ -170,41 +170,7 @@ impl State {
 
 /// Moves focus among dialog fields without entering the parent dialog.
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    use iced::widget::operation::{focus, is_focused};
-
-    is_focused(PRECISION_INPUT_ID).then(move |precision| {
-        if precision {
-            focus(if reverse {
-                DEFAULT_INPUT_ID
-            } else {
-                MINIMUM_INPUT_ID
-            })
-        } else {
-            is_focused(MINIMUM_INPUT_ID).then(move |minimum| {
-                if minimum {
-                    focus(if reverse {
-                        PRECISION_INPUT_ID
-                    } else {
-                        MAXIMUM_INPUT_ID
-                    })
-                } else {
-                    is_focused(MAXIMUM_INPUT_ID).then(move |maximum| {
-                        focus(if maximum {
-                            if reverse {
-                                MINIMUM_INPUT_ID
-                            } else {
-                                DEFAULT_INPUT_ID
-                            }
-                        } else if reverse {
-                            MAXIMUM_INPUT_ID
-                        } else {
-                            PRECISION_INPUT_ID
-                        })
-                    })
-                }
-            })
-        }
-    })
+    stdwidget_dialog::move_focus(stdwidget_dialog::NUMBER_SCOPE, reverse)
 }
 
 #[cfg(test)]

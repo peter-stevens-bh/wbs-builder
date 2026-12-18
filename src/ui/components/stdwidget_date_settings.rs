@@ -1,16 +1,17 @@
 //! Adapts the Date presentation draft to a child settings dialog.
 
 use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft};
-use crate::ui::components::stdwidget_dialog;
+use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
     DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT,
     DIALOG_STANDARD_WIDTH, INK, attribute_input_style,
 };
-use iced::widget::{column, pick_list, row, text, text_input};
+use iced::widget::{column, row, text, text_input};
 use iced::{Element, Fill, Task, color};
 
 const EXAMPLE_PATTERN: &str = "d/mm/yyyy";
 const EXAMPLE_DATE: &str = "2004-02-09";
+pub(crate) const FORMAT_INPUT_ID: &str = "date-settings-format";
 pub(crate) const PATTERN_INPUT_ID: &str = "date-settings-pattern";
 pub(crate) const MINIMUM_INPUT_ID: &str = "date-settings-min";
 const MAXIMUM_INPUT_ID: &str = "date-settings-max";
@@ -36,9 +37,7 @@ pub(crate) struct State {
 
 pub(crate) enum Outcome {
     None,
-    FocusPattern,
-    FocusMinimum,
-    MoveFocus(bool, bool),
+    MoveFocus(bool),
     Save(DateSettings),
     Cancel,
 }
@@ -56,10 +55,6 @@ impl State {
             Event::Format(format) => {
                 self.draft.format = format;
                 self.error = None;
-                if format == DateFormat::Custom {
-                    return Outcome::FocusPattern;
-                }
-                return Outcome::FocusMinimum;
             }
             Event::Pattern(pattern) => {
                 self.draft.custom_pattern = pattern;
@@ -69,7 +64,7 @@ impl State {
             Event::Maximum(value) => self.draft.max = value,
             Event::Default(value) => self.draft.default_value = value,
             Event::MoveFocus(reverse) => {
-                return Outcome::MoveFocus(reverse, self.draft.format == DateFormat::Custom);
+                return Outcome::MoveFocus(reverse);
             }
             Event::Save => match self.validated() {
                 Ok(settings) => return Outcome::Save(settings),
@@ -117,7 +112,6 @@ impl State {
                 text_input("Optional date", value)
                     .id(id)
                     .on_input(event)
-                    .on_submit(Event::Save)
                     .padding(DIALOG_INPUT_PADDING)
                     .style(attribute_input_style)
                     .width(Fill),
@@ -139,8 +133,8 @@ impl State {
                 .color(INK),
             row![
                 text("Format").width(DIALOG_LABEL_WIDTH).size(14).color(INK),
-                pick_list(
-                    [
+                stdwidget_choice::focusable(
+                    vec![
                         DateFormat::Short,
                         DateFormat::Medium,
                         DateFormat::Long,
@@ -148,8 +142,8 @@ impl State {
                     ],
                     Some(self.draft.format),
                     Event::Format,
-                )
-                .width(Fill),
+                    Some(FORMAT_INPUT_ID),
+                ),
             ]
             .spacing(DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center),
@@ -162,7 +156,6 @@ impl State {
                     text_input(EXAMPLE_PATTERN, &self.draft.custom_pattern)
                         .id(PATTERN_INPUT_ID)
                         .on_input(Event::Pattern)
-                        .on_submit(Event::Save)
                         .padding(DIALOG_INPUT_PADDING)
                         .style(attribute_input_style)
                         .width(Fill),
@@ -188,6 +181,7 @@ impl State {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
         stdwidget_dialog::panel(
+            stdwidget_dialog::DATE_SCOPE,
             DIALOG_STANDARD_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
@@ -196,36 +190,8 @@ impl State {
     }
 }
 
-pub(crate) fn move_focus(reverse: bool, custom: bool) -> Task<Event> {
-    fn find(ids: &'static [&'static str], index: usize, reverse: bool) -> Task<Event> {
-        use iced::widget::operation::{focus, is_focused};
-        if index == ids.len() {
-            return focus(if reverse { ids[ids.len() - 1] } else { ids[0] });
-        }
-        is_focused(ids[index]).then(move |focused| {
-            if focused {
-                let next = if reverse {
-                    (index + ids.len() - 1) % ids.len()
-                } else {
-                    (index + 1) % ids.len()
-                };
-                focus(ids[next])
-            } else {
-                find(ids, index + 1, reverse)
-            }
-        })
-    }
-    let ids: &'static [&'static str] = if custom {
-        &[
-            PATTERN_INPUT_ID,
-            MINIMUM_INPUT_ID,
-            MAXIMUM_INPUT_ID,
-            DEFAULT_INPUT_ID,
-        ]
-    } else {
-        &[MINIMUM_INPUT_ID, MAXIMUM_INPUT_ID, DEFAULT_INPUT_ID]
-    };
-    find(ids, 0, reverse)
+pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
+    stdwidget_dialog::move_focus(stdwidget_dialog::DATE_SCOPE, reverse)
 }
 
 #[cfg(test)]

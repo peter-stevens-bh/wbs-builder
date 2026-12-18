@@ -162,7 +162,9 @@ impl ValueEditor for State {
             Key::Named(Named::Escape) => Some(KeyAction::Cancel),
             Key::Named(Named::Enter) if inline => Some(KeyAction::Save),
             Key::Named(Named::Tab) if inline => Some(KeyAction::TabInline(modifiers.shift())),
-            Key::Named(Named::Tab) => Some(KeyAction::TabModal(modifiers.shift())),
+            _ if !inline => {
+                stdwidget_dialog::navigation_direction(key, modifiers).map(KeyAction::TabModal)
+            }
             _ => None,
         }
     }
@@ -245,6 +247,7 @@ impl<'a> ValueEditorView<'a> {
             content = content.push(text(error).size(14).color(color!(0xf14c4c)));
         }
         stdwidget_dialog::panel(
+            stdwidget_dialog::PACKAGE_SCOPE,
             DIALOG_STANDARD_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
@@ -286,7 +289,7 @@ fn package_editor_fields(
                     column![
                         text(definition.name.clone()).size(14).color(INK),
                         stdwidget_choice::ChoiceView::new(choices, value)
-                            .view()
+                            .view_focusable()
                             .map(move |stdwidget_choice::Event::Selected(value)| {
                                 Event::PackageInput {
                                     attribute_id,
@@ -300,10 +303,18 @@ fn package_editor_fields(
                 fields = fields.push(
                     column![
                         text(definition.name.clone()).size(14).color(INK),
-                        checkbox(value == "Yes").on_toggle(move |checked| Event::PackageInput {
-                            attribute_id,
-                            value: if checked { "Yes" } else { "No" }.into(),
-                        }),
+                        stdwidget_dialog::focusable_control(
+                            checkbox(value == "Yes")
+                                .on_toggle(move |checked| Event::PackageInput {
+                                    attribute_id,
+                                    value: if checked { "Yes" } else { "No" }.into(),
+                                })
+                                .into(),
+                            Event::PackageInput {
+                                attribute_id,
+                                value: if value == "Yes" { "No" } else { "Yes" }.into(),
+                            },
+                        ),
                     ]
                     .spacing(4),
                 );
@@ -343,7 +354,6 @@ fn package_attribute_field(
                 attribute_id,
                 value
             })
-            .on_submit(Event::Save)
             .padding(12)
             .size(16)
             .style(attribute_input_style),
@@ -387,7 +397,10 @@ mod tests {
             },
             value: String::new(),
         });
-        assert!(editor.key_action(&enter, Modifiers::empty()).is_none());
+        assert!(matches!(
+            editor.key_action(&enter, Modifiers::empty()),
+            Some(KeyAction::TabModal(false))
+        ));
         assert!(matches!(
             editor.key_action(&tab, Modifiers::empty()),
             Some(KeyAction::TabModal(false))

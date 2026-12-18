@@ -112,6 +112,76 @@ fn number_settings_save_after_changing_new_yes_no_definition() {
 }
 
 #[test]
+fn number_settings_enter_navigates_and_control_enter_stages() {
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Amount").unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Number),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    let task = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(task.units(), 1);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(app.workspace.shell.attributes_open);
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::CTRL,
+    );
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(matches!(
+        app.workspace.project.definitions.as_slice()[0].kind,
+        crate::model::AttributeType::Number { .. }
+    ));
+}
+
+#[test]
+fn choice_default_is_selected_after_changing_from_a_number() {
+    use crate::ui::components::stdwidget_choice_settings as choice_settings;
+
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Status").unwrap();
+    project
+        .definitions
+        .set_number_settings(0, 2, None, None, "4".into())
+        .unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    for event in [
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Choice),
+        definitions_editor::Event::OpenTypeSettings(0),
+        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Choices(
+            "Open, Done".into(),
+        )),
+        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Default("Open".into())),
+        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Save),
+        definitions_editor::Event::Save,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(event)));
+    }
+    assert!(!app.workspace.shell.attributes_open);
+    let definition = &app.workspace.project.definitions.as_slice()[0];
+    assert_eq!(
+        definition.kind,
+        crate::model::AttributeType::Choice {
+            choices: vec!["Open".into(), "Done".into()]
+        }
+    );
+    assert_eq!(definition.default_value, "Open");
+}
+
+#[test]
 fn boolean_settings_dialog_routes_through_application_and_saves() {
     use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 

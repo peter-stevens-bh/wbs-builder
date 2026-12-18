@@ -188,7 +188,7 @@ Escape discards the draft. Ctrl+Up/Down selects rows, F2 inserts, and F9
 saves. Edit an existing name in the table to rename it; saving preserves its
 values, column width, and value-edit undo history. To remove an attribute,
 select it and choose **Remove** (also available by right-click, F4, or Ctrl+D).
-Confirm with **Yes** or Enter, then save the draft to delete the definition
+Confirm with **Yes**, then save the draft to delete the definition
 and its work-package values. Choose **No** or cancel the draft to keep them.
 Undo history retains edits to remaining attributes, but cannot restore removed
 values or values invalid under newly saved constraints. Other attribute types
@@ -209,6 +209,12 @@ Yes/No row's Settings column, click its default cell, or select it and press F3
 to edit the default in a dialog. Save stages the change for the parent Save.
 When changing a Yes/No definition to a numeric type, its default changes from
 No to 0 or Yes to 1; an empty default stays empty.
+Dialogs initially focus the first editable control, or the first action if there
+is none. Tab and Enter move focus forward; Shift+Tab moves backwards. Up/Down
+also move focus, and Space activates an action or checkbox. In Date settings,
+Choice settings, and the work-package editor, Space opens a focused choice;
+Up/Down select an option and Enter confirms it. Ctrl+Enter saves definition
+settings. Selectors in the definitions table still require a pointer.
 Integer attributes accept signed 64-bit whole numbers and optional inclusive
 minimum and maximum values. Empty values are allowed. Choose **Edit...** in
 the Integer row's Settings column, click one of its parameter cells, or select
@@ -231,11 +237,12 @@ Choice definitions require a comma-separated list of non-empty, distinct choices
 Choices and entered values are trimmed, matched case-insensitively, and stored
 using the configured spelling. Choose **Edit...** in the Choice row's Settings
 column, click its Choices or Default cell, or select it and press F3 to edit
-choices and the default in a dialog. Save stages changes for the parent Save.
+choices and select the default in a dialog. The default may be a listed choice
+or **(empty)**. Save stages changes for the parent Save.
 Select **(empty)** in either value editor to clear a choice (the label is
 numbered if a configured choice already uses it).
-Choice pick lists currently require pointer or touch interaction; keyboard selection is
-not supported by the Iced pick-list control.
+Choice pick lists, including the default selector, currently require pointer or
+touch interaction; keyboard selection is not supported by the Iced pick-list control.
 Workbook import retains existing definitions and their IDs in order, and appends
 new workbook names as Text definitions; existing names missing from the workbook
 receive their configured defaults.
@@ -247,7 +254,8 @@ Empty values are valid; Text value whitespace is preserved.
 Validation errors keep the editor open.
 In Tree view, click a box to edit all its attributes together. The hierarchy code is
 read-only. Save applies all fields atomically to both views; Cancel/Escape discards them.
-Dialog content scrolls within its fixed panel while its actions remain visible.
+Dialogs use the height their content needs, up to a maximum; overflow scrolls
+while the actions remain visible.
 Status feedback appears after saving or cancelling a definitions or work-package dialog.
 Use **Edit > Undo** or Ctrl+Z to undo committed edits; a saved tree-view package edit is
 undone as one action. While editing a cell, undo applies to its draft instead.
