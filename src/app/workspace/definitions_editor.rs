@@ -62,10 +62,9 @@ impl WorkspaceState {
                     .map(Message::Definition)
             }
             definitions_editor::Outcome::MoveBooleanFocus(reverse) => {
-                crate::ui::components::stdwidget_dialog::move_focus(
-                    crate::ui::components::stdwidget_dialog::BOOLEAN_SCOPE,
-                    reverse,
-                )
+                crate::ui::components::stdwidget_boolean_settings::move_focus(reverse)
+                    .map(definitions_editor::Event::BooleanSettings)
+                    .map(Message::Definition)
             }
             definitions_editor::Outcome::MoveNumberFocus(reverse) => {
                 crate::ui::components::stdwidget_number_settings::move_focus(reverse)

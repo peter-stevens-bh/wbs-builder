@@ -1,6 +1,6 @@
 //! Builds a choice input with an option to clear its value.
 
-use crate::ui::style::{ACCENT_FOCUS, DIALOG_INPUT_PADDING};
+use crate::ui::style::{ACCENT_FOCUS, DIALOG_INPUT_PADDING, ERROR};
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
@@ -62,20 +62,20 @@ impl<'a> ChoiceView<'a> {
     }
 
     pub(crate) fn view_focusable(self) -> Element<'static, Event> {
-        self.build_focusable(false)
+        self.build_focusable(false, false)
     }
 
-    pub(crate) fn view_valid_options_focusable(self) -> Element<'static, Event> {
-        self.build_focusable(true)
+    pub(crate) fn view_valid_options_focusable(self, invalid: bool) -> Element<'static, Event> {
+        self.build_focusable(true, invalid)
     }
 
-    fn build_focusable(self, require_option: bool) -> Element<'static, Event> {
+    fn build_focusable(self, require_option: bool, invalid: bool) -> Element<'static, Event> {
         let empty = OptionValue::empty(self.choices);
         let options: Vec<_> = std::iter::once(empty.clone())
             .chain(self.choices.iter().cloned().map(OptionValue::Value))
             .collect();
         let selected = selected_option(self.choices, self.value, empty, require_option);
-        focusable(
+        focusable_with_invalid(
             options,
             selected,
             |option| {
@@ -85,6 +85,7 @@ impl<'a> ChoiceView<'a> {
                 })
             },
             None,
+            invalid,
         )
     }
 
@@ -137,6 +138,7 @@ struct FocusableChoice<T, Message, Renderer: TextRenderer> {
     on_select: Rc<dyn Fn(T) -> Message>,
     id: Option<widget::Id>,
     menu_class: <Theme as menu::Catalog>::Class<'static>,
+    invalid: bool,
 }
 
 impl<T, Message, Renderer> Widget<Message, Theme, Renderer>
@@ -308,12 +310,12 @@ where
             cursor,
             viewport,
         );
-        if tree.state.downcast_ref::<ChoiceState>().focused {
+        if self.invalid || tree.state.downcast_ref::<ChoiceState>().focused {
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: layout.bounds(),
                     border: Border {
-                        color: ACCENT_FOCUS,
+                        color: if self.invalid { ERROR } else { ACCENT_FOCUS },
                         width: 1.0,
                         radius: 2.0.into(),
                     },
@@ -391,6 +393,21 @@ where
     Message: Clone + 'static,
     Renderer: TextRenderer + 'static,
 {
+    focusable_with_invalid(options, selected, on_select, id, false)
+}
+
+fn focusable_with_invalid<T, Message, Renderer>(
+    options: Vec<T>,
+    selected: Option<T>,
+    on_select: impl Fn(T) -> Message + 'static,
+    id: Option<&'static str>,
+    invalid: bool,
+) -> Element<'static, Message, Theme, Renderer>
+where
+    T: Clone + PartialEq + ToString + 'static,
+    Message: Clone + 'static,
+    Renderer: TextRenderer + 'static,
+{
     let on_select: Rc<dyn Fn(T) -> Message> = Rc::new(on_select);
     let callback = Rc::clone(&on_select);
     let content = pick_list(options.clone(), selected.clone(), move |value| {
@@ -407,6 +424,7 @@ where
         on_select,
         id: id.map(widget::Id::new),
         menu_class: <Theme as menu::Catalog>::default(),
+        invalid,
     })
 }
 

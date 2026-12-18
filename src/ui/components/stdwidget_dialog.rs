@@ -2,14 +2,15 @@
 
 use crate::ui::style::{
     ACCENT_FOCUS, DIALOG_ACTION_PADDING, DIALOG_ACTION_RESERVED_HEIGHT, DIALOG_ACTION_SPACING,
-    DIALOG_PADDING, DIALOG_SECTION_SPACING, control_style, panel_style,
+    DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_PADDING,
+    DIALOG_SECTION_SPACING, ERROR, INK, attribute_input_style, control_style, panel_style,
 };
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
     widget::{self, Operation, Tree, operation, tree},
 };
-use iced::widget::{Space, button, column, container, row, scrollable, text};
+use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{
     Border, Color, Element, Event, Fill, Length, Rectangle, Size, Task, Theme, Vector, keyboard,
 };
@@ -340,6 +341,41 @@ pub(crate) fn observe_blur<'a, Message: Clone + 'static, Renderer: TextRenderer 
         content: content.into(),
         message,
     })
+}
+
+pub(crate) fn text_field<Message: Clone + 'static>(
+    label: &'static str,
+    placeholder: &'static str,
+    value: &str,
+    id: &'static str,
+    on_input: fn(String) -> Message,
+    on_blur: Message,
+    error: Option<&str>,
+) -> Element<'static, Message> {
+    let invalid = error.is_some();
+    let input = text_input(placeholder, value)
+        .id(id)
+        .on_input(on_input)
+        .padding(DIALOG_INPUT_PADDING)
+        .style(move |theme, status| {
+            let mut style = attribute_input_style(theme, status);
+            if invalid {
+                style.border.color = ERROR;
+            }
+            style
+        })
+        .width(Fill);
+    let mut field = column![observe_blur(input, on_blur)].spacing(DIALOG_FIELD_SPACING);
+    if let Some(error) = error {
+        field = field.push(text(error.to_owned()).size(14).color(ERROR));
+    }
+    row![
+        text(label).width(DIALOG_LABEL_WIDTH).size(14).color(INK),
+        field,
+    ]
+    .spacing(DIALOG_FIELD_SPACING)
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 
 #[derive(Default)]
@@ -697,6 +733,63 @@ mod tests {
             assert_eq!(messages, expected);
         }
     }
+    #[test]
+    fn observed_choice_reports_programmatic_blur() {
+        use crate::ui::components::stdwidget_choice;
+
+        const SCOPE: &str = "test-choice-blur";
+        let choice: Element<'_, &str, Theme, ()> = stdwidget_choice::focusable(
+            vec!["one", "two"],
+            Some("one"),
+            |_| "selected",
+            Some("observed-choice"),
+        );
+        let choice = observe_blur(choice, "choice-blurred");
+        let mut dialog = panel(
+            SCOPE,
+            480.0,
+            520.0,
+            iced::widget::column![choice],
+            save_cancel("save", "cancel"),
+        );
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        let mut focus = operation::focusable::focus(widget::Id::new("observed-choice"));
+        dialog
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &(), &mut focus);
+        let mut op: Box<dyn Operation> = Box::new(focus_operation(SCOPE, false));
+        loop {
+            dialog
+                .as_widget_mut()
+                .operate(&mut tree, Layout::new(&node), &(), op.as_mut());
+            match op.finish() {
+                operation::Outcome::Chain(next) => op = next,
+                operation::Outcome::None | operation::Outcome::Some(()) => break,
+            }
+        }
+        let mut collect = operation::scope(
+            widget::Id::new(SCOPE),
+            CollectBlur::<&str> {
+                messages: Vec::new(),
+            },
+        );
+        dialog.as_widget_mut().operate(
+            &mut tree,
+            Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut collect),
+        );
+        let operation::Outcome::Some(messages) = collect.finish() else {
+            panic!("blur messages were not returned");
+        };
+        assert_eq!(messages, vec!["choice-blurred"]);
+    }
+
     use iced::advanced::{layout, widget::Tree};
     use iced::{Length, Size};
 

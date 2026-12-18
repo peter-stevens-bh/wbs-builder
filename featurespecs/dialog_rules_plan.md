@@ -181,11 +181,13 @@ first editable control, falling back to an action. Automated tests cover layout,
 but actual native/browser keyboard interaction has not been verified.
 
 An observed-input wrapper now reports pointer blur directly and collects
-programmatic blur notifications after shared focus operations. Number settings
-use it to validate fields on blur, revalidate touched dependent fields, and
-show errors beside invalid inputs; Save still validates the whole draft.
-Headless tests cover pointer and programmatic transitions and nested routing.
-The remaining dialogs have not yet been migrated to field-level validation.
+programmatic blur notifications after shared focus operations. Number,
+Integer, Boolean, and Choice settings use it to validate fields on blur,
+revalidate touched dependent fields, and show errors beside invalid inputs;
+Save still validates the whole draft. Choice also immediately reports a removed
+default. Headless tests cover pointer and programmatic transitions and nested
+routing. Date settings, the definitions editor, and the work-package editor
+have not yet been migrated to field-level validation.
 Definitions-table selectors remain pointer-only; focus restoration and
 screen-reader behavior also remain unresolved. Do not treat this step as
 complete.

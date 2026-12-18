@@ -3,12 +3,9 @@
 use crate::model::NumberSettingsDraft;
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{
-    DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT,
-    DIALOG_SETTINGS_WIDTH, ERROR, INK, attribute_input_style,
-};
-use iced::widget::{column, row, text, text_input};
-use iced::{Element, Fill, Task, color};
+use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
+use iced::widget::{column, text};
+use iced::{Element, Task, color};
 
 pub(crate) const PRECISION_INPUT_ID: &str = "number-settings-precision";
 const MINIMUM_INPUT_ID: &str = "number-settings-min";
@@ -212,43 +209,6 @@ impl State {
 
     /// Builds the number settings dialog and emits its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        fn field(
-            label: &'static str,
-            value: &str,
-            id: &'static str,
-            event: fn(String) -> Event,
-            which: Field,
-            error: Option<&str>,
-        ) -> Element<'static, Event> {
-            let invalid = error.is_some();
-            let input = text_input("", value)
-                .id(id)
-                .on_input(event)
-                .padding(DIALOG_INPUT_PADDING)
-                .style(move |theme, status| {
-                    let mut style = attribute_input_style(theme, status);
-                    if invalid {
-                        style.border.color = ERROR;
-                    }
-                    style
-                })
-                .width(Fill);
-            let mut input_and_error =
-                column![stdwidget_dialog::observe_blur(input, Event::Blur(which))]
-                    .spacing(DIALOG_FIELD_SPACING);
-            if let Some(error) = error {
-                input_and_error =
-                    input_and_error.push(text(error.to_owned()).size(14).color(ERROR));
-            }
-            row![
-                text(label).width(DIALOG_LABEL_WIDTH).size(14).color(INK),
-                input_and_error,
-            ]
-            .spacing(DIALOG_FIELD_SPACING)
-            .align_y(iced::Alignment::Center)
-            .into()
-        }
-
         let mut content = column![
             text("Number settings").size(22).color(INK),
             text("Precision is 0–9 decimal places. Bounds are inclusive and optional.")
@@ -263,36 +223,40 @@ impl State {
             text("Save stages these settings; save Attributes to apply them.")
                 .size(13)
                 .color(INK),
-            field(
+            stdwidget_dialog::text_field(
                 "Precision",
+                "",
                 &self.draft.precision,
                 PRECISION_INPUT_ID,
                 Event::Precision,
-                Field::Precision,
+                Event::Blur(Field::Precision),
                 self.field_errors[Field::Precision.index()].as_deref()
             ),
-            field(
+            stdwidget_dialog::text_field(
                 "Minimum",
+                "",
                 &self.draft.min,
                 MINIMUM_INPUT_ID,
                 Event::Minimum,
-                Field::Minimum,
+                Event::Blur(Field::Minimum),
                 self.field_errors[Field::Minimum.index()].as_deref()
             ),
-            field(
+            stdwidget_dialog::text_field(
                 "Maximum",
+                "",
                 &self.draft.max,
                 MAXIMUM_INPUT_ID,
                 Event::Maximum,
-                Field::Maximum,
+                Event::Blur(Field::Maximum),
                 self.field_errors[Field::Maximum.index()].as_deref()
             ),
-            field(
+            stdwidget_dialog::text_field(
                 "Default",
+                "",
                 &self.draft.default_value,
                 DEFAULT_INPUT_ID,
                 Event::Default,
-                Field::Default,
+                Event::Blur(Field::Default),
                 self.field_errors[Field::Default.index()].as_deref()
             ),
         ]
