@@ -186,12 +186,14 @@ Integer, Boolean, and Choice settings use it to validate fields on blur,
 revalidate touched dependent fields, and show errors beside invalid inputs;
 Save still validates the whole draft. Choice also immediately reports a removed
 default. Headless tests cover pointer and programmatic transitions and nested
-routing. Date settings, the definitions editor, and the work-package editor
-have not yet been migrated to field-level validation.
-The definitions table's Type, Currency, and Format selectors now participate
-in scoped focus traversal and use the same keyboard choice behavior. Focus
-restoration and screen-reader behavior remain unresolved. Do not treat this
-step as complete.
+routing. Definition names also validate on blur, with duplicate names
+revalidated when either name changes and all names checked on Save. Other
+definitions-table fields, Date settings, and the work-package editor have
+not yet been migrated to field-level validation.
+The definitions table's Type, Currency, and Format selectors, settings
+buttons, visibility checkboxes, and enabled row actions now participate in
+scoped focus traversal; disabled actions are skipped. Focus restoration and
+screen-reader behavior remain unresolved. Do not treat this step as complete.
 Automatic scrolling to a newly focused off-screen field has not been verified;
 this is especially relevant to the horizontally scrolling definitions table.
 Keyboard highlight movement in a long choice menu does not automatically scroll

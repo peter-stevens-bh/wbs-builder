@@ -1132,7 +1132,7 @@ fn definition_focus_and_pointer_release_tasks_reach_app() {
             definitions_editor::Event::Insert
         ))
     ));
-    assert_eq!(app.update(insert).units(), 1);
+    assert_eq!(app.update(insert).units(), 2);
     assert_eq!(
         app.update(Message::Workspace(workspace::Message::PointerReleased))
             .units(),

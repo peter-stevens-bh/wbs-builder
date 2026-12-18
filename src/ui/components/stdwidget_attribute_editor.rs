@@ -2,7 +2,7 @@
 
 use crate::model::{
     AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType, BooleanType,
-    ChoiceType, CurrencyFormat, DateSettings, DateType, IntegerType, NumberType,
+    ChoiceType, CurrencyFormat, DateSettings, DateType, DefinitionError, IntegerType, NumberType,
 };
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice;
@@ -17,8 +17,8 @@ use crate::ui::components::stdwidget_table::{
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{
     ACCENT_HOVER, DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_CONTENT_HEIGHT,
-    DIALOG_DEFINITIONS_HEIGHT, DIALOG_DEFINITIONS_WIDTH, DIALOG_INFO_HEIGHT,
-    DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, INK, OVERLAY, attribute_input_style,
+    DIALOG_DEFINITIONS_HEIGHT, DIALOG_DEFINITIONS_WIDTH, DIALOG_FIELD_SPACING, DIALOG_INFO_HEIGHT,
+    DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, ERROR, INK, OVERLAY, attribute_input_style,
     control_style,
 };
 use iced::widget::{
@@ -35,7 +35,10 @@ pub(crate) fn definition_input_id(index: usize) -> String {
 #[derive(Debug, Clone)]
 struct DraftRow {
     id: Option<AttributeId>,
+    name_key: AttributeId,
     name: String,
+    name_touched: bool,
+    name_error: Option<String>,
     visible: bool,
     min_length: String,
     max_length: String,
@@ -137,6 +140,7 @@ pub(crate) enum Event {
     ConfirmRemove,
     CancelRemove,
     Name(usize, String),
+    NameBlur(AttributeId),
     Visible(usize, bool),
     MinLength(usize, String),
     MaxLength(usize, String),
@@ -253,7 +257,10 @@ impl State {
                 };
                 DraftRow {
                     id: Some(definition.id),
+                    name_key: definition.id,
                     name: definition.name.clone(),
+                    name_touched: false,
+                    name_error: None,
                     visible: definition.visible,
                     min_length: if kind == DraftKind::Text {
                         min_length.clone().unwrap_or_default()
@@ -348,6 +355,25 @@ impl State {
     #[cfg(test)]
     fn confirming_removal(&self) -> bool {
         self.confirming_removal.is_some()
+    }
+
+    fn refresh_name_errors(&mut self) {
+        let mut counts = std::collections::HashMap::new();
+        for row in &self.rows {
+            *counts.entry(row.name.trim().to_owned()).or_insert(0usize) += 1;
+        }
+        for row in &mut self.rows {
+            let name = row.name.trim();
+            row.name_error = if !row.name_touched {
+                None
+            } else if name.is_empty() {
+                Some(DefinitionError::EmptyName.to_string())
+            } else if counts[name] > 1 {
+                Some(DefinitionError::DuplicateName(name.to_owned()).to_string())
+            } else {
+                None
+            };
+        }
     }
 }
 
@@ -450,6 +476,13 @@ impl DefinitionsEditor for State {
     }
 
     fn update(&mut self, event: Event) -> Outcome {
+        if let Event::NameBlur(key) = event {
+            if let Some(row) = self.rows.iter_mut().find(|row| row.name_key == key) {
+                row.name_touched = true;
+                self.refresh_name_errors();
+            }
+            return Outcome::None;
+        }
         if let Some((index, editor)) = &mut self.date_settings {
             let event = match event {
                 Event::DateSettings(event) => event,
@@ -591,6 +624,7 @@ impl DefinitionsEditor for State {
                 Event::MoveFocus(reverse) => Outcome::MoveConfirmationFocus(reverse),
                 Event::ConfirmRemove => {
                     self.rows.remove(index);
+                    self.refresh_name_errors();
                     self.confirming_removal = None;
                     self.error = None;
                     self.notice = Some("Removal staged. Save Attributes to apply it.");
@@ -635,7 +669,10 @@ impl DefinitionsEditor for State {
                     index,
                     DraftRow {
                         id: None,
+                        name_key: AttributeId::new(),
                         name: String::new(),
+                        name_touched: false,
+                        name_error: None,
                         visible: true,
                         min_length: String::new(),
                         max_length: String::new(),
@@ -669,6 +706,7 @@ impl DefinitionsEditor for State {
                 self.rows[index].name = name;
                 self.selected = Some(index);
                 self.error = None;
+                self.refresh_name_errors();
             }
             Event::Visible(index, visible) if index < self.rows.len() => {
                 self.rows[index].visible = visible;
@@ -832,6 +870,10 @@ impl DefinitionsEditor for State {
                 }
             }
             Event::Save => {
+                for row in &mut self.rows {
+                    row.name_touched = true;
+                }
+                self.refresh_name_errors();
                 let mut definitions = self.original.clone();
                 let mut removed = Vec::new();
                 for index in (0..definitions.as_slice().len()).rev() {
@@ -1095,14 +1137,12 @@ fn panel(state: &State) -> Element<'static, Event> {
         )
         .size(13)
         .color(INK),
-        button(text("Type settings").size(14))
-            .padding([8, 12])
-            .style(|_, status| control_style(status, false, false))
-            .on_press_maybe(
-                state.selected
-                    .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Date))
-                    .map(Event::OpenTypeSettings)
-            ),
+        definition_button(
+            "Type settings", 14, [8, 12],
+            state.selected
+                .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Date))
+                .map(Event::OpenTypeSettings),
+        ),
         scrollable(table)
             .direction(scrollable::Direction::Both {
                 vertical: scrollable::Scrollbar::default(),
@@ -1111,32 +1151,16 @@ fn panel(state: &State) -> Element<'static, Event> {
             .height(DIALOG_CONTENT_HEIGHT)
             .width(Fill),
         row![
-            button(text("Insert").size(15))
-                .padding(DIALOG_ACTION_PADDING)
-                .style(|_, status| control_style(status, false, false))
-                .on_press(Event::Insert),
-            button(text("Remove").size(15))
-                .padding(DIALOG_ACTION_PADDING)
-                .style(|_, status| control_style(status, false, false))
-                .on_press_maybe(state.selected.map(|_| Event::Remove)),
-            button(text("Up").size(15))
-                .padding([10, 8])
-                .style(|_, status| control_style(status, false, false))
-                .on_press_maybe(
-                    state
-                        .selected
-                        .filter(|index| *index > 0)
-                        .map(|_| Event::Reorder(true))
-                ),
-            button(text("Down").size(15))
-                .padding([10, 8])
-                .style(|_, status| control_style(status, false, false))
-                .on_press_maybe(
-                    state
-                        .selected
-                        .filter(|index| *index + 1 < state.rows.len())
-                        .map(|_| Event::Reorder(false))
-                ),
+            definition_button("Insert", 15, DIALOG_ACTION_PADDING, Some(Event::Insert)),
+            definition_button("Remove", 15, DIALOG_ACTION_PADDING, state.selected.map(|_| Event::Remove)),
+            definition_button(
+                "Up", 15, [10, 8],
+                state.selected.filter(|index| *index > 0).map(|_| Event::Reorder(true)),
+            ),
+            definition_button(
+                "Down", 15, [10, 8],
+                state.selected.filter(|index| *index + 1 < state.rows.len()).map(|_| Event::Reorder(false)),
+            ),
         ]
         .spacing(DIALOG_ACTION_SPACING),
     ]
@@ -1194,30 +1218,53 @@ enum DisplayRow {
     Menu,
 }
 
+fn definition_button<Renderer: iced::advanced::text::Renderer + 'static>(
+    label: &'static str,
+    size: u32,
+    padding: impl Into<iced::Padding>,
+    event: Option<Event>,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    let content = button(text(label).size(size))
+        .padding(padding)
+        .style(|_, status| control_style(status, false, false))
+        .on_press_maybe(event.clone())
+        .into();
+    match event {
+        Some(event) => stdwidget_dialog::focusable_control(content, event),
+        None => content,
+    }
+}
+
 fn name_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => row![
-            button(text("Insert").size(14))
-                .padding([6, 12])
-                .style(|_, status| control_style(status, false, false))
-                .on_press(Event::Insert),
-            button(text("Remove").size(14))
-                .padding([6, 12])
-                .style(|_, status| control_style(status, false, false))
-                .on_press(Event::Remove),
+            definition_button("Insert", 14, [6, 12], Some(Event::Insert)),
+            definition_button("Remove", 14, [6, 12], Some(Event::Remove)),
         ]
         .spacing(6)
         .into(),
         DisplayRow::Definition { index, item, .. } => {
+            let invalid = item.name_error.is_some();
             let name = text_input("Attribute name", &item.name)
                 .id(definition_input_id(index))
                 .on_input(move |value| Event::Name(index, value))
                 .padding([8, 12])
                 .size(14)
-                .style(attribute_input_style)
+                .style(move |theme, status| {
+                    let mut style = attribute_input_style(theme, status);
+                    if invalid {
+                        style.border.color = ERROR;
+                    }
+                    style
+                })
                 .width(Fill);
-            let name = selectable_input(name.into(), true, Event::Select(index));
-            mouse_area(name)
+            let name = stdwidget_dialog::observe_blur(name, Event::NameBlur(item.name_key));
+            let name = selectable_input(name, true, Event::Select(index));
+            let mut field = column![name].spacing(DIALOG_FIELD_SPACING);
+            if let Some(error) = &item.name_error {
+                field = field.push(text(error.clone()).size(14).color(ERROR));
+            }
+            mouse_area(field)
                 .on_right_press(Event::OpenMenu(index))
                 .on_release(Event::Drop(index))
                 .into()
@@ -1267,12 +1314,15 @@ fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
                     | DraftKind::Date
             ) =>
         {
-            button(text("Edit...").size(14))
-                .padding([8, 12])
-                .width(Fill)
-                .style(|_, status| control_style(status, false, false))
-                .on_press(Event::OpenTypeSettings(index))
-                .into()
+            stdwidget_dialog::focusable_control(
+                button(text("Edit...").size(14))
+                    .padding([8, 12])
+                    .width(Fill)
+                    .style(|_, status| control_style(status, false, false))
+                    .on_press(Event::OpenTypeSettings(index))
+                    .into(),
+                Event::OpenTypeSettings(index),
+            )
         }
         _ => Space::new().into(),
     }
@@ -1281,13 +1331,24 @@ fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
 fn visible_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
-        DisplayRow::Definition { index, item, .. } => mouse_area(
-            container(checkbox(item.visible).on_toggle(move |value| Event::Visible(index, value)))
-                .padding([8, 12]),
-        )
-        .on_release(Event::Drop(index))
-        .into(),
+        DisplayRow::Definition { index, item, .. } => {
+            mouse_area(visibility_control(index, item.visible))
+                .on_release(Event::Drop(index))
+                .into()
+        }
     }
+}
+
+fn visibility_control<Renderer: iced::advanced::text::Renderer + 'static>(
+    index: usize,
+    visible: bool,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    stdwidget_dialog::focusable_control(
+        container(checkbox(visible).on_toggle(move |value| Event::Visible(index, value)))
+            .padding([8, 12])
+            .into(),
+        Event::Visible(index, !visible),
+    )
 }
 
 fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
@@ -1488,6 +1549,158 @@ fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_blur_revalidates_duplicates_and_follows_rows_when_reordered() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "First").unwrap();
+        definitions.insert_text(1, "Second").unwrap();
+        let mut state = State::new(&definitions);
+
+        state.update(Event::Name(0, "   ".into()));
+        assert!(state.rows[0].name_error.is_none());
+        state.update(Event::NameBlur(state.rows[0].name_key));
+        assert_eq!(
+            state.rows[0].name_error.as_deref(),
+            Some("Attribute name cannot be empty.")
+        );
+        state.update(Event::Name(0, " Second ".into()));
+        state.update(Event::NameBlur(state.rows[1].name_key));
+        assert!(state.rows.iter().all(|row| row.name_error.is_some()));
+        state.update(Event::Name(1, "Other".into()));
+        assert!(state.rows.iter().all(|row| row.name_error.is_none()));
+        state.update(Event::Name(0, String::new()));
+        let moved_key = state.rows[0].name_key;
+        state.update(Event::Select(0));
+        state.update(Event::Reorder(false));
+        state.update(Event::NameBlur(moved_key));
+        assert_eq!(state.rows[1].name, "");
+        assert!(state.rows[1].name_error.is_some());
+        assert!(state.rows[0].name_error.is_none());
+    }
+
+    #[test]
+    fn save_marks_untouched_invalid_names_and_cancel_preserves_originals() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "First").unwrap();
+        let mut state = State::new(&definitions);
+        state.update(Event::Insert);
+        assert!(state.rows[1].name_error.is_none());
+        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(state.rows[1].name_error.is_some());
+        assert!(matches!(state.update(Event::Cancel), Outcome::Cancel));
+        assert_eq!(definitions.as_slice().len(), 1);
+        assert_eq!(definitions.as_slice()[0].name, "First");
+    }
+
+    #[test]
+    fn delayed_name_blur_targets_the_same_row_after_reordering_or_removal() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "First").unwrap();
+        definitions.insert_text(1, "Second").unwrap();
+        let mut state = State::new(&definitions);
+        let key = state.rows[0].name_key;
+        state.update(Event::Name(0, String::new()));
+        state.update(Event::Reorder(false));
+        state.update(Event::NameBlur(key));
+        assert!(state.rows[0].name_error.is_none());
+        assert!(state.rows[1].name_error.is_some());
+        state.update(Event::Remove);
+        state.update(Event::ConfirmRemove);
+        state.update(Event::NameBlur(key));
+        assert_eq!(state.rows.len(), 1);
+        assert!(state.rows[0].name_error.is_none());
+    }
+
+    #[test]
+    fn parent_name_blur_is_processed_while_child_settings_are_open() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Flag").unwrap();
+        let mut state = State::new(&definitions);
+        state.update(Event::Name(0, String::new()));
+        state.update(Event::Kind(0, DraftKind::YesNo));
+        state.update(Event::OpenTypeSettings(0));
+        state.update(Event::NameBlur(state.rows[0].name_key));
+        assert!(state.boolean_settings.is_some());
+        assert!(state.rows[0].name_error.is_some());
+    }
+
+    #[test]
+    fn enabled_actions_and_visibility_are_focusable_but_disabled_actions_are_skipped() {
+        use iced::advanced::{
+            Layout, Shell, clipboard, layout, mouse,
+            widget::{Operation, Tree, operation},
+        };
+        use iced::keyboard::{
+            Key, Modifiers,
+            key::{Code, Named, Physical},
+        };
+        use iced::{Rectangle, Size, Theme};
+
+        let mut controls: Element<'_, Event, Theme, ()> = row![
+            definition_button("Insert", 15, [8, 12], Some(Event::Insert)),
+            definition_button("Remove", 15, [8, 12], None),
+            visibility_control(0, true),
+        ]
+        .into();
+        let mut tree = Tree::new(&controls);
+        let node = controls.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(480.0, 100.0)),
+        );
+        let mut count = operation::focusable::count();
+        controls.as_widget_mut().operate(
+            &mut tree,
+            Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut count),
+        );
+        let operation::Outcome::Some(count) = count.finish() else {
+            panic!("focusable count not returned");
+        };
+        assert_eq!(count.total, 2);
+
+        let mut messages = Vec::new();
+        for expected in [0, 1] {
+            let mut op: Box<dyn Operation> = Box::new(operation::focusable::focus_next::<()>());
+            loop {
+                controls
+                    .as_widget_mut()
+                    .operate(&mut tree, Layout::new(&node), &(), op.as_mut());
+                match op.finish() {
+                    operation::Outcome::Chain(next) => op = next,
+                    operation::Outcome::None | operation::Outcome::Some(()) => break,
+                }
+            }
+            let key = Key::Named(Named::Space);
+            let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: Physical::Code(Code::Space),
+                location: keyboard::Location::Standard,
+                modifiers: Modifiers::empty(),
+                text: None,
+                repeat: false,
+            });
+            let mut shell = Shell::new(&mut messages);
+            controls.as_widget_mut().update(
+                &mut tree,
+                &event,
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &(),
+                &mut clipboard::Null,
+                &mut shell,
+                &Rectangle::with_size(node.size()),
+            );
+            assert!(shell.is_event_captured());
+            assert!(matches!(
+                (expected, &messages[expected]),
+                (0, Event::Insert) | (1, Event::Visible(0, false))
+            ));
+        }
+    }
 
     #[test]
     fn definition_selectors_are_focusable_and_stage_keyboard_selections() {

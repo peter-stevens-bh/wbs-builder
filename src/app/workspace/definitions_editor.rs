@@ -49,8 +49,16 @@ impl WorkspaceState {
             definitions_editor::Outcome::None => Task::none(),
             definitions_editor::Outcome::FocusName(index) => {
                 iced::widget::operation::focus(definitions_editor::definition_input_id(index))
+                    .chain(crate::ui::components::stdwidget_dialog::collect_blurs(
+                        crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+                    ))
+                    .map(Message::Definition)
             }
-            definitions_editor::Outcome::FocusControl(id) => iced::widget::operation::focus(id),
+            definitions_editor::Outcome::FocusControl(id) => iced::widget::operation::focus(id)
+                .chain(crate::ui::components::stdwidget_dialog::collect_blurs(
+                    crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+                ))
+                .map(Message::Definition),
             definitions_editor::Outcome::MoveIntegerFocus(reverse) => {
                 crate::ui::components::stdwidget_integer_settings::move_focus(reverse)
                     .map(definitions_editor::Event::IntegerSettings)
@@ -81,6 +89,7 @@ impl WorkspaceState {
                     crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
                     reverse,
                 )
+                .map(Message::Definition)
             }
             definitions_editor::Outcome::MoveConfirmationFocus(reverse) => {
                 crate::ui::components::stdwidget_dialog::move_focus(
