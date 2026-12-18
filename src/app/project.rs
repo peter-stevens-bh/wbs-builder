@@ -215,4 +215,78 @@ mod tests {
         assert_eq!(project.wbs, old_wbs);
         assert_eq!(project.definitions, old_definitions);
     }
+
+    #[test]
+    fn date_conversion_and_import_rejections_preserve_project_and_undo() {
+        let code = HierarchyCode::parse("1").unwrap();
+        let tree = NodeBuilder::new(WorkPackageSeed::new(
+            code.clone(),
+            vec!["2024-02-29".into(), "old".into()],
+        ))
+        .build();
+        let wbs = WorkBreakdownStructure::new(tree, vec!["Due".into(), "Name".into()]).unwrap();
+        let mut project = ProjectState::default();
+        project.import(wbs).unwrap();
+        project
+            .save_edit(&Edit::Single {
+                code: code.clone(),
+                name: "Name".into(),
+                value: "edited".into(),
+            })
+            .unwrap();
+        let before = project.wbs.clone();
+        let definitions = project.definitions.clone();
+        let mut changed = definitions.clone();
+        changed.set_date_settings(0).unwrap();
+        let error = project.apply_definitions(changed, &[]).unwrap_err();
+        assert!(error.contains("converting nonempty values"), "{error}");
+        assert_eq!(project.wbs, before);
+        assert_eq!(project.definitions, definitions);
+        assert!(project.can_undo());
+
+        project
+            .save_edit(&Edit::Single {
+                code: code.clone(),
+                name: "Due".into(),
+                value: String::new(),
+            })
+            .unwrap();
+        let mut changed = project.definitions.clone();
+        changed.set_date_settings(0).unwrap();
+        project.apply_definitions(changed, &[]).unwrap();
+        let before = project.wbs.clone();
+        let definitions = project.definitions.clone();
+        let incoming = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(
+                code,
+                vec!["not a date".into(), "imported".into()],
+            ))
+            .build(),
+            vec!["Due".into(), "Name".into()],
+        )
+        .unwrap();
+        let error = project.import(incoming).unwrap_err();
+        assert!(
+            error.contains("Due") && error.contains("not yet supported"),
+            "{error}"
+        );
+        assert_eq!(project.wbs, before);
+        assert_eq!(project.definitions, definitions);
+        assert!(project.can_undo());
+    }
+
+    #[test]
+    fn workbook_without_date_column_imports_with_empty_date() {
+        let mut project = ProjectState::default();
+        project.definitions.insert_text(0, "Due").unwrap();
+        project.definitions.set_date_settings(0).unwrap();
+        let code = HierarchyCode::parse("1").unwrap();
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code.clone(), vec!["A".into()])).build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        project.import(wbs).unwrap();
+        assert_eq!(project.wbs.unwrap().attribute(&code, "Due"), Some(""));
+    }
 }

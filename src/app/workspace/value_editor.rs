@@ -1,7 +1,7 @@
 //! Coordinates value-editor drafts, project commits, selection, and focus.
 
 use super::{Message, Workspace, WorkspaceState};
-use crate::model::{AttributeId, HierarchyCode, WorkPackageId};
+use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageId};
 use crate::ui::components::stdwidget_value_editor::{
     AttributeEditor, AttributeTarget, Event, KeyAction, Outcome, ValueEditor,
 };
@@ -144,6 +144,12 @@ impl WorkspaceState {
             self.attribute_error = Some(format!("Attribute '{name}' is no longer available."));
             return Task::none();
         };
+        if definition.kind == AttributeType::Date {
+            self.attribute_error = Some(format!(
+                "Editing Date attribute '{name}' is not yet supported."
+            ));
+            return Task::none();
+        }
         let value = match crate::ui::number_locale::display(&definition.kind, value) {
             Ok(value) => value,
             Err(error) => {
@@ -236,7 +242,7 @@ impl WorkspaceState {
             .definitions()
             .as_slice()
             .iter()
-            .filter(|definition| definition.visible)
+            .filter(|definition| definition.visible && definition.kind != AttributeType::Date)
             .map(|definition| definition.name.clone())
             .collect();
         let cells = wbs

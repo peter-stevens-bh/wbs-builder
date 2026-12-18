@@ -366,6 +366,20 @@ fn attribute_cell(
     editor: Option<&TableEditor>,
     selected: Option<&HierarchyCode>,
 ) -> Element<'static, Event> {
+    if *kind == AttributeType::Date {
+        let selected = selected == Some(&package.hierarchy_code);
+        let cell = container(text(package.attributes()[&id].clone()).size(14))
+            .padding([8, 12])
+            .width(Fill)
+            .style(move |_| row_style(selected));
+        return mouse_area(cell)
+            .on_press(Event::EditAttribute {
+                package_id: package.id(),
+                attribute_id: id,
+            })
+            .on_right_press(Event::OpenRowMenu(package.id()))
+            .into();
+    }
     if let AttributeType::Choice { choices } = kind {
         let code = package.hierarchy_code.clone();
         let package_id = package.id();

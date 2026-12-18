@@ -29,6 +29,8 @@ New iced components should be componentized using port/adapter. See wbs_table
 ## Date attribute — draft
 
 - Store date values internally as strings in ISO date format (`YYYY-MM-DD`).
+- Use the Gregorian calendar for years 0001 through 9999; impossible dates,
+  including 1900-02-29, are invalid.
 - Present dates using a short, medium, long or custom format. Short, medium
   and long follow the device or browser locale, including localized month names.
   Custom formats support `d`, `dd`, `mm`, `mmm`, `yy` and `yyyy`, and may omit

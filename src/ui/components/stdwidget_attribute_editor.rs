@@ -2,10 +2,11 @@
 
 use crate::model::{
     AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType, BooleanType,
-    ChoiceType, CurrencyFormat, IntegerType, NumberType,
+    ChoiceType, CurrencyFormat, DateType, IntegerType, NumberType,
 };
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
+use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
 use crate::ui::components::stdwidget_table::{
@@ -49,6 +50,7 @@ pub(crate) enum DraftKind {
     Number,
     Currency,
     Choice,
+    Date,
 }
 
 impl std::fmt::Display for DraftKind {
@@ -60,6 +62,7 @@ impl std::fmt::Display for DraftKind {
             Self::Number => "Number",
             Self::Currency => "Currency",
             Self::Choice => "Choice",
+            Self::Date => "Date",
         })
     }
 }
@@ -107,6 +110,7 @@ pub(crate) struct State {
     boolean_settings: Option<(usize, boolean_settings::State)>,
     choice_settings: Option<(usize, choice_settings::State)>,
     number_settings: Option<(usize, number_settings::State)>,
+    date_settings: Option<(usize, date_settings::State)>,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
     pub(crate) error: Option<String>,
@@ -139,6 +143,8 @@ pub(crate) enum Event {
     BooleanSettings(boolean_settings::Event),
     ChoiceSettings(choice_settings::Event),
     NumberSettings(number_settings::Event),
+    DateSettings(date_settings::Event),
+    DateFocus,
     Save,
     Cancel,
 }
@@ -227,6 +233,7 @@ impl State {
                     ),
                     AttributeType::Currency { .. } => (DraftKind::Currency, None, None),
                     AttributeType::Choice { .. } => (DraftKind::Choice, None, None),
+                    AttributeType::Date => (DraftKind::Date, None, None),
                 };
                 DraftRow {
                     id: Some(definition.id),
@@ -301,6 +308,7 @@ impl State {
             boolean_settings: None,
             choice_settings: None,
             number_settings: None,
+            date_settings: None,
             drag: None,
             locale,
             error: locale_error,
@@ -316,6 +324,18 @@ impl State {
 impl DefinitionsEditor for State {
     fn key_event(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Event> {
         use keyboard::{Key, key::Named};
+        if self.date_settings.is_some() {
+            return match key.as_ref() {
+                Key::Named(Named::Escape) => {
+                    Some(Event::DateSettings(date_settings::Event::Cancel))
+                }
+                Key::Named(Named::Tab) => Some(Event::DateFocus),
+                Key::Named(Named::Enter) if modifiers.control() => {
+                    Some(Event::DateSettings(date_settings::Event::Save))
+                }
+                _ => None,
+            };
+        }
         if self.integer_settings.is_some() {
             return match key.as_ref() {
                 Key::Named(Named::Escape) => {
@@ -406,6 +426,21 @@ impl DefinitionsEditor for State {
     }
 
     fn update(&mut self, event: Event) -> Outcome {
+        if let Some((index, editor)) = &mut self.date_settings {
+            let event = match event {
+                Event::DateSettings(event) => event,
+                Event::DateFocus => return Outcome::FocusControl("no-active-input"),
+                Event::Cancel => date_settings::Event::Cancel,
+                _ => return Outcome::None,
+            };
+            let index = *index;
+            match editor.update(event) {
+                date_settings::Outcome::Cancel | date_settings::Outcome::Save(_) => {
+                    self.date_settings = None;
+                    return Outcome::FocusName(index);
+                }
+            }
+        }
         if let Some((index, editor)) = &mut self.integer_settings {
             let event = match event {
                 Event::IntegerSettings(event) => event,
@@ -634,6 +669,9 @@ impl DefinitionsEditor for State {
             }
             Event::Kind(index, kind) if index < self.rows.len() => {
                 let row = &mut self.rows[index];
+                if kind == DraftKind::Date && row.kind != kind {
+                    row.default_value.clear();
+                }
                 if kind == DraftKind::YesNo && row.kind != kind && row.default_value.is_empty() {
                     row.default_value = "No".to_owned();
                 }
@@ -707,6 +745,11 @@ impl DefinitionsEditor for State {
                                 number_settings::State::new(draft, self.locale.clone()),
                             ));
                             "number-settings-precision"
+                        }
+                        DraftKind::Date => {
+                            self.date_settings =
+                                Some((index, date_settings::State::new(DateType.edit_settings())));
+                            "no-active-input"
                         }
                         _ => return Outcome::None,
                     };
@@ -880,6 +923,7 @@ impl DefinitionsEditor for State {
                             row.choices.split(',').map(str::to_owned).collect(),
                             row.default_value.clone(),
                         ),
+                        DraftKind::Date => definitions.set_date_settings(index),
                     };
                     if let Err(error) = result {
                         self.error = Some(error);
@@ -987,7 +1031,7 @@ fn panel(state: &State) -> Element<'static, Event> {
             .style(|_, status| control_style(status, false, false))
             .on_press_maybe(
                 state.selected
-                    .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number))
+                    .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Date))
                     .map(Event::OpenTypeSettings)
             ),
         scrollable(table)
@@ -1051,11 +1095,13 @@ fn panel(state: &State) -> Element<'static, Event> {
         Some(editor.view().map(Event::BooleanSettings))
     } else if let Some((_, editor)) = &state.choice_settings {
         Some(editor.view().map(Event::ChoiceSettings))
+    } else if let Some((_, editor)) = &state.number_settings {
+        Some(editor.view().map(Event::NumberSettings))
     } else {
         state
-            .number_settings
+            .date_settings
             .as_ref()
-            .map(|(_, editor)| editor.view().map(Event::NumberSettings))
+            .map(|(_, editor)| editor.view().map(Event::DateSettings))
     };
     if let Some(child) = child {
         let overlay = container(opaque(child))
@@ -1124,6 +1170,7 @@ fn type_cell(row: DisplayRow) -> Element<'static, Event> {
                     DraftKind::Number,
                     DraftKind::Currency,
                     DraftKind::Choice,
+                    DraftKind::Date,
                 ],
                 Some(item.kind),
                 move |kind| Event::Kind(index, kind),
@@ -1142,7 +1189,11 @@ fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
         DisplayRow::Definition { index, item, .. }
             if matches!(
                 item.kind,
-                DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number
+                DraftKind::Integer
+                    | DraftKind::YesNo
+                    | DraftKind::Choice
+                    | DraftKind::Number
+                    | DraftKind::Date
             ) =>
         {
             button(text("Edit...").size(14))
@@ -1226,7 +1277,7 @@ fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
             },
         );
     }
-    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
+    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice | DraftKind::Date))
     {
         return Space::new().into();
     }
@@ -1254,7 +1305,7 @@ fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
             },
         );
     }
-    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
+    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice | DraftKind::Date))
     {
         return Space::new().into();
     }
@@ -1315,6 +1366,9 @@ fn currency_format_cell(row: DisplayRow) -> Element<'static, Event> {
 }
 
 fn default_cell(row: DisplayRow) -> Element<'static, Event> {
+    if matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::Date) {
+        return Space::new().into();
+    }
     if let DisplayRow::Definition { index, item, .. } = &row
         && matches!(
             item.kind,
@@ -1352,6 +1406,70 @@ fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn date_dialog_is_modal_and_parent_save_stages_creation() {
+        let mut definitions = AttributeDefinitions::default();
+        let id = definitions.insert_text(0, "Due").unwrap();
+        let mut draft = State::new(&definitions);
+        draft.update(Event::Kind(0, DraftKind::Date));
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl(_)
+        ));
+        assert!(matches!(
+            draft.key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Enter),
+                keyboard::Modifiers::CTRL
+            ),
+            Some(Event::DateSettings(date_settings::Event::Save))
+        ));
+        assert!(matches!(
+            draft.key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Escape),
+                keyboard::Modifiers::empty()
+            ),
+            Some(Event::DateSettings(date_settings::Event::Cancel))
+        ));
+        assert!(matches!(
+            draft.key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Tab),
+                keyboard::Modifiers::empty()
+            ),
+            Some(Event::DateFocus)
+        ));
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::F9),
+                    keyboard::Modifiers::empty()
+                )
+                .is_none()
+        );
+        assert!(matches!(
+            draft.update(Event::DateSettings(date_settings::Event::Cancel)),
+            Outcome::FocusName(0)
+        ));
+        draft.update(Event::OpenTypeSettings(0));
+        assert!(matches!(
+            draft.update(Event::DateSettings(date_settings::Event::Save)),
+            Outcome::FocusName(0)
+        ));
+        assert!(matches!(draft.update(Event::Cancel), Outcome::Cancel));
+        assert!(matches!(
+            definitions.as_slice()[0].kind,
+            AttributeType::Text { .. }
+        ));
+        let Outcome::Save(saved, removed) = draft.update(Event::Save) else {
+            panic!("Date draft should save");
+        };
+        assert!(removed.is_empty());
+        assert_eq!(saved.as_slice()[0].id, id);
+        assert_eq!(saved.as_slice()[0].kind, AttributeType::Date);
+        assert_eq!(saved.as_slice()[0].default_value, "");
+        assert_eq!(State::new(&saved).rows[0].kind, DraftKind::Date);
+    }
 
     #[test]
     fn boolean_settings_dialog_validates_and_stages_only_on_apply() {

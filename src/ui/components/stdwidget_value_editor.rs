@@ -120,6 +120,11 @@ impl ValueEditor for State {
                 attribute_id,
                 value,
             } => {
+                if definitions.as_slice().iter().any(|definition| {
+                    definition.id == attribute_id && definition.kind == AttributeType::Date
+                }) {
+                    return Outcome::Error("Editing Date values is not yet supported.");
+                }
                 let index = definitions
                     .as_slice()
                     .iter()
@@ -247,11 +252,27 @@ fn package_editor_fields(
 ) -> Element<'static, Event> {
     let mut fields = column![].spacing(12);
     if let Some(wbs) = wbs {
+        let first_text = wbs.definitions().as_slice().iter().position(|definition| {
+            !matches!(
+                definition.kind,
+                AttributeType::Date | AttributeType::YesNo | AttributeType::Choice { .. }
+            )
+        });
         for (index, (definition, value)) in
             wbs.definitions().as_slice().iter().zip(values).enumerate()
         {
             let attribute_id = definition.id;
-            if let AttributeType::Choice { choices } = &definition.kind {
+            if definition.kind == AttributeType::Date {
+                fields = fields.push(
+                    column![
+                        text(definition.name.clone()).size(14).color(INK),
+                        text(format!("{value} (Date editing is not yet supported)"))
+                            .size(14)
+                            .color(MUTED),
+                    ]
+                    .spacing(4),
+                );
+            } else if let AttributeType::Choice { choices } = &definition.kind {
                 fields = fields.push(
                     column![
                         text(definition.name.clone()).size(14).color(INK),
@@ -280,6 +301,7 @@ fn package_editor_fields(
             } else {
                 fields = fields.push(package_attribute_field(
                     index,
+                    Some(index) == first_text,
                     attribute_id,
                     &definition.name,
                     value,
@@ -295,6 +317,7 @@ fn package_editor_fields(
 
 fn package_attribute_field(
     index: usize,
+    first_text: bool,
     attribute_id: AttributeId,
     name: &str,
     value: &str,
@@ -302,7 +325,7 @@ fn package_attribute_field(
     column![
         text(name.to_owned()).size(14).color(INK),
         text_input("Attribute value", value)
-            .id(if index == 0 {
+            .id(if first_text {
                 "attribute-editor".to_owned()
             } else {
                 format!("package-attribute-{index}")

@@ -22,6 +22,7 @@ icu_experimental = "0.7"
 icu_locale = "2.1"
 iso_currency = { version = "0.7", features = ["iterator"] }
 sys-locale = { version = "0.3", features = ["js"] }
+chrono = { version = "0.4.46", default-features = false, features = ["std"] }
 
 [build-dependencies]
 winresource = "0.1.34"

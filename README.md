@@ -68,6 +68,11 @@ Enter hierarchy codes as text in Excel to preserve segments such as `1.10`.
 Imported work packages and attribute edits are kept in memory; workbook export and
 persistence are not yet available.
 
+Date definitions can be created with the initial Date settings dialog (medium
+presentation, no bounds, and an empty default). Date value editing, conversion
+of existing nonempty values, and importing into Date columns are not yet
+supported; those operations are rejected without replacing project data.
+
 Tree construction sorts codes in numeric hierarchy order and reports duplicate codes, invalid
 codes, multiple roots, and missing parents. Parsing an empty code also fails.
 

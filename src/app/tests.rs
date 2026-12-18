@@ -109,6 +109,88 @@ fn boolean_settings_dialog_routes_through_application_and_saves() {
     assert_eq!(definition.default_value, "Yes");
 }
 
+#[test]
+fn date_definition_can_be_created_without_a_work_breakdown() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    for event in [
+        definitions_editor::Event::Insert,
+        definitions_editor::Event::Name(0, "Due".into()),
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Date),
+        definitions_editor::Event::Save,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(event)));
+    }
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(app.workspace.project.wbs.is_none());
+    let definition = &app.workspace.project.definitions.as_slice()[0];
+    assert_eq!(definition.name, "Due");
+    assert_eq!(definition.kind, crate::model::AttributeType::Date);
+    assert!(definition.default_value.is_empty());
+}
+
+#[test]
+fn date_definition_and_guarded_editing_route_through_application() {
+    use crate::ui::components::stdwidget_date_settings as date_settings;
+
+    let mut app = attribute_app();
+    let index = app.workspace.project.definitions.as_slice().len();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    for event in [
+        definitions_editor::Event::Insert,
+        definitions_editor::Event::Name(index, "Due".into()),
+        definitions_editor::Event::Kind(index, definitions_editor::DraftKind::Date),
+        definitions_editor::Event::OpenTypeSettings(index),
+        definitions_editor::Event::DateSettings(date_settings::Event::Save),
+        definitions_editor::Event::Save,
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(event)));
+    }
+    assert!(!app.workspace.shell.attributes_open);
+    let date_id = attribute_id(&app, "Due");
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let package_id = package_id(&app, &code);
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id,
+        attribute_id: date_id,
+    })));
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert!(
+        app.workspace
+            .attribute_error
+            .as_ref()
+            .unwrap()
+            .contains("not yet supported")
+    );
+
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(package_id),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            attribute_id: date_id,
+            value: "2024-01-01".into(),
+        },
+    )));
+    assert!(
+        app.workspace
+            .attribute_error
+            .as_ref()
+            .unwrap()
+            .contains("not yet supported")
+    );
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            attribute_id: attribute_id(&app, "Abstract"),
+            value: "Still editable".into(),
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(wbs.attribute(&code, "Due"), Some(""));
+    assert_eq!(wbs.attribute(&code, "Abstract"), Some("Still editable"));
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn title_bar_switches_both_ways_from_view_menu() {

@@ -143,7 +143,8 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
    and native/browser import/export of complete definitions, including
    attribute IDs, names, order, visibility, stable descriptive type names,
    defaults and all type-specific settings. On success, replace the existing
-   saved definitions and draft while retaining work-package values according to
+   saved definitions an
+    draft while retaining work-package values according to
    the existing spec. Resolve every type name explicitly; treat an unknown type
    as a corrupted file and report the exact name, line and column of its value,
    and its JSON path. Preserve source locations during parsing rather than
@@ -167,8 +168,8 @@ operation with an explanation, preserving project data.
 
 1. **Create a Date definition and settings dialog.** Add a Date type in its own
    `attribute_definition` source file implementing the shared domain trait,
-including ISO date-only validation after agreeing the calendar and year
-range, and the stable descriptive type name `date`. Add Date to the
+including ISO date-only validation for Gregorian years 0001–9999 and the
+stable descriptive type name `date`. Add Date to the
 definitions model and selector. New definitions have
    medium presentation, no bounds and an empty default. In the current editor,
    add a Date child dialog accessible from the row's Settings control and F3;
@@ -182,6 +183,9 @@ definitions model and selector. New definitions have
    the existing import fallback to silently accept unsupported Date values.
    Test creation, empty values, child and parent cancellation, modal routing,
    and preservation of existing data when unsupported actions are attempted.
+
+   Implementation and automated checks are complete; interactive native and
+   browser verification of the dialog and keyboard focus remains outstanding.
 
 2. **Implement presentation settings.** Add short, medium, long and custom
    selection to the dialog, persisting the selected format per definition.
@@ -241,8 +245,8 @@ definitions model and selector. New definitions have
 
 ### Date decisions to resolve before the affected step
 
-- Supported calendar and year range, including the Excel 1900 leap-year
-  anomaly; specify error behavior for impossible dates.
+- Gregorian years 0001–9999 are supported; impossible dates, including Excel's
+  1900-02-29 anomaly, are rejected.
 - Exact custom-pattern grammar: permitted repetition, token interpretation,
   localized `mmm`, separator placement and case sensitivity.
 - Which date formats and separators Excel-like input accepts in each locale,

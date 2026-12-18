@@ -2,12 +2,14 @@
 
 mod boolean;
 mod choice;
+mod date;
 mod integer;
 mod number;
 
 pub use boolean::{BooleanSettings, BooleanSettingsDraft, BooleanType};
 use choice::ChoiceSettingsError;
 pub use choice::{ChoiceSettings, ChoiceSettingsDraft, ChoiceType};
+pub use date::{DateSettings, DateSettingsDraft, DateType};
 use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
 use number::NumberSettingsError;
@@ -211,6 +213,17 @@ impl AttributeDefinitions {
         candidate.kind = AttributeType::YesNo;
         candidate.default_value = boolean.settings().default_value;
         *definition = candidate;
+        Ok(())
+    }
+
+    /// Applies the initial Date settings with an empty default.
+    pub fn set_date_settings(&mut self, index: usize) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        definition.kind = AttributeType::Date;
+        definition.default_value.clear();
         Ok(())
     }
 
@@ -430,6 +443,7 @@ pub enum AttributeType {
         max_length: Option<usize>,
     },
     YesNo,
+    Date,
     Integer {
         min: Option<i64>,
         max: Option<i64>,
@@ -488,6 +502,7 @@ impl AttributeDefinition {
                 }
             }
             AttributeType::YesNo => return BooleanType::default().normalize_value(value),
+            AttributeType::Date => return DateType.normalize_value(value),
             AttributeType::Integer { min, max } => {
                 return IntegerType::with_bounds(*min, *max).normalize_value(value);
             }

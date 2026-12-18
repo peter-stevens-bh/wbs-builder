@@ -1,8 +1,8 @@
 //! Maintains the work-package tree, attribute values, and structural edits.
 
 use super::{
-    AttributeDefinitions, AttributeId, DefinitionError, HierarchyCode, WorkPackageData,
-    WorkPackageSeed,
+    AttributeDefinitions, AttributeId, AttributeType, DefinitionError, HierarchyCode,
+    WorkPackageData, WorkPackageSeed,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -17,6 +17,7 @@ pub enum AttributeValidationError {
     UnknownName(String),
     UnknownId(AttributeId),
     UnknownCode(HierarchyCode),
+    UnsupportedDateImport(String),
     InvalidValue {
         name: String,
         codes: Vec<HierarchyCode>,
@@ -41,6 +42,10 @@ impl fmt::Display for AttributeValidationError {
             Self::UnknownName(name) => write!(formatter, "Attribute '{name}' does not exist."),
             Self::UnknownId(id) => write!(formatter, "Attribute ID '{id}' does not exist."),
             Self::UnknownCode(code) => write!(formatter, "Work package '{code}' does not exist."),
+            Self::UnsupportedDateImport(name) => write!(
+                formatter,
+                "Importing workbook column '{name}' into a Date attribute is not yet supported."
+            ),
             Self::InvalidValue {
                 name,
                 codes,
@@ -238,12 +243,23 @@ impl WorkBreakdownStructure {
             }
             let mut violations = Vec::new();
             let mut reason = String::new();
+            let converting_to_date = definition.kind == AttributeType::Date
+                && self
+                    .definitions
+                    .as_slice()
+                    .iter()
+                    .any(|old| old.id == definition.id && old.kind != AttributeType::Date);
             for node in self.iter() {
-                if let Some(value) = node.content.attributes.get(&definition.id)
-                    && let Err(error) = definition.validate_value(value)
-                {
-                    violations.push(node.content.hierarchy_code.clone());
-                    reason = error;
+                if let Some(value) = node.content.attributes.get(&definition.id) {
+                    let error = if converting_to_date && !value.is_empty() {
+                        Some("converting nonempty values to Date is not yet supported.".to_owned())
+                    } else {
+                        definition.validate_value(value).err()
+                    };
+                    if let Some(error) = error {
+                        violations.push(node.content.hierarchy_code.clone());
+                        reason = error;
+                    }
                 }
             }
             if !violations.is_empty() {
@@ -270,6 +286,11 @@ impl WorkBreakdownStructure {
                 .iter()
                 .find(|new| new.name == old.name)
                 .ok_or_else(|| AttributeValidationError::UnknownName(old.name.clone()))?;
+            if new.kind == AttributeType::Date {
+                return Err(AttributeValidationError::UnsupportedDateImport(
+                    new.name.clone(),
+                ));
+            }
             mapping.insert(old.id, new.id);
         }
         self.replace_definitions(definitions, mapping, true);
