@@ -70,6 +70,9 @@ impl WorkspaceState {
             .iter()
             .zip(wbs.ordered_values(&node.content))
             .map(|(definition, value)| {
+                if matches!(definition.kind, AttributeType::Date { .. }) {
+                    return Ok(value);
+                }
                 crate::ui::number_locale::display(&definition.kind, &value)
                     .map_err(|error| format!("'{}': {error}", definition.name))
             })
@@ -144,7 +147,7 @@ impl WorkspaceState {
             self.attribute_error = Some(format!("Attribute '{name}' is no longer available."));
             return Task::none();
         };
-        if definition.kind == AttributeType::Date {
+        if matches!(definition.kind, AttributeType::Date { .. }) {
             self.attribute_error = Some(format!(
                 "Editing Date attribute '{name}' is not yet supported."
             ));
@@ -242,7 +245,9 @@ impl WorkspaceState {
             .definitions()
             .as_slice()
             .iter()
-            .filter(|definition| definition.visible && definition.kind != AttributeType::Date)
+            .filter(|definition| {
+                definition.visible && !matches!(definition.kind, AttributeType::Date { .. })
+            })
             .map(|definition| definition.name.clone())
             .collect();
         let cells = wbs

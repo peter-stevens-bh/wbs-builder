@@ -10,9 +10,9 @@ mod work_package;
 pub use attribute_definition::{
     AttributeDefinition, AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType,
     BooleanSettings, BooleanSettingsDraft, BooleanType, ChoiceSettings, ChoiceSettingsDraft,
-    ChoiceType, CurrencyFormat, DateSettings, DateSettingsDraft, DateType, DefinitionError,
-    IntegerSettings, IntegerSettingsDraft, IntegerType, NumberSettings, NumberSettingsDraft,
-    NumberType,
+    ChoiceType, CurrencyFormat, DateFormat, DatePresentation, DateSettings, DateSettingsDraft,
+    DateType, DefinitionError, IntegerSettings, IntegerSettingsDraft, IntegerType, NumberSettings,
+    NumberSettingsDraft, NumberType,
 };
 pub use c_four::{C4Id, CFour, CFourLevel, CFourPicture};
 pub use edit_history::{CellEdit, EditHistory, UndoError};

@@ -2,7 +2,7 @@
 
 use crate::model::{
     AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType, BooleanType,
-    ChoiceType, CurrencyFormat, DateType, IntegerType, NumberType,
+    ChoiceType, CurrencyFormat, DateSettings, DateType, IntegerType, NumberType,
 };
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
@@ -39,6 +39,7 @@ struct DraftRow {
     currency_format: CurrencyFormatChoice,
     choices: String,
     default_value: String,
+    date_settings: DateSettings,
     kind: DraftKind,
 }
 
@@ -144,7 +145,6 @@ pub(crate) enum Event {
     ChoiceSettings(choice_settings::Event),
     NumberSettings(number_settings::Event),
     DateSettings(date_settings::Event),
-    DateFocus,
     Save,
     Cancel,
 }
@@ -233,7 +233,7 @@ impl State {
                     ),
                     AttributeType::Currency { .. } => (DraftKind::Currency, None, None),
                     AttributeType::Choice { .. } => (DraftKind::Choice, None, None),
-                    AttributeType::Date => (DraftKind::Date, None, None),
+                    AttributeType::Date { .. } => (DraftKind::Date, None, None),
                 };
                 DraftRow {
                     id: Some(definition.id),
@@ -294,6 +294,12 @@ impl State {
                     } else {
                         definition.default_value.clone()
                     },
+                    date_settings: match &definition.kind {
+                        AttributeType::Date { presentation } => DateSettings {
+                            presentation: presentation.clone(),
+                        },
+                        _ => DateSettings::default(),
+                    },
                     kind,
                 }
             })
@@ -329,7 +335,9 @@ impl DefinitionsEditor for State {
                 Key::Named(Named::Escape) => {
                     Some(Event::DateSettings(date_settings::Event::Cancel))
                 }
-                Key::Named(Named::Tab) => Some(Event::DateFocus),
+                Key::Named(Named::Tab) => {
+                    Some(Event::DateSettings(date_settings::Event::FocusPattern))
+                }
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::DateSettings(date_settings::Event::Save))
                 }
@@ -429,14 +437,23 @@ impl DefinitionsEditor for State {
         if let Some((index, editor)) = &mut self.date_settings {
             let event = match event {
                 Event::DateSettings(event) => event,
-                Event::DateFocus => return Outcome::FocusControl("no-active-input"),
                 Event::Cancel => date_settings::Event::Cancel,
                 _ => return Outcome::None,
             };
             let index = *index;
             match editor.update(event) {
-                date_settings::Outcome::Cancel | date_settings::Outcome::Save(_) => {
+                date_settings::Outcome::None => return Outcome::None,
+                date_settings::Outcome::FocusPattern => {
+                    return Outcome::FocusControl("date-settings-pattern");
+                }
+                date_settings::Outcome::Cancel => {
                     self.date_settings = None;
+                    return Outcome::FocusName(index);
+                }
+                date_settings::Outcome::Save(settings) => {
+                    self.rows[index].date_settings = settings;
+                    self.date_settings = None;
+                    self.error = None;
                     return Outcome::FocusName(index);
                 }
             }
@@ -604,6 +621,7 @@ impl DefinitionsEditor for State {
                         currency_format: CurrencyFormatChoice::Symbol,
                         choices: String::new(),
                         default_value: String::new(),
+                        date_settings: DateSettings::default(),
                         kind: DraftKind::Text,
                     },
                 );
@@ -747,9 +765,19 @@ impl DefinitionsEditor for State {
                             "number-settings-precision"
                         }
                         DraftKind::Date => {
-                            self.date_settings =
-                                Some((index, date_settings::State::new(DateType.edit_settings())));
-                            "no-active-input"
+                            let mut date = DateType::default();
+                            if let Err(error) = date.load_settings(row.date_settings.clone()) {
+                                self.error = Some(error);
+                                return Outcome::None;
+                            }
+                            let draft = date.edit_settings();
+                            let focus = if draft.format == crate::model::DateFormat::Custom {
+                                "date-settings-pattern"
+                            } else {
+                                "no-active-input"
+                            };
+                            self.date_settings = Some((index, date_settings::State::new(draft)));
+                            focus
                         }
                         _ => return Outcome::None,
                     };
@@ -923,7 +951,9 @@ impl DefinitionsEditor for State {
                             row.choices.split(',').map(str::to_owned).collect(),
                             row.default_value.clone(),
                         ),
-                        DraftKind::Date => definitions.set_date_settings(index),
+                        DraftKind::Date => {
+                            definitions.set_date_presentation(index, row.date_settings.clone())
+                        }
                     };
                     if let Err(error) = result {
                         self.error = Some(error);
@@ -1408,6 +1438,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn date_format_changes_validate_and_stage_without_affecting_other_rows() {
+        use crate::model::{DateFormat, DatePresentation};
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Due").unwrap();
+        definitions.insert_text(1, "Other").unwrap();
+        definitions.set_date_settings(0).unwrap();
+        definitions.set_date_settings(1).unwrap();
+        let mut draft = State::new(&definitions);
+        draft.update(Event::OpenTypeSettings(0));
+        draft.update(Event::DateSettings(date_settings::Event::Format(
+            DateFormat::Custom,
+        )));
+        draft.update(Event::DateSettings(date_settings::Event::Pattern(
+            "dd//mm".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::DateSettings(date_settings::Event::Save)),
+            Outcome::None
+        ));
+        assert!(draft.date_settings.is_some());
+        assert_eq!(
+            draft.rows[0].date_settings.presentation,
+            DatePresentation::Medium
+        );
+        draft.update(Event::DateSettings(date_settings::Event::Pattern(
+            "mmm/yy".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::DateSettings(date_settings::Event::Save)),
+            Outcome::FocusName(0)
+        ));
+        draft.update(Event::OpenTypeSettings(0));
+        draft.update(Event::DateSettings(date_settings::Event::Format(
+            DateFormat::Long,
+        )));
+        draft.update(Event::DateSettings(date_settings::Event::Cancel));
+        let Outcome::Save(saved, _) = draft.update(Event::Save) else {
+            panic!("valid Date presentation should save");
+        };
+        assert_eq!(
+            saved.as_slice()[0].kind,
+            AttributeType::Date {
+                presentation: DatePresentation::Custom("mmm/yy".into())
+            }
+        );
+        assert_eq!(
+            saved.as_slice()[1].kind,
+            AttributeType::Date {
+                presentation: DatePresentation::Medium
+            }
+        );
+        assert_eq!(
+            definitions.as_slice()[0].kind,
+            AttributeType::Date {
+                presentation: DatePresentation::Medium
+            }
+        );
+        let restored = State::new(&saved);
+        assert_eq!(
+            restored.rows[0].date_settings.presentation,
+            DatePresentation::Custom("mmm/yy".into())
+        );
+    }
+
+    #[test]
     fn date_dialog_is_modal_and_parent_save_stages_creation() {
         let mut definitions = AttributeDefinitions::default();
         let id = definitions.insert_text(0, "Due").unwrap();
@@ -1436,7 +1532,7 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::empty()
             ),
-            Some(Event::DateFocus)
+            Some(Event::DateSettings(date_settings::Event::FocusPattern))
         ));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(
@@ -1466,7 +1562,10 @@ mod tests {
         };
         assert!(removed.is_empty());
         assert_eq!(saved.as_slice()[0].id, id);
-        assert_eq!(saved.as_slice()[0].kind, AttributeType::Date);
+        assert!(matches!(
+            saved.as_slice()[0].kind,
+            AttributeType::Date { .. }
+        ));
         assert_eq!(saved.as_slice()[0].default_value, "");
         assert_eq!(State::new(&saved).rows[0].kind, DraftKind::Date);
     }

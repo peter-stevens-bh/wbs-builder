@@ -68,8 +68,11 @@ Enter hierarchy codes as text in Excel to preserve segments such as `1.10`.
 Imported work packages and attribute edits are kept in memory; workbook export and
 persistence are not yet available.
 
-Date definitions can be created with the initial Date settings dialog (medium
-presentation, no bounds, and an empty default). Date value editing, conversion
+Date definitions support locale-aware short, medium (the default), long, and
+custom Gregorian presentation. Custom patterns use lowercase `d`, `dd`, `mm`,
+`mmm`, `yy`, or `yyyy`, each component at most once, separated by `-` or `/`.
+The custom-pattern field shows a live example in the current locale.
+There are no bounds and the default is empty for now. Date value editing, conversion
 of existing nonempty values, and importing into Date columns are not yet
 supported; those operations are rejected without replacing project data.
 

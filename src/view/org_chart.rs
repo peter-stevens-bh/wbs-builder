@@ -192,7 +192,7 @@ fn package_label(
     let value = package_label_text(package, first);
     let label = match kind {
         Some(kind) => crate::ui::number_locale::display(kind, value)
-            .unwrap_or_else(|error| format!("Number display error: {error}")),
+            .unwrap_or_else(|error| format!("Display error: {error}")),
         None => value.to_owned(),
     };
     container(text(label).size(14).color(INK))

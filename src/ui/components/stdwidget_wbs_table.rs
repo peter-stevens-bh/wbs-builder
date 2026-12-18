@@ -366,9 +366,11 @@ fn attribute_cell(
     editor: Option<&TableEditor>,
     selected: Option<&HierarchyCode>,
 ) -> Element<'static, Event> {
-    if *kind == AttributeType::Date {
+    if matches!(kind, AttributeType::Date { .. }) {
         let selected = selected == Some(&package.hierarchy_code);
-        let cell = container(text(package.attributes()[&id].clone()).size(14))
+        let value = crate::ui::number_locale::display(kind, &package.attributes()[&id])
+            .unwrap_or_else(|error| format!("Date display error: {error}"));
+        let cell = container(text(value).size(14))
             .padding([8, 12])
             .width(Fill)
             .style(move |_| row_style(selected));

@@ -154,5 +154,6 @@ pub(crate) enum Action {
 }
 
 pub(crate) mod components;
+pub(crate) mod date_locale;
 pub(crate) mod number_locale;
 pub(crate) mod style;

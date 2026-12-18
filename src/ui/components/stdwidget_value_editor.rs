@@ -121,7 +121,8 @@ impl ValueEditor for State {
                 value,
             } => {
                 if definitions.as_slice().iter().any(|definition| {
-                    definition.id == attribute_id && definition.kind == AttributeType::Date
+                    definition.id == attribute_id
+                        && matches!(definition.kind, AttributeType::Date { .. })
                 }) {
                     return Outcome::Error("Editing Date values is not yet supported.");
                 }
@@ -255,18 +256,20 @@ fn package_editor_fields(
         let first_text = wbs.definitions().as_slice().iter().position(|definition| {
             !matches!(
                 definition.kind,
-                AttributeType::Date | AttributeType::YesNo | AttributeType::Choice { .. }
+                AttributeType::Date { .. } | AttributeType::YesNo | AttributeType::Choice { .. }
             )
         });
         for (index, (definition, value)) in
             wbs.definitions().as_slice().iter().zip(values).enumerate()
         {
             let attribute_id = definition.id;
-            if definition.kind == AttributeType::Date {
+            if matches!(definition.kind, AttributeType::Date { .. }) {
+                let display = crate::ui::number_locale::display(&definition.kind, value)
+                    .unwrap_or_else(|error| format!("Date display error: {error}"));
                 fields = fields.push(
                     column![
                         text(definition.name.clone()).size(14).color(INK),
-                        text(format!("{value} (Date editing is not yet supported)"))
+                        text(format!("{display} (Date editing is not yet supported)"))
                             .size(14)
                             .color(MUTED),
                     ]

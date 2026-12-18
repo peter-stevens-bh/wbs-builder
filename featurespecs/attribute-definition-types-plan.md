@@ -200,6 +200,9 @@ definitions model and selector. New definitions have
    partial displays, changing formats and unchanged ISO values. Keep value
    entry/import guarded until their later steps.
 
+   Implementation and automated checks cover presentation and draft staging;
+   native and browser interactive verification remains outstanding.
+
 3. **Implement bounds and defaults.** Add optional inclusive minimum and
    maximum and an optional default to the Date dialog. Build the localized
    date-entry parser shared with step 4, including numeric dates in local
@@ -247,8 +250,10 @@ definitions model and selector. New definitions have
 
 - Gregorian years 0001–9999 are supported; impossible dates, including Excel's
   1900-02-29 anomaly, are rejected.
-- Exact custom-pattern grammar: permitted repetition, token interpretation,
-  localized `mmm`, separator placement and case sensitivity.
+- Custom patterns use lowercase `d`, `dd`, `mm`, `mmm`, `yy`, `yyyy`; each
+  component appears at most once and components are separated by a single
+  `-` or `/`. `mmm` uses the locale's abbreviated month name. All Date
+  presentation uses the Gregorian calendar.
 - Which date formats and separators Excel-like input accepts in each locale,
   including ambiguous dates, abbreviated month names, and whether a
   two-digit-year cutoff can be obtained on each supported platform. When it

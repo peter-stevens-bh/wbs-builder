@@ -9,7 +9,7 @@ mod number;
 pub use boolean::{BooleanSettings, BooleanSettingsDraft, BooleanType};
 use choice::ChoiceSettingsError;
 pub use choice::{ChoiceSettings, ChoiceSettingsDraft, ChoiceType};
-pub use date::{DateSettings, DateSettingsDraft, DateType};
+pub use date::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft, DateType};
 use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
 use number::NumberSettingsError;
@@ -218,11 +218,25 @@ impl AttributeDefinitions {
 
     /// Applies the initial Date settings with an empty default.
     pub fn set_date_settings(&mut self, index: usize) -> Result<(), String> {
+        self.set_date_presentation(index, DateSettings::default())
+    }
+
+    /// Validates and applies Date presentation without changing stored values.
+    pub fn set_date_presentation(
+        &mut self,
+        index: usize,
+        settings: DateSettings,
+    ) -> Result<(), String> {
         let definition = self
             .definitions
             .get_mut(index)
             .ok_or_else(|| format!("Invalid attribute index {index}."))?;
-        definition.kind = AttributeType::Date;
+        let mut date = DateType::default();
+        date.load_settings(settings)
+            .map_err(|error| format!("'{}': {error}", definition.name))?;
+        definition.kind = AttributeType::Date {
+            presentation: date.settings().presentation,
+        };
         definition.default_value.clear();
         Ok(())
     }
@@ -443,7 +457,9 @@ pub enum AttributeType {
         max_length: Option<usize>,
     },
     YesNo,
-    Date,
+    Date {
+        presentation: DatePresentation,
+    },
     Integer {
         min: Option<i64>,
         max: Option<i64>,
@@ -502,7 +518,7 @@ impl AttributeDefinition {
                 }
             }
             AttributeType::YesNo => return BooleanType::default().normalize_value(value),
-            AttributeType::Date => return DateType.normalize_value(value),
+            AttributeType::Date { .. } => return DateType::default().normalize_value(value),
             AttributeType::Integer { min, max } => {
                 return IntegerType::with_bounds(*min, *max).normalize_value(value);
             }

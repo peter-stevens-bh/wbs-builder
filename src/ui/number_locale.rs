@@ -8,6 +8,9 @@ use icu_locale::Locale;
 /// Formats numeric or currency values for display in the system locale.
 pub(crate) fn display(kind: &AttributeType, value: &str) -> Result<String, String> {
     match kind {
+        AttributeType::Date { presentation } => {
+            crate::ui::date_locale::display(presentation, value)
+        }
         AttributeType::Number { .. } if !value.is_empty() => NumberLocale::system()?.format(value),
         AttributeType::Currency {
             currency, format, ..

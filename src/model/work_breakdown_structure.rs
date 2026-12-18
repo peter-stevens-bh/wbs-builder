@@ -243,12 +243,10 @@ impl WorkBreakdownStructure {
             }
             let mut violations = Vec::new();
             let mut reason = String::new();
-            let converting_to_date = definition.kind == AttributeType::Date
-                && self
-                    .definitions
-                    .as_slice()
-                    .iter()
-                    .any(|old| old.id == definition.id && old.kind != AttributeType::Date);
+            let converting_to_date = matches!(definition.kind, AttributeType::Date { .. })
+                && self.definitions.as_slice().iter().any(|old| {
+                    old.id == definition.id && !matches!(old.kind, AttributeType::Date { .. })
+                });
             for node in self.iter() {
                 if let Some(value) = node.content.attributes.get(&definition.id) {
                     let error = if converting_to_date && !value.is_empty() {
@@ -286,7 +284,7 @@ impl WorkBreakdownStructure {
                 .iter()
                 .find(|new| new.name == old.name)
                 .ok_or_else(|| AttributeValidationError::UnknownName(old.name.clone()))?;
-            if new.kind == AttributeType::Date {
+            if matches!(new.kind, AttributeType::Date { .. }) {
                 return Err(AttributeValidationError::UnsupportedDateImport(
                     new.name.clone(),
                 ));

@@ -36,6 +36,11 @@ New iced components should be componentized using port/adapter. See wbs_table
   Custom formats support `d`, `dd`, `mm`, `mmm`, `yy` and `yyyy`, and may omit
   date parts; separators - and / are allowed. New Date definitions
   default to medium presentation. Presentation does not change the stored date.
+- Custom tokens are lowercase and each date component may appear at most
+  once. Separate components with a single `-` or `/`; `mmm` uses the
+  locale's abbreviated month name. No other characters or literals are allowed.
+- Localized presentation always uses the Gregorian calendar, even when the
+  device locale specifies another calendar.
 - Date entry should behave as in Excel, using locale rules independently of the
   selected presentation format. Accept complete numeric dates in local order,
   dates with day and month but no year (using the current year), and dates
