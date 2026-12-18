@@ -22,25 +22,26 @@ are platform dialogs and are outside the application's layout control.
 | Validation | Settings dialogs generally validate on Save and show a dialog-level error; the Date dialog also has a pattern example. | Track individual fields, validate on focus loss, and show field-specific borders and guidance without discarding drafts. Keep final and cross-field validation. |
 | Accessibility | Keyboard handling exists, but screen-reader behavior has not been verified. | Establish what the current Iced version and targets actually support and verify with assistive technology; do not claim support from keyboard tests alone. |
 
+## Decisions
+
+1. **Viewport:** Assume each fixed-size dialog is smaller than the available
+   viewport. Handling a viewport smaller than the dialog is outside this plan.
+   Content that exceeds the fixed dialog area must still be reachable.
+2. **Choice navigation:** In an open choice list, Up/Down navigate the choices
+   and Enter closes the list. Other editable widgets use Enter, Up, Down, Tab,
+   and Shift+Tab for navigation. Preserve Ctrl+Enter as a save shortcut unless
+   explicitly changed.
+3. **Actions:** A dialog with editable widgets has Cancel at the bottom right
+   and Save to its left when changes can be saved. An informational dialog
+   with nothing to edit only shows Close; About retains Close. A confirmation
+   dialog has Yes and No buttons.
+
 ## Decisions required before the affected steps
 
-1. **Small windows:** Fixed dialog dimensions and responsiveness conflict when
-   the available viewport is smaller than the dialog. Decide whether to retain
-   fixed dimensions and scroll the surrounding viewport, or allow a bounded
-   size reduction. In either case all fields and actions must remain reachable
-   by mouse and keyboard.
-2. **Navigation conflicts:** Confirm how Up/Down and Enter interact with an
-   open choice list and other controls that normally use those keys, and how
-   buttons are reached and activated. Preserve Ctrl+Enter as a save shortcut
-   unless explicitly changed.
-3. **Non-editing and confirmation dialogs:** The rules require Cancel even
-   where nothing can be saved. Confirm whether About's existing Close action
-   should become Cancel and how a destructive Remove action is positioned
-   relative to Cancel.
-4. **Accessibility limitations:** Verify native and browser screen-reader
-   capabilities before selecting an approach. If the current stack cannot
-   expose dialog roles, labels, focus, or error announcements, document the
-   limitation and agree on a feasible solution before claiming compliance.
+- **Accessibility limitations:** Verify native and browser screen-reader
+  capabilities before selecting an approach. If the current stack cannot
+  expose dialog roles, labels, focus, or error announcements, document the
+  limitation and agree on a feasible solution before claiming compliance.
 
 ## Implementation steps
 
@@ -68,21 +69,23 @@ active dialog, and existing dialogs still build and behave as before.
   confirmation dialogs; restore focus to the initiating control on close.
 - Apply fixed dimensions, a clear title, consistent content padding, and a
   bottom-right action area. Place Save to the left of Cancel when changes can
-  be saved; retain clear, purposeful labels and the agreed confirmation action.
-- Implement the agreed small-window behavior. Keep the content and action
-  buttons reachable when text grows or errors appear, including browser zoom.
+  be saved. Informational dialogs show only Close; confirmation dialogs show
+  Yes and No.
+- Within the fixed dialog, keep content and actions reachable when text grows
+  or errors appear. The viewport is assumed to be larger than the dialog.
 - Give clear feedback for successful saves and cancellations without implying
   that a child settings Save has committed the parent definition.
 
 **Verify:** mouse and keyboard cannot interact with underlying dialogs or the
-workspace; actions and content remain reachable at normal and small viewport
-sizes. Check staged Save and Cancel, focus restoration, and confirmation.
+workspace; actions and content remain reachable within the fixed dialog.
+Check staged Save and Cancel, focus restoration, and confirmation.
 
 ### 3. Shared navigation and focus-loss validation
 
-- Implement Enter, Up, Down, Tab, and Shift+Tab navigation using the agreed
-  control-specific behavior. Handle conditional, disabled, and dynamically
-  added fields; avoid focus escaping the active modal.
+- Implement Enter, Up, Down, Tab, and Shift+Tab navigation. In an open choice
+  list, Up/Down navigate choices and Enter closes the list rather than saving
+  the dialog. Handle conditional, disabled, and dynamically added fields;
+  avoid focus escaping the active modal.
 - Introduce a reliable Iced 0.14-compatible way to detect actual focus
   transitions from keyboard, mouse, and programmatic focus changes. Iced's
   text input does not provide a direct blur callback; validate the selected
@@ -97,7 +100,7 @@ sizes. Check staged Save and Cancel, focus restoration, and confirmation.
 - Explicitly map child events and any focus-related tasks through the
   definitions editor, workspace, and application update paths.
 
-**Verify:** focused tests cover each navigation direction, mouse and
+**Verify:** focused tests cover each navigation direction, choice-list keys, mouse and
 programmatic focus loss, invalid-to-valid corrections, dependent fields,
 Save with untouched invalid data, Cancel, and nested task routing.
 
@@ -121,7 +124,8 @@ child Save/Cancel staging, and rejection of incompatible existing values.
   the pilot's helpers and preserving each type's parsing and constraints.
 - Migrate the definitions editor and removal confirmation, then the
   work-package editor and About dialog according to the agreed decisions.
-  Preserve definition IDs, removals, reordering, undo, and modal routing.
+  Yes confirms removal and No declines it. Preserve definition IDs, removals,
+  reordering, undo, and modal routing.
 - Keep inline table editing distinct from modal dialogs; change it only where
   necessary to preserve an affected dialog workflow.
 
@@ -132,7 +136,7 @@ validation, dynamic fields, removal confirmation, and unaffected workflows.
 ### 6. Accessibility, performance, and documentation
 
 - Provide the supported accessible labels, roles, focus order, and error
-  associations or announcements, using the outcome of decision 4. Test with
+  associations or announcements, using the accessibility investigation. Test with
   a screen reader on each supported target where feasible and report any
   remaining limitation explicitly.
 - Check that focus tracking and validation do not perform unnecessary work on
@@ -142,5 +146,5 @@ validation, dynamic fields, removal confirmation, and unaffected workflows.
   future developers. Update user-facing help and shortcuts where changed.
 - Run focused tests during each step, then the full Rust test suite,
   formatting, native Clippy, and WebAssembly checks. Manually verify native
-  and browser dialogs at normal and small viewport sizes and with zoom; record
-  any unverified scenarios rather than treating automated tests as UI proof.
+  and browser dialogs within viewports larger than the dialogs; record any
+  unverified scenarios rather than treating automated tests as UI proof.

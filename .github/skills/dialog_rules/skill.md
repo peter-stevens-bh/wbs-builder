@@ -3,9 +3,9 @@ apply these rules whenever adding or modifying an iced dialog
 
 1. dialogs have fixed height and width
 2. dialogs are modal within the application
-3. dialogs always have cancel button on the bottom right
+3. dialogs with editable widgets have a cancel button on the bottom right; informational dialogs with nothing to edit only show a close button; confirmation dialogs have Yes and No buttons
 4. dialogs have save  button on the left of the cancel button when changes can be saved
-5. navigation between editable widgets  is with enter, cursor up, cursor down, tab and shift tab
+5. navigation between editable widgets is with enter, cursor up, cursor down, tab and shift tab; in an open choice list, up/down navigate choices and enter closes the list
 6. validation of values happens immediately when focus is lost. the box around the widget should turn red, and error message shold appear immediately below the widgets
 7. vertical spacing between widgets is fixed in ui/style.rs
 8. dialogs should have consistent padding around the content area
