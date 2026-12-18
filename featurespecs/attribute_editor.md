@@ -26,12 +26,34 @@ Use Iced components, use consistent styling.
 
 New iced components should be componentized using port/adapter. See wbs_table
 
+## Date attribute — draft
+
+- Store date values internally as strings in ISO date format (`YYYY-MM-DD`).
+- Present dates using a short, medium, long or custom format. Short, medium
+  and long follow the device or browser locale, including localized month names.
+  Custom formats support `d`, `dd`, `mm`, `mmm`, `yy` and `yyyy`, and may omit
+  date parts; separators - and / are allowed. New Date definitions
+  default to medium presentation. Presentation does not change the stored date.
+- Date entry should behave as in Excel, using locale rules independently of the
+  selected presentation format. Accept complete numeric dates in local order,
+  dates with day and month but no year (using the current year), and dates
+  using month names or abbreviations.
+- Interpret two-digit years using the device's regional settings where
+  available; require a four-digit year when those settings are unavailable.
+- A Date definition can specify optional, inclusive minimum and maximum dates.
+- Empty dates are allowed; a definition can specify an optional default date.
+- When importing a date-time cell for a Date attribute, discard the time and
+  retain the date. Reject the import for an invalid or out-of-range date.
+
+The remaining Date requirements are not yet settled; this section is a draft.
+
 ## Clarified requirements
 
 - Definitions can be created without importing a WBS. When a WBS is imported,
   attribute names not already present in the definitions are added with type
   **Text**. Existing definitions remain unchanged; imported values that
-  conflict with a definition are set to its default value.
+  conflict with a definition are set to its default value, except Date values,
+  for which invalid or out-of-range imports are rejected as specified above.
 - **Add attribute** remains as a shortcut and opens the definitions dialog.
   The dialog has at least five columns: name, type, format, optional settings
   such as choices, and default value.
@@ -73,9 +95,9 @@ New iced components should be componentized using port/adapter. See wbs_table
   whole numbers. Empty Yes/No values remain empty until edited; an unchecked
   checkbox represents both empty and No, and new Yes/No definitions default to No.
 - Default values are configured per attribute. As a temporary step toward the
-  replacement editor, Integer, Yes/No and Choice settings are edited in a child
-  dialog opened using the row's Settings button or parameter cells, or F3 for
-  the selected row; Apply stages them and the parent Save commits them.
+  replacement editor, Integer, Yes/No, Choice and Number settings are edited
+  in a child dialog opened using the row's Settings button or parameter cells,
+  or F3 for the selected row; Apply stages them and the parent Save commits them.
 - Integer values can be converted to Number and Currency. For conversion to
   Yes/No, `1` and `true` convert to Yes, while `0` and `false` convert to No.
 - JSON import and export cover complete definitions, including their attribute

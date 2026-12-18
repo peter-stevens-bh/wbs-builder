@@ -204,7 +204,9 @@ Number attributes have optional inclusive bounds and 0–9 decimal places
 away from zero. The original and rounded values must both fit the range.
 Entry and display use the device or browser locale, including grouping
 separators; workbook numeric cells are locale-independent. Values use exact
-96-bit decimal arithmetic with up to 28 fractional digits.
+96-bit decimal arithmetic with up to 28 fractional digits. Choose **Edit...**
+in the Number row's Settings column, click a parameter cell, or select the row
+and press F3 to edit its settings. Apply stages them for the parent Save.
 Currency definitions select an ISO 4217 currency (default USD), symbol or ISO-code
 presentation, and 0 or 2 decimal places (default 2). Placement and separators use
 the device or browser locale. Values may be entered with or without the displayed

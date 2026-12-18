@@ -2493,6 +2493,8 @@ fn currency_values_work_in_both_editors_and_undo() {
 
 #[test]
 fn number_values_work_in_both_editors_and_undo() {
+    use crate::ui::components::stdwidget_number_settings as number_settings;
+
     let mut app = attribute_app();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
@@ -2568,10 +2570,15 @@ fn number_values_work_in_both_editors_and_undo() {
     );
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::MinLength(
-            2,
+        definitions_editor::Event::OpenTypeSettings(2),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::NumberSettings(number_settings::Event::Minimum(
             crate::ui::number_locale::display(&kind, "1.234").unwrap(),
-        ),
+        )),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::NumberSettings(number_settings::Event::Save),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,

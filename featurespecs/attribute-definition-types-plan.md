@@ -38,11 +38,11 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
 
 | Skill concern | Current implementation | Impact |
 | --- | --- | --- |
-| Types and settings | [`AttributeType`](../src/model/attribute_definition.rs) has Text, Yes/No, Integer, Number, Currency and Choice variants. Integer, Yes/No and Choice delegate settings and normalization to their own implementations; the other types remain in the shared file. Choice is a single selection; Text and Yes/No are the closest equivalents to string and boolean. | Refactor the remaining types one at a time into individual implementations, preserving behavior. Additional types such as Date follow later. |
+| Types and settings | [`AttributeType`](../src/model/attribute_definition.rs) has Text, Yes/No, Integer, Number, Currency and Choice variants. Integer, Yes/No, Choice and Number delegate settings and normalization to their own implementations; Text and Currency remain in the shared file. Choice is a single selection; Text and Yes/No are the closest equivalents to string and boolean. | Refactor the remaining types one at a time into individual implementations, preserving behavior. Additional types such as Date follow later. |
 | Definitions and identity | [`AttributeDefinition`](../src/model/attribute_definition.rs) combines a unique ID, name, type and settings, visibility and default. [`AttributeDefinitions`](../src/model/attribute_definition.rs) maintains their order and checks trimmed, nonempty, case-sensitive unique names. | Retain settings per attribute definition and allow different definitions to use the same scalar type independently. No separate configured-type catalog or type IDs are needed. |
 | Type behavior | [`normalize_value`](../src/model/attribute_definition.rs) and settings methods implement validation and normalization independently of Iced. Type-specific presentation and input also occur in the [definitions editor](../src/ui/components/stdwidget_attribute_editor.rs), [value editor](../src/ui/components/stdwidget_value_editor.rs), [WBS table](../src/ui/components/stdwidget_wbs_table.rs) and [locale adapter](../src/ui/number_locale.rs). | Give each type its own implementation of a shared, UI-independent trait for loading and retrieving settings, creating editable settings state, and validating values. An Iced adapter renders the type-specific child dialog. Avoid a second source of validation; review workbook import and undo. |
-| File organization | The shared definitions are in [`attribute_definition.rs`](../src/model/attribute_definition.rs); Integer, Boolean and Choice have their own files in the corresponding folder. | Move each remaining type's implementation into its own Rust source file in that folder while preserving the public model exports. This does not require separate persisted files. |
-| Edit UI | The [definitions editor](../src/ui/components/stdwidget_attribute_editor.rs) is a wide, horizontally scrolling table with staged Save/Cancel and error feedback. Integer, Yes/No and Choice have temporary child settings dialogs. | Replace the current definitions editor with a new one. Give type-specific settings a vertical label/input layout, clear type identification, validation and help. Preserve existing definition-management capabilities, accessibility, modal behavior and staged Save/Cancel, not the current layout or implementation. |
+| File organization | The shared definitions are in [`attribute_definition.rs`](../src/model/attribute_definition.rs); Integer, Boolean, Choice and Number have their own files in the corresponding folder. | Move each remaining type's implementation into its own Rust source file in that folder while preserving the public model exports. This does not require separate persisted files. |
+| Edit UI | The [definitions editor](../src/ui/components/stdwidget_attribute_editor.rs) is a wide, horizontally scrolling table with staged Save/Cancel and error feedback. Integer, Yes/No, Choice and Number have temporary child settings dialogs. | Replace the current definitions editor with a new one. Give type-specific settings a vertical label/input layout, clear type identification, validation and help. Preserve existing definition-management capabilities, accessibility, modal behavior and staged Save/Cancel, not the current layout or implementation. |
 | Existing data | The [WBS](../src/model/work_breakdown_structure.rs) validates existing values before applying changed definitions and reports affected package codes. [ProjectState](../src/app/project.rs) applies changes transactionally and updates compatible undo history. Imported invalid values use defaults. | Keep definition changes atomic and retain IDs, values, normalization and applicable undo. Validate affected work-package values for the changed definition without altering other definitions of the same type. |
 | Removal | The current dialog confirms removal of an attribute definition **and its work-package values**; the [existing spec](attribute_editor.md) explicitly requires this. The skill prohibits deleting an in-use **type**. | These are different operations: preserve confirmed attribute-definition removal. The application has no user-facing operation to delete a scalar type; any future type-removal operation must honor the in-use restriction. |
 | Documentation and impact | The [README](../README.md) explains current settings and conversion behavior; definitions have no user-facing description field. There is no pre-save impact preview. | Provide contextual parameter guidance. Decide whether user-authored descriptions and an impact summary are required, and define their storage and behavior before adding them. The skill says to *consider* a preview, not that it is mandatory. |
@@ -53,19 +53,19 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
 1. **Files — decided:** One file per type refers to Rust source organization,
    not separate persisted type data.
 2. **Type coverage — decided:** Refactor the currently implemented types one
-   by one first. Additional types such as Date follow later. Before implementing
-   each later type, define its requirements; in particular, decide whether
-   Choice needs multiple selection and whether General is still needed. Define
-   date format, calendar, workbook conversion and localization; if multiple
-   selection is needed, define storage, ordering, defaults, escaping and
-   controls.
+   by one. Date is now the next approved type, before the remaining existing
+   types. Define its remaining requirements before the affected slice; in
+   particular, resolve the open Date decisions in the plan below. Decide
+   separately whether Choice needs multiple selection and whether General is
+   still needed; if multiple selection is needed, define storage, ordering,
+   defaults, escaping and controls.
 3. **Editor — decided:** Scrap the current attribute definition editor and
    create a new one, rather than adapting the existing editor. The layout and
    interaction details, description fields, help text versus tooltips and
    impact preview remain to be designed. Preserve keyboard accessibility and
    focus behavior.
-   The Integer, Yes/No and Choice settings dialogs are temporarily opened from
-   the current editor and will move to the replacement editor.
+   The Integer, Yes/No, Choice and Number settings dialogs are temporarily
+   opened from the current editor and will move to the replacement editor.
 4. **Type names — decided:** Future JSON definitions refer to the scalar type
    by a descriptive name included in each definition. The developer is
    responsible for keeping published type names stable. The names above are
@@ -111,10 +111,10 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
 
    This introduces no persistence or new supported types.
 
-   **Progress:** The previous file-only split was discarded. Integer, Boolean
-   and Choice implement the shared trait and have temporary settings dialogs
-   in the current editor. The other types still use the existing implementation
-   and have not yet been migrated. The agreed stable names are `text`,
+   **Progress:** The previous file-only split was discarded. Integer, Boolean,
+   Choice and Number implement the shared trait and have temporary settings
+   dialogs in the current editor. Text and Currency still use the existing
+   implementation and have not yet been migrated. The agreed stable names are `text`,
    `boolean`, `integer`, `number`, `currency` and `choice`; the migrated types
    expose their names.
    The Rust tests and strict native and WebAssembly Clippy checks pass.
@@ -132,14 +132,11 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
    restoration. Replace the old editor when the new workflow is ready and
    remove the obsolete implementation. Show an impact summary if approved.
 
-4. **Add later types as end-to-end slices.** After the existing types have been
-   refactored, specify each additional kind, such as Date, before implementing
-   it. For each approved kind,
-   implement its separate domain file, settings/default and value validation,
-   both value editors, grid display, workbook import and type-change rules.
-   Specify invalid-value handling and normalization before implementation.
-   Maintain locale separation and existing behavior for the other types.
-   Do not expose a kind until its whole editing and import path works.
+4. **Add Date incrementally.** Follow the Date plan below, beginning with
+   definition creation and the child dialog. Its early slices deliberately
+   expose only the completed subset; explicitly guard unsupported editing and
+   import paths until their slices are complete. Add any other future type
+   only after specifying its end-to-end behavior.
 
 5. **Integrate persistence after specifying the remaining details.** Coordinate
    with the JSON slice in the existing editor spec. Define a versioned format
@@ -158,6 +155,104 @@ type name. The agreed names are `text`, `boolean`, `integer`, `number`,
    checks, and interactive native and browser scenarios. Update the README and
    existing editor spec to match the approved behavior and mark unverified
    platform scenarios explicitly.
+
+## Date implementation plan
+
+The [Date specification](attribute_editor.md#date-attribute--draft) is the
+source of requirements. Date values remain ISO `YYYY-MM-DD` strings internally;
+the presentation format must never alter the stored date. The steps below are
+ordered and separately testable. Do not silently use placeholder behavior in a
+released path: until a capability is implemented, disable it or reject the
+operation with an explanation, preserving project data.
+
+1. **Create a Date definition and settings dialog.** Add a Date type in its own
+   `attribute_definition` source file implementing the shared domain trait,
+including ISO date-only validation after agreeing the calendar and year
+range, and the stable descriptive type name `date`. Add Date to the
+definitions model and selector. New definitions have
+   medium presentation, no bounds and an empty default. In the current editor,
+   add a Date child dialog accessible from the row's Settings control and F3;
+   show the type and staged Apply/Cancel, with keyboard focus and modal routing.
+   Initially show only settings that actually work; add the remaining controls
+   in later steps. Parent Save commits the definition and Cancel discards it.
+   Support creation with or without a WBS, preserving IDs and other definitions.
+   Prevent conversion of nonempty values, editing Date values, and importing
+   into Date columns until their respective later steps; explain why rather
+   than dropping data or substituting a default. In particular, do not allow
+   the existing import fallback to silently accept unsupported Date values.
+   Test creation, empty values, child and parent cancellation, modal routing,
+   and preservation of existing data when unsupported actions are attempted.
+
+2. **Implement presentation settings.** Add short, medium, long and custom
+   selection to the dialog, persisting the selected format per definition.
+   Use locale-aware short/medium/long rendering; implement custom `d`, `dd`,
+   `mm`, `mmm`, `yy`, `yyyy`, and `-` and `/` separators, including patterns
+   that omit date parts. Reject invalid patterns with actionable feedback and
+   preserve the draft. Determine the exact token grammar and locale/calendar
+   behavior before implementing it; do not infer literal-text support that the
+   updated spec no longer includes. Render ISO dates consistently in the WBS
+   grid, tree and both editor workflows without changing their stored value.
+   Test multiple locales, localized month abbreviations, invalid patterns,
+   partial displays, changing formats and unchanged ISO values. Keep value
+   entry/import guarded until their later steps.
+
+3. **Implement bounds and defaults.** Add optional inclusive minimum and
+   maximum and an optional default to the Date dialog. Build the localized
+   date-entry parser shared with step 4, including numeric dates in local
+   order, localized month names, omitted-year/current-year input and the
+   specified two-digit-year cutoff and four-digit fallback. Normalize accepted
+   dates to ISO before validating and storing them. Reject invalid calendar
+   dates, inverted ranges and out-of-range defaults without losing draft
+   input. On parent Save, validate existing values transactionally and identify
+   affected work packages; changes to one definition must not affect another.
+   Test inclusive boundaries, leap dates, defaults, invalid locale input,
+   current-year behavior and unchanged project state on failure.
+
+4. **Enable Date value entry and type changes.** Use the same localized parser
+   in both inline grid and whole-package editors, independent of presentation.
+   On editing, present a complete localized entry value, not a possibly partial
+   custom display; saving an unchanged value must preserve its full ISO date,
+   even when the display omits a year or uses `yy`. Normalize valid input,
+   enforce the definition's bounds, allow clearing, and preserve draft input on
+   error. Route keyboard actions and undo through existing mechanisms. Define
+   conversion rules before allowing a change from another type to Date; reject
+   invalid conversions atomically. Test both editors, undo, format changes,
+   abbreviated display round trips, locale differences and validation errors.
+
+5. **Support workbook import.** Retain cell type, workbook date system and
+   source location until Date columns are resolved against definitions; the
+   current workbook parser converts cells to strings before reconciliation.
+   Convert native Excel dates using the workbook's 1900/1904 system, discard
+   the time from date-time cells, and normalize valid dates to ISO. Specify
+   accepted workbook text forms before implementing them. Reject invalid or
+   out-of-range Date cells with actionable location and attribute information,
+   leaving definitions, WBS and undo history unchanged. Preserve existing
+   behavior for other attribute types and test real XLS/XLSX date cells,
+   date-times, both date systems, invalid dates and atomic failure.
+
+6. **Complete verification and documentation.** Run focused domain, dialog,
+   workspace and import tests, the full Rust suite, formatting and native and
+   WebAssembly build/Clippy checks. Verify native and browser presentation,
+   entry, keyboard focus, locale behavior and import interactively; explicitly
+   report any unverified paths. Update the README and mark the Date spec's
+   completed behavior and remaining open items accurately. Include Date
+   settings in the future JSON interchange design; do not imply JSON persistence
+   already exists.
+
+### Date decisions to resolve before the affected step
+
+- Supported calendar and year range, including the Excel 1900 leap-year
+  anomaly; specify error behavior for impossible dates.
+- Exact custom-pattern grammar: permitted repetition, token interpretation,
+  localized `mmm`, separator placement and case sensitivity.
+- Which date formats and separators Excel-like input accepts in each locale,
+  including ambiguous dates, abbreviated month names, and whether a
+  two-digit-year cutoff can be obtained on each supported platform. When it
+  cannot, require a four-digit year as specified.
+- Accepted workbook text dates and conversion from existing non-Date values;
+  clarify how empty workbook cells interact with an optional default.
+- Focus behavior when editing a date whose display omits components; specify
+  how incomplete localized input and failed saves are presented.
 
 ## Acceptance checks
 

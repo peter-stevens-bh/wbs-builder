@@ -3,12 +3,15 @@
 mod boolean;
 mod choice;
 mod integer;
+mod number;
 
 pub use boolean::{BooleanSettings, BooleanSettingsDraft, BooleanType};
 use choice::ChoiceSettingsError;
 pub use choice::{ChoiceSettings, ChoiceSettingsDraft, ChoiceType};
 use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
+use number::NumberSettingsError;
+pub use number::{NumberSettings, NumberSettingsDraft, NumberType};
 
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::HashSet;
@@ -262,24 +265,33 @@ impl AttributeDefinitions {
             .definitions
             .get_mut(index)
             .ok_or_else(|| format!("Invalid attribute index {index}."))?;
-        if precision > 9 {
-            return Err(format!(
-                "'{}': precision must be between 0 and 9.",
-                definition.name
-            ));
-        }
-        if matches!((min, max), (Some(min), Some(max)) if min > max) {
-            return Err(format!("'{}': minimum exceeds maximum.", definition.name));
-        }
+        let mut number = NumberType::default();
+        number
+            .load_settings_detailed(NumberSettings {
+                precision,
+                min,
+                max,
+                default_value,
+            })
+            .map_err(|error| match error {
+                NumberSettingsError::Precision => {
+                    format!("'{}': precision must be between 0 and 9.", definition.name)
+                }
+                NumberSettingsError::Range => {
+                    format!("'{}': minimum exceeds maximum.", definition.name)
+                }
+                NumberSettingsError::Default(error) => {
+                    format!("'{}' default: {error}", definition.name)
+                }
+            })?;
+        let settings = number.settings();
         let mut candidate = definition.clone();
         candidate.kind = AttributeType::Number {
-            precision,
-            min,
-            max,
+            precision: settings.precision,
+            min: settings.min,
+            max: settings.max,
         };
-        candidate.default_value = candidate
-            .normalize_value(&default_value)
-            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        candidate.default_value = settings.default_value;
         *definition = candidate;
         Ok(())
     }
@@ -484,31 +496,7 @@ impl AttributeDefinition {
                 min,
                 max,
             } => {
-                if *precision > 9 {
-                    return Err("precision must be between 0 and 9.".to_owned());
-                }
-                let number = Decimal::from_str_exact(value.trim()).map_err(|_| {
-                    "expected a decimal number within the supported range.".to_owned()
-                })?;
-                if min.is_some_and(|min| number < min) {
-                    return Err(format!("value is less than {}.", min.unwrap()));
-                }
-                if max.is_some_and(|max| number > max) {
-                    return Err(format!("value exceeds {}.", max.unwrap()));
-                }
-                let mut rounded = number
-                    .round_dp_with_strategy(*precision, RoundingStrategy::MidpointAwayFromZero);
-                if min.is_some_and(|min| rounded < min) || max.is_some_and(|max| rounded > max) {
-                    return Err("rounded value is outside the configured range.".to_owned());
-                }
-                rounded.rescale(*precision);
-                if rounded.scale() != *precision {
-                    return Err(
-                        "value exceeds the supported range for the configured precision."
-                            .to_owned(),
-                    );
-                }
-                return Ok(rounded.to_string());
+                return NumberType::with_constraints(*precision, *min, *max).normalize_value(value);
             }
             AttributeType::Currency { precision, .. } => {
                 if *precision != 0 && *precision != 2 {

@@ -2,11 +2,12 @@
 
 use crate::model::{
     AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType, BooleanType,
-    ChoiceType, CurrencyFormat, IntegerType,
+    ChoiceType, CurrencyFormat, IntegerType, NumberType,
 };
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
+use crate::ui::components::stdwidget_number_settings as number_settings;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
@@ -105,6 +106,7 @@ pub(crate) struct State {
     integer_settings: Option<(usize, integer_settings::State)>,
     boolean_settings: Option<(usize, boolean_settings::State)>,
     choice_settings: Option<(usize, choice_settings::State)>,
+    number_settings: Option<(usize, number_settings::State)>,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
     pub(crate) error: Option<String>,
@@ -136,6 +138,7 @@ pub(crate) enum Event {
     IntegerSettings(integer_settings::Event),
     BooleanSettings(boolean_settings::Event),
     ChoiceSettings(choice_settings::Event),
+    NumberSettings(number_settings::Event),
     Save,
     Cancel,
 }
@@ -146,6 +149,7 @@ pub(crate) enum Outcome {
     FocusControl(&'static str),
     MoveIntegerFocus(bool),
     MoveChoiceFocus,
+    MoveNumberFocus(bool),
     Save(AttributeDefinitions, Vec<AttributeId>),
     Cancel,
 }
@@ -296,6 +300,7 @@ impl State {
             integer_settings: None,
             boolean_settings: None,
             choice_settings: None,
+            number_settings: None,
             drag: None,
             locale,
             error: locale_error,
@@ -349,6 +354,20 @@ impl DefinitionsEditor for State {
                 }
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::ChoiceSettings(choice_settings::Event::Save))
+                }
+                _ => None,
+            };
+        }
+        if self.number_settings.is_some() {
+            return match key.as_ref() {
+                Key::Named(Named::Escape) => {
+                    Some(Event::NumberSettings(number_settings::Event::Cancel))
+                }
+                Key::Named(Named::Tab) => Some(Event::NumberSettings(
+                    number_settings::Event::MoveFocus(modifiers.shift()),
+                )),
+                Key::Named(Named::Enter) if modifiers.control() => {
+                    Some(Event::NumberSettings(number_settings::Event::Save))
                 }
                 _ => None,
             };
@@ -460,6 +479,32 @@ impl DefinitionsEditor for State {
                     self.rows[index].choices = settings.choices.join(", ");
                     self.rows[index].default_value = settings.default_value;
                     self.choice_settings = None;
+                    self.error = None;
+                    Outcome::FocusName(index)
+                }
+            };
+        }
+        if let Some((index, editor)) = &mut self.number_settings {
+            let event = match event {
+                Event::NumberSettings(event) => event,
+                Event::Cancel => number_settings::Event::Cancel,
+                _ => return Outcome::None,
+            };
+            let index = *index;
+            return match editor.update(event) {
+                number_settings::Outcome::None => Outcome::None,
+                number_settings::Outcome::MoveFocus(reverse) => Outcome::MoveNumberFocus(reverse),
+                number_settings::Outcome::Cancel => {
+                    self.number_settings = None;
+                    Outcome::FocusName(index)
+                }
+                number_settings::Outcome::Save(settings) => {
+                    let row = &mut self.rows[index];
+                    row.precision = settings.precision;
+                    row.number_min = settings.min;
+                    row.number_max = settings.max;
+                    row.default_value = settings.default_value;
+                    self.number_settings = None;
                     self.error = None;
                     Outcome::FocusName(index)
                 }
@@ -650,6 +695,18 @@ impl DefinitionsEditor for State {
                             self.choice_settings =
                                 Some((index, choice_settings::State::new(draft)));
                             "choice-settings-choices"
+                        }
+                        DraftKind::Number => {
+                            let mut draft = NumberType::default().edit_settings();
+                            draft.precision.clone_from(&row.precision);
+                            draft.min.clone_from(&row.number_min);
+                            draft.max.clone_from(&row.number_max);
+                            draft.default_value.clone_from(&row.default_value);
+                            self.number_settings = Some((
+                                index,
+                                number_settings::State::new(draft, self.locale.clone()),
+                            ));
+                            "number-settings-precision"
                         }
                         _ => return Outcome::None,
                     };
@@ -930,7 +987,7 @@ fn panel(state: &State) -> Element<'static, Event> {
             .style(|_, status| control_style(status, false, false))
             .on_press_maybe(
                 state.selected
-                    .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice))
+                    .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number))
                     .map(Event::OpenTypeSettings)
             ),
         scrollable(table)
@@ -992,11 +1049,13 @@ fn panel(state: &State) -> Element<'static, Event> {
         Some(editor.view().map(Event::IntegerSettings))
     } else if let Some((_, editor)) = &state.boolean_settings {
         Some(editor.view().map(Event::BooleanSettings))
+    } else if let Some((_, editor)) = &state.choice_settings {
+        Some(editor.view().map(Event::ChoiceSettings))
     } else {
         state
-            .choice_settings
+            .number_settings
             .as_ref()
-            .map(|(_, editor)| editor.view().map(Event::ChoiceSettings))
+            .map(|(_, editor)| editor.view().map(Event::NumberSettings))
     };
     if let Some(child) = child {
         let overlay = container(opaque(child))
@@ -1083,7 +1142,7 @@ fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
         DisplayRow::Definition { index, item, .. }
             if matches!(
                 item.kind,
-                DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice
+                DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number
             ) =>
         {
             button(text("Edit...").size(14))
@@ -1156,9 +1215,16 @@ fn setting_cell(
 
 fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
     if let DisplayRow::Definition { index, item, .. } = &row
-        && item.kind == DraftKind::Integer
+        && matches!(item.kind, DraftKind::Integer | DraftKind::Number)
     {
-        return type_setting_cell(*index, &item.integer_min);
+        return type_setting_cell(
+            *index,
+            if item.kind == DraftKind::Integer {
+                &item.integer_min
+            } else {
+                &item.number_min
+            },
+        );
     }
     if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
     {
@@ -1177,9 +1243,16 @@ fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
 
 fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
     if let DisplayRow::Definition { index, item, .. } = &row
-        && item.kind == DraftKind::Integer
+        && matches!(item.kind, DraftKind::Integer | DraftKind::Number)
     {
-        return type_setting_cell(*index, &item.integer_max);
+        return type_setting_cell(
+            *index,
+            if item.kind == DraftKind::Integer {
+                &item.integer_max
+            } else {
+                &item.number_max
+            },
+        );
     }
     if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice))
     {
@@ -1197,6 +1270,11 @@ fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
 }
 
 fn precision_cell(row: DisplayRow) -> Element<'static, Event> {
+    if let DisplayRow::Definition { index, item, .. } = &row
+        && item.kind == DraftKind::Number
+    {
+        return type_setting_cell(*index, &item.precision);
+    }
     if !matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::Number | DraftKind::Currency))
     {
         return Space::new().into();
@@ -1240,7 +1318,7 @@ fn default_cell(row: DisplayRow) -> Element<'static, Event> {
     if let DisplayRow::Definition { index, item, .. } = &row
         && matches!(
             item.kind,
-            DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice
+            DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number
         )
     {
         return type_setting_cell(*index, &item.default_value);
@@ -1545,9 +1623,39 @@ mod tests {
         definitions.insert_text(0, "Amount").unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
         draft.update(Event::Kind(0, DraftKind::Number));
-        draft.update(Event::MinLength(0, "-1,50".into()));
-        draft.update(Event::MaxLength(0, "3,00".into()));
-        draft.update(Event::DefaultValue(0, "1,235".into()));
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl("number-settings-precision")
+        ));
+        assert!(matches!(
+            draft.key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Tab),
+                keyboard::Modifiers::SHIFT
+            ),
+            Some(Event::NumberSettings(number_settings::Event::MoveFocus(
+                true
+            )))
+        ));
+        assert!(matches!(
+            draft.update(Event::NumberSettings(number_settings::Event::MoveFocus(
+                true
+            ))),
+            Outcome::MoveNumberFocus(true)
+        ));
+        draft.update(Event::NumberSettings(number_settings::Event::Minimum(
+            "-1,50".into(),
+        )));
+        draft.update(Event::NumberSettings(number_settings::Event::Maximum(
+            "3,00".into(),
+        )));
+        draft.update(Event::NumberSettings(number_settings::Event::Default(
+            "1,235".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::NumberSettings(number_settings::Event::Save)),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(draft.rows[0].default_value, "1,24");
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid Number settings should save: {:?}", draft.error);
         };
@@ -1556,9 +1664,32 @@ mod tests {
         assert_eq!(restored.rows[0].number_min, "-1,50");
         assert_eq!(restored.rows[0].default_value, "1,24");
         let mut invalid = restored.clone();
-        invalid.update(Event::Precision(0, "10".into()));
+        invalid.update(Event::OpenTypeSettings(0));
+        invalid.update(Event::NumberSettings(number_settings::Event::Precision(
+            "10".into(),
+        )));
+        assert!(matches!(
+            invalid.update(Event::NumberSettings(number_settings::Event::Save)),
+            Outcome::None
+        ));
+        assert!(invalid.number_settings.is_some());
         assert!(matches!(invalid.update(Event::Save), Outcome::None));
-        assert!(invalid.error.unwrap().contains("precision"));
+        invalid.update(Event::NumberSettings(number_settings::Event::Precision(
+            "2".into(),
+        )));
+        invalid.update(Event::NumberSettings(number_settings::Event::Minimum(
+            "3,10".into(),
+        )));
+        assert!(matches!(
+            invalid.update(Event::NumberSettings(number_settings::Event::Save)),
+            Outcome::None
+        ));
+        assert!(matches!(
+            invalid.update(Event::NumberSettings(number_settings::Event::Cancel)),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(invalid.rows[0].number_min, "-1,50");
+        assert_eq!(invalid.rows[0].default_value, "1,24");
     }
 
     #[test]

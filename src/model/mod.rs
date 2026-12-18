@@ -11,7 +11,7 @@ pub use attribute_definition::{
     AttributeDefinition, AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType,
     BooleanSettings, BooleanSettingsDraft, BooleanType, ChoiceSettings, ChoiceSettingsDraft,
     ChoiceType, CurrencyFormat, DefinitionError, IntegerSettings, IntegerSettingsDraft,
-    IntegerType,
+    IntegerType, NumberSettings, NumberSettingsDraft, NumberType,
 };
 pub use c_four::{C4Id, CFour, CFourLevel, CFourPicture};
 pub use edit_history::{CellEdit, EditHistory, UndoError};

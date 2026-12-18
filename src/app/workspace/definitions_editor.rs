@@ -58,6 +58,11 @@ impl WorkspaceState {
                     .map(definitions_editor::Event::ChoiceSettings)
                     .map(Message::Definition)
             }
+            definitions_editor::Outcome::MoveNumberFocus(reverse) => {
+                crate::ui::components::stdwidget_number_settings::move_focus(reverse)
+                    .map(definitions_editor::Event::NumberSettings)
+                    .map(Message::Definition)
+            }
             definitions_editor::Outcome::Cancel => {
                 self.handle_modal_action(Action::CloseAttributes)
             }
