@@ -6,7 +6,10 @@ use crate::ui::components::stdwidget_value_editor::AttributeTarget;
 use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_menu_bar, stdwidget_value_editor, stdwidget_wbs_table,
 };
-use crate::ui::style::{ACCENT, BAR, INK, LINE, MUTED, OVERLAY, PAGE, control_style, panel_style};
+use crate::ui::style::{
+    ACCENT, BAR, DIALOG_ABOUT_PADDING, DIALOG_ABOUT_SPACING, DIALOG_ABOUT_WIDTH, DIALOG_PADDING,
+    INK, LINE, MUTED, OVERLAY, PAGE, control_style, panel_style,
+};
 use crate::ui::{Action, FocusTarget, ShellState, ViewMode};
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
@@ -246,10 +249,10 @@ fn about_panel(state: ShellState) -> Element<'static, Event> {
                 .color(MUTED),
             row![Space::new().width(Fill), close],
         ]
-        .spacing(24),
+        .spacing(DIALOG_ABOUT_SPACING),
     )
-    .padding(32)
-    .width(460)
+    .padding(DIALOG_ABOUT_PADDING)
+    .width(DIALOG_ABOUT_WIDTH)
     .style(panel_style);
     modal_overlay(panel)
 }
@@ -259,7 +262,7 @@ fn modal_overlay(panel: impl Into<Element<'static, Event>>) -> Element<'static, 
         container(opaque(panel))
             .center_x(Fill)
             .center_y(Fill)
-            .padding(24)
+            .padding(DIALOG_PADDING)
             .style(|_| {
                 container::Style::default()
                     .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))

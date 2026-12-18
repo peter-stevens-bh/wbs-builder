@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-Apply the [dialog rules](../.github/skills/dialog_rules/skill.md) to the
+Apply the [dialog rules](../.github/skills/dialog-rules/SKILL.md) to the
 application's Iced dialogs in independently testable steps. This is a plan,
 not approval to begin implementation. Preserve existing domain validation,
 staged changes, undo, and import behavior.
@@ -21,6 +21,54 @@ are platform dialogs and are outside the application's layout control.
 | Navigation | The definitions editor delegates Tab to individual settings components. Text inputs commonly submit on Enter; navigation and focus IDs are repeated. | Centralize reusable navigation, route messages and tasks through each parent, and implement the requested keys without losing existing shortcuts. |
 | Validation | Settings dialogs generally validate on Save and show a dialog-level error; the Date dialog also has a pattern example. | Track individual fields, validate on focus loss, and show field-specific borders and guidance without discarding drafts. Keep final and cross-field validation. |
 | Accessibility | Keyboard handling exists, but screen-reader behavior has not been verified. | Establish what the current Iced version and targets actually support and verify with assistive technology; do not claim support from keyboard tests alone. |
+
+### Step 1 inventory
+
+The dimensions below are existing logical-pixel widths. None of these dialogs
+currently specifies a fixed overall height. Their modal guards and focus
+routing are implemented in code; actual native/browser interaction and screen
+reader behavior have not been verified for this inventory.
+
+| Dialog | Current controls and layout | Current shortcuts, validation, and gaps |
+| --- | --- | --- |
+| About | Width 460; title and Close; padding 32. | Escape, Enter/Activate, and Close dismiss it. No editable fields. |
+| Definitions | Width 560; title, scrolling table, Insert/Remove/Up/Down, Cancel then Save; padding 24. | Tab selects a row; Ctrl+Up/Down selects and Ctrl+Shift+Up/Down reorders; F2/Ctrl+I inserts, F3 opens settings, F4/Ctrl+D removes, F9/Ctrl+Enter saves, Escape cancels. Errors are shown at dialog level. |
+| Removal confirmation | Width 480; title, Cancel then Remove; padding 24. | Enter confirms and Escape cancels. The requested Yes/No labels are not implemented yet. |
+| Integer settings | Width 440; minimum, maximum, default; Cancel then Apply. | Tab/Shift+Tab moves through fields; Enter or Ctrl+Enter applies, Escape cancels. Validation errors appear at dialog level on Apply. |
+| Boolean settings | Width 440; default; Cancel then Apply. | Tab returns focus to the default; Enter or Ctrl+Enter applies, Escape cancels. Validation errors appear at dialog level on Apply. |
+| Choice settings | Width 440; choices and default; Cancel then Apply. | Tab toggles fields; Enter or Ctrl+Enter applies, Escape cancels. Validation errors appear at dialog level on Apply. |
+| Number settings | Width 440; precision, minimum, maximum, default; Cancel then Apply. | Tab/Shift+Tab moves through fields; Enter or Ctrl+Enter applies, Escape cancels. Localized validation errors appear at dialog level on Apply. |
+| Date settings | Width 480; format, optional pattern, minimum, maximum, default; Cancel then Apply; scrollable content. | Tab/Shift+Tab moves through text fields; Enter or Ctrl+Enter applies, Escape cancels. Errors appear at dialog level on Apply; the custom pattern has a live example. |
+| Work-package editor | Width 480; generated attribute fields, Cancel then Save; scrollable content. | Tab/Shift+Tab moves focus and Escape cancels; text-input Enter saves. Validation errors appear at dialog level on Save. Date values are not editable yet. |
+
+Type settings use padding 24 and vertical spacing 12; the definitions and
+work-package dialogs use padding 24 and section spacing 16. The fixed dialog
+heights, common action order, focus-loss feedback, choice-list navigation, and
+screen-reader requirements remain for later steps. No common final height is
+assumed before its content and error layout are designed.
+
+The existing input IDs use dialog-specific prefixes for settings,
+`definition-input-{index}` for definitions, and
+`package-attribute-{index}` for package fields. The shared `attribute-editor`
+ID identifies either the inline editor or the first package text field, never
+both for the same active draft. Step 1 centralizes fixed IDs and the shared
+definition ID construction without changing these values.
+
+### Shared helper design
+
+Keep dialog dimensions and spacing in `ui::style`; use a small stateless layout
+helper only when the step 2 migration establishes a shared structure. Dialogs
+continue to own their drafts and field errors. For step 3, a navigation helper
+can operate on the active dialog's ordered, currently visible field IDs and
+return focus tasks; child events and tasks must be mapped through the existing
+parent boundaries. It must not depend on parent message types or intercept
+choice-list keys while a list is open.
+
+**Step 1 status:** Existing dimensions, spacing, padding, and focus IDs are
+centralized where shared, with their current values retained. The skill has
+standard metadata and a matching directory name; runtime discovery after a
+skill reload remains to be verified. No dialog layout or interaction has been
+changed intentionally. Steps 2–6 remain outstanding.
 
 ## Decisions
 

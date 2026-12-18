@@ -3,10 +3,17 @@
 use crate::model::{
     AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
 };
+use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::stdwidget_choice;
-use crate::ui::style::{INK, MUTED, attribute_input_style, control_style, panel_style};
+use crate::ui::style::{
+    DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_CONTENT_HEIGHT, DIALOG_FIELD_SPACING,
+    DIALOG_PADDING, DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, INK, MUTED,
+    attribute_input_style, control_style, panel_style,
+};
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, color, keyboard};
+
+const PACKAGE_INPUT_ID_PREFIX: &str = "package-attribute-";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -216,7 +223,7 @@ impl<'a> ValueEditorView<'a> {
             AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
         };
-        let mut content = column![text(title).size(22).color(INK)].spacing(16);
+        let mut content = column![text(title).size(22).color(INK)].spacing(DIALOG_SECTION_SPACING);
         if let AttributeTarget::Package { values, code } = editor.target {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
@@ -227,7 +234,7 @@ impl<'a> ValueEditorView<'a> {
         } else {
             content = content.push(
                 text_input("Attribute value", &editor.value)
-                    .id("attribute-editor")
+                    .id(ATTRIBUTE_EDITOR_INPUT_ID)
                     .on_input(Event::AttributeInput)
                     .on_submit(Event::Save)
                     .padding(12)
@@ -240,8 +247,8 @@ impl<'a> ValueEditorView<'a> {
         }
         content = content.push(actions());
         container(scrollable(content))
-            .padding(24)
-            .width(480)
+            .padding(DIALOG_PADDING)
+            .width(DIALOG_STANDARD_WIDTH)
             .style(panel_style)
             .into()
     }
@@ -251,7 +258,7 @@ fn package_editor_fields(
     wbs: Option<&WorkBreakdownStructure>,
     values: &[String],
 ) -> Element<'static, Event> {
-    let mut fields = column![].spacing(12);
+    let mut fields = column![].spacing(DIALOG_FIELD_SPACING);
     if let Some(wbs) = wbs {
         let first_text = wbs.definitions().as_slice().iter().position(|definition| {
             !matches!(
@@ -315,7 +322,7 @@ fn package_editor_fields(
     if values.is_empty() {
         fields = fields.push(text("No attributes. Use Add attribute to create one.").color(MUTED));
     }
-    scrollable(fields).height(300).into()
+    scrollable(fields).height(DIALOG_CONTENT_HEIGHT).into()
 }
 
 fn package_attribute_field(
@@ -329,9 +336,9 @@ fn package_attribute_field(
         text(name.to_owned()).size(14).color(INK),
         text_input("Attribute value", value)
             .id(if first_text {
-                "attribute-editor".to_owned()
+                ATTRIBUTE_EDITOR_INPUT_ID.to_owned()
             } else {
-                format!("package-attribute-{index}")
+                format!("{PACKAGE_INPUT_ID_PREFIX}{index}")
             })
             .on_input(move |value| Event::PackageInput {
                 attribute_id,
@@ -350,15 +357,15 @@ fn actions() -> iced::widget::Row<'static, Event> {
     row![
         Space::new().width(Fill),
         button(text("Cancel").size(15))
-            .padding([10, 16])
+            .padding(DIALOG_ACTION_PADDING)
             .style(|_, status| control_style(status, false, false))
             .on_press(Event::Cancel),
         button(text("Save").size(15))
-            .padding([10, 16])
+            .padding(DIALOG_ACTION_PADDING)
             .style(|_, status| control_style(status, false, true))
             .on_press(Event::Save),
     ]
-    .spacing(8)
+    .spacing(DIALOG_ACTION_SPACING)
 }
 
 #[cfg(test)]

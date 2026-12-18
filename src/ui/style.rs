@@ -16,6 +16,21 @@ pub(crate) const LINE: Color = color!(0x454545);
 pub(crate) const DISABLED: Color = color!(0x858585);
 pub(crate) const OVERLAY: Color = color!(0x000000);
 
+pub(crate) const DIALOG_SETTINGS_WIDTH: f32 = 440.0;
+pub(crate) const DIALOG_ABOUT_WIDTH: f32 = 460.0;
+pub(crate) const DIALOG_STANDARD_WIDTH: f32 = 480.0;
+pub(crate) const DIALOG_DEFINITIONS_WIDTH: f32 = 560.0;
+pub(crate) const DIALOG_CONTENT_HEIGHT: f32 = 300.0;
+pub(crate) const DIALOG_PADDING: u16 = 24;
+pub(crate) const DIALOG_ABOUT_PADDING: u16 = 32;
+pub(crate) const DIALOG_FIELD_SPACING: f32 = 12.0;
+pub(crate) const DIALOG_SECTION_SPACING: f32 = 16.0;
+pub(crate) const DIALOG_ABOUT_SPACING: f32 = 24.0;
+pub(crate) const DIALOG_ACTION_SPACING: f32 = 8.0;
+pub(crate) const DIALOG_LABEL_WIDTH: f32 = 100.0;
+pub(crate) const DIALOG_INPUT_PADDING: u16 = 8;
+pub(crate) const DIALOG_ACTION_PADDING: [u16; 2] = [10, 16];
+
 /// Styles an attribute input according to its focus status.
 pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
     text_input::Style {

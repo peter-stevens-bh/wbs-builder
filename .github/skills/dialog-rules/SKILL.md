@@ -1,3 +1,8 @@
+---
+name: dialog-rules
+description: Apply the application's layout, modality, navigation, validation, and accessibility rules when adding or modifying Iced dialogs.
+---
+
 # rules for iced dialogs
 apply these rules whenever adding or modifying an iced dialog
 

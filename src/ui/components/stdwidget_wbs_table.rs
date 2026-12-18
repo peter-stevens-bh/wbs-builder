@@ -4,6 +4,7 @@ use crate::model::{
     AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
     WorkPackageData, WorkPackageId,
 };
+use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
@@ -451,7 +452,7 @@ fn attribute_cell(
         .style(move |theme, status| table_input_style(theme, status, active))
         .width(Fill);
     if active {
-        input = input.id("attribute-editor");
+        input = input.id(ATTRIBUTE_EDITOR_INPUT_ID);
     }
     let input = selectable_input(
         input.into(),

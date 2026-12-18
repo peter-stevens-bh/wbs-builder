@@ -153,6 +153,8 @@ pub(crate) enum Action {
     FocusLeft,
 }
 
+pub(crate) const ATTRIBUTE_EDITOR_INPUT_ID: &str = "attribute-editor";
+
 pub(crate) mod components;
 pub(crate) mod date_input;
 pub(crate) mod date_locale;

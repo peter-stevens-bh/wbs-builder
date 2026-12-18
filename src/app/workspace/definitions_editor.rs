@@ -45,7 +45,7 @@ impl WorkspaceState {
         match draft.update(event) {
             definitions_editor::Outcome::None => Task::none(),
             definitions_editor::Outcome::FocusName(index) => {
-                iced::widget::operation::focus(format!("definition-input-{index}"))
+                iced::widget::operation::focus(definitions_editor::definition_input_id(index))
             }
             definitions_editor::Outcome::FocusControl(id) => iced::widget::operation::focus(id),
             definitions_editor::Outcome::MoveIntegerFocus(reverse) => {

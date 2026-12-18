@@ -2,9 +2,18 @@
 
 use crate::model::NumberSettingsDraft;
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{INK, attribute_input_style, control_style, panel_style};
+use crate::ui::style::{
+    DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING,
+    DIALOG_LABEL_WIDTH, DIALOG_PADDING, DIALOG_SETTINGS_WIDTH, INK, attribute_input_style,
+    control_style, panel_style,
+};
 use iced::widget::{Space, button, column, container, row, text, text_input};
 use iced::{Element, Fill, Task, color};
+
+pub(crate) const PRECISION_INPUT_ID: &str = "number-settings-precision";
+const MINIMUM_INPUT_ID: &str = "number-settings-min";
+const MAXIMUM_INPUT_ID: &str = "number-settings-max";
+const DEFAULT_INPUT_ID: &str = "number-settings-default";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -103,16 +112,16 @@ impl State {
             event: fn(String) -> Event,
         ) -> Element<'static, Event> {
             row![
-                text(label).width(100).size(14).color(INK),
+                text(label).width(DIALOG_LABEL_WIDTH).size(14).color(INK),
                 text_input("", value)
                     .id(id)
                     .on_input(event)
                     .on_submit(Event::Save)
-                    .padding(8)
+                    .padding(DIALOG_INPUT_PADDING)
                     .style(attribute_input_style)
                     .width(Fill),
             ]
-            .spacing(12)
+            .spacing(DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center)
             .into()
         }
@@ -131,29 +140,19 @@ impl State {
             field(
                 "Precision",
                 &self.draft.precision,
-                "number-settings-precision",
+                PRECISION_INPUT_ID,
                 Event::Precision
             ),
-            field(
-                "Minimum",
-                &self.draft.min,
-                "number-settings-min",
-                Event::Minimum
-            ),
-            field(
-                "Maximum",
-                &self.draft.max,
-                "number-settings-max",
-                Event::Maximum
-            ),
+            field("Minimum", &self.draft.min, MINIMUM_INPUT_ID, Event::Minimum),
+            field("Maximum", &self.draft.max, MAXIMUM_INPUT_ID, Event::Maximum),
             field(
                 "Default",
                 &self.draft.default_value,
-                "number-settings-default",
+                DEFAULT_INPUT_ID,
                 Event::Default
             ),
         ]
-        .spacing(12);
+        .spacing(DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
@@ -161,19 +160,19 @@ impl State {
             row![
                 Space::new().width(Fill),
                 button(text("Cancel"))
-                    .padding([10, 16])
+                    .padding(DIALOG_ACTION_PADDING)
                     .style(|_, status| control_style(status, false, false))
                     .on_press(Event::Cancel),
                 button(text("Apply"))
-                    .padding([10, 16])
+                    .padding(DIALOG_ACTION_PADDING)
                     .style(|_, status| control_style(status, false, true))
                     .on_press(Event::Save),
             ]
-            .spacing(8),
+            .spacing(DIALOG_ACTION_SPACING),
         );
         container(content)
-            .padding(24)
-            .width(440)
+            .padding(DIALOG_PADDING)
+            .width(DIALOG_SETTINGS_WIDTH)
             .style(panel_style)
             .into()
     }
@@ -183,33 +182,33 @@ impl State {
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
     use iced::widget::operation::{focus, is_focused};
 
-    is_focused("number-settings-precision").then(move |precision| {
+    is_focused(PRECISION_INPUT_ID).then(move |precision| {
         if precision {
             focus(if reverse {
-                "number-settings-default"
+                DEFAULT_INPUT_ID
             } else {
-                "number-settings-min"
+                MINIMUM_INPUT_ID
             })
         } else {
-            is_focused("number-settings-min").then(move |minimum| {
+            is_focused(MINIMUM_INPUT_ID).then(move |minimum| {
                 if minimum {
                     focus(if reverse {
-                        "number-settings-precision"
+                        PRECISION_INPUT_ID
                     } else {
-                        "number-settings-max"
+                        MAXIMUM_INPUT_ID
                     })
                 } else {
-                    is_focused("number-settings-max").then(move |maximum| {
+                    is_focused(MAXIMUM_INPUT_ID).then(move |maximum| {
                         focus(if maximum {
                             if reverse {
-                                "number-settings-min"
+                                MINIMUM_INPUT_ID
                             } else {
-                                "number-settings-default"
+                                DEFAULT_INPUT_ID
                             }
                         } else if reverse {
-                            "number-settings-max"
+                            MAXIMUM_INPUT_ID
                         } else {
-                            "number-settings-precision"
+                            PRECISION_INPUT_ID
                         })
                     })
                 }

@@ -173,9 +173,9 @@ impl WorkspaceState {
         {
             pending = self.save_attribute();
             if self.value_editor.draft.is_some() {
-                return ActionOutcome::Handled(
-                    pending.chain(iced::widget::operation::focus("attribute-editor")),
-                );
+                return ActionOutcome::Handled(pending.chain(iced::widget::operation::focus(
+                    crate::ui::ATTRIBUTE_EDITOR_INPUT_ID,
+                )));
             }
         }
         if action == Action::Execute(CommandId::Undo)
@@ -185,7 +185,9 @@ impl WorkspaceState {
             let editing = self.inline_editor_open();
             let undo = self.update(Message::Undo);
             return ActionOutcome::Handled(if editing {
-                undo.chain(iced::widget::operation::focus("attribute-editor"))
+                undo.chain(iced::widget::operation::focus(
+                    crate::ui::ATTRIBUTE_EDITOR_INPUT_ID,
+                ))
             } else {
                 undo
             });

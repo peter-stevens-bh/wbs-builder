@@ -1,7 +1,11 @@
 //! Adapts the Date presentation draft to a child settings dialog.
 
 use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft};
-use crate::ui::style::{INK, attribute_input_style, control_style, panel_style};
+use crate::ui::style::{
+    DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING,
+    DIALOG_LABEL_WIDTH, DIALOG_PADDING, DIALOG_STANDARD_WIDTH, INK, attribute_input_style,
+    control_style, panel_style,
+};
 use iced::widget::{
     Space, button, column, container, pick_list, row, scrollable, text, text_input,
 };
@@ -9,6 +13,10 @@ use iced::{Element, Fill, Task, color};
 
 const EXAMPLE_PATTERN: &str = "d/mm/yyyy";
 const EXAMPLE_DATE: &str = "2004-02-09";
+pub(crate) const PATTERN_INPUT_ID: &str = "date-settings-pattern";
+pub(crate) const MINIMUM_INPUT_ID: &str = "date-settings-min";
+const MAXIMUM_INPUT_ID: &str = "date-settings-max";
+const DEFAULT_INPUT_ID: &str = "date-settings-default";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -107,16 +115,16 @@ impl State {
             event: fn(String) -> Event,
         ) -> Element<'static, Event> {
             row![
-                text(label).width(100).size(14).color(INK),
+                text(label).width(DIALOG_LABEL_WIDTH).size(14).color(INK),
                 text_input("Optional date", value)
                     .id(id)
                     .on_input(event)
                     .on_submit(Event::Save)
-                    .padding(8)
+                    .padding(DIALOG_INPUT_PADDING)
                     .style(attribute_input_style)
                     .width(Fill),
             ]
-            .spacing(12)
+            .spacing(DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center)
             .into()
         }
@@ -129,7 +137,7 @@ impl State {
                 .size(13)
                 .color(INK),
             row![
-                text("Format").width(100).size(14).color(INK),
+                text("Format").width(DIALOG_LABEL_WIDTH).size(14).color(INK),
                 pick_list(
                     [
                         DateFormat::Short,
@@ -142,22 +150,22 @@ impl State {
                 )
                 .width(Fill),
             ]
-            .spacing(12)
+            .spacing(DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center),
         ]
-        .spacing(12);
+        .spacing(DIALOG_FIELD_SPACING);
         if self.draft.format == DateFormat::Custom {
             content = content.push(
                 row![
-                    text("Pattern").width(100).size(14).color(INK),
+                    text("Pattern").width(DIALOG_LABEL_WIDTH).size(14).color(INK),
                     text_input(EXAMPLE_PATTERN, &self.draft.custom_pattern)
-                        .id("date-settings-pattern")
+                        .id(PATTERN_INPUT_ID)
                         .on_input(Event::Pattern)
                         .on_submit(Event::Save)
-                        .padding(8)
+                        .padding(DIALOG_INPUT_PADDING)
                         .style(attribute_input_style)
                         .width(Fill),
-                ].spacing(12).align_y(iced::Alignment::Center),
+                ].spacing(DIALOG_FIELD_SPACING).align_y(iced::Alignment::Center),
             ).push(
                 text(match self.example() {
                     Ok((pattern, example)) => format!("Example ({pattern}, {EXAMPLE_DATE}): {example}"),
@@ -172,9 +180,9 @@ impl State {
         }
         content = content
             .push(text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.").size(13).color(INK))
-            .push(field("Minimum", "date-settings-min", &self.draft.min, Event::Minimum))
-            .push(field("Maximum", "date-settings-max", &self.draft.max, Event::Maximum))
-            .push(field("Default", "date-settings-default", &self.draft.default_value, Event::Default));
+            .push(field("Minimum", MINIMUM_INPUT_ID, &self.draft.min, Event::Minimum))
+            .push(field("Maximum", MAXIMUM_INPUT_ID, &self.draft.max, Event::Maximum))
+            .push(field("Default", DEFAULT_INPUT_ID, &self.draft.default_value, Event::Default));
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
@@ -182,19 +190,19 @@ impl State {
             row![
                 Space::new().width(Fill),
                 button(text("Cancel"))
-                    .padding([10, 16])
+                    .padding(DIALOG_ACTION_PADDING)
                     .style(|_, status| control_style(status, false, false))
                     .on_press(Event::Cancel),
                 button(text("Apply"))
-                    .padding([10, 16])
+                    .padding(DIALOG_ACTION_PADDING)
                     .style(|_, status| control_style(status, false, true))
                     .on_press(Event::Save),
             ]
-            .spacing(8),
+            .spacing(DIALOG_ACTION_SPACING),
         );
         container(scrollable(content).height(iced::Length::Shrink))
-            .padding(24)
-            .width(480)
+            .padding(DIALOG_PADDING)
+            .width(DIALOG_STANDARD_WIDTH)
             .style(panel_style)
             .into()
     }
@@ -221,17 +229,13 @@ pub(crate) fn move_focus(reverse: bool, custom: bool) -> Task<Event> {
     }
     let ids: &'static [&'static str] = if custom {
         &[
-            "date-settings-pattern",
-            "date-settings-min",
-            "date-settings-max",
-            "date-settings-default",
+            PATTERN_INPUT_ID,
+            MINIMUM_INPUT_ID,
+            MAXIMUM_INPUT_ID,
+            DEFAULT_INPUT_ID,
         ]
     } else {
-        &[
-            "date-settings-min",
-            "date-settings-max",
-            "date-settings-default",
-        ]
+        &[MINIMUM_INPUT_ID, MAXIMUM_INPUT_ID, DEFAULT_INPUT_ID]
     };
     find(ids, 0, reverse)
 }

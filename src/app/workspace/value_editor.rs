@@ -104,7 +104,9 @@ impl WorkspaceState {
                 } if *current == code && *field == name => return Task::none(),
                 AttributeTarget::Existing { .. } => {
                     if !self.commit_attribute() {
-                        return iced::widget::operation::focus("attribute-editor");
+                        return iced::widget::operation::focus(
+                            crate::ui::ATTRIBUTE_EDITOR_INPUT_ID,
+                        );
                     }
                 }
                 _ => return Task::none(),
@@ -273,7 +275,9 @@ impl WorkspaceState {
         if let Some((code, name)) = next.map(|index| cells[index].clone()) {
             let focus = self.select_attribute(code.clone(), name.clone());
             if self.editing_attribute(&code, &name) {
-                return focus.chain(iced::widget::operation::focus("attribute-editor"));
+                return focus.chain(iced::widget::operation::focus(
+                    crate::ui::ATTRIBUTE_EDITOR_INPUT_ID,
+                ));
             }
             return focus;
         }
@@ -294,7 +298,7 @@ impl WorkspaceState {
         editor: AttributeEditor,
     ) -> Task<Message> {
         self.set_attribute_editor(editor);
-        iced::widget::operation::focus("attribute-editor")
+        iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID)
     }
 
     /// Installs a draft and synchronizes selection, menus, and platform focus.

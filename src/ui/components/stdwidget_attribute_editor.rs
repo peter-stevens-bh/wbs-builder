@@ -14,7 +14,9 @@ use crate::ui::components::stdwidget_table::{
 };
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{
-    ACCENT_HOVER, INK, OVERLAY, attribute_input_style, control_style, panel_style,
+    ACCENT_HOVER, DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_CONTENT_HEIGHT,
+    DIALOG_DEFINITIONS_WIDTH, DIALOG_PADDING, DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, INK,
+    OVERLAY, attribute_input_style, control_style, panel_style,
 };
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, pick_list, row, scrollable,
@@ -22,6 +24,10 @@ use iced::widget::{
 };
 use iced::{Color, Element, Fill, color, keyboard};
 use iso_currency::IntoEnumIterator;
+
+pub(crate) fn definition_input_id(index: usize) -> String {
+    format!("definition-input-{index}")
+}
 
 #[derive(Debug, Clone)]
 struct DraftRow {
@@ -452,10 +458,10 @@ impl DefinitionsEditor for State {
             match editor.update(event) {
                 date_settings::Outcome::None => return Outcome::None,
                 date_settings::Outcome::FocusPattern => {
-                    return Outcome::FocusControl("date-settings-pattern");
+                    return Outcome::FocusControl(date_settings::PATTERN_INPUT_ID);
                 }
                 date_settings::Outcome::FocusMinimum => {
-                    return Outcome::FocusControl("date-settings-min");
+                    return Outcome::FocusControl(date_settings::MINIMUM_INPUT_ID);
                 }
                 date_settings::Outcome::MoveFocus(reverse, custom) => {
                     return Outcome::MoveDateFocus(reverse, custom);
@@ -513,7 +519,7 @@ impl DefinitionsEditor for State {
             return match editor.update(event) {
                 boolean_settings::Outcome::None => Outcome::None,
                 boolean_settings::Outcome::FocusDefault => {
-                    Outcome::FocusControl("boolean-settings-default")
+                    Outcome::FocusControl(boolean_settings::DEFAULT_INPUT_ID)
                 }
                 boolean_settings::Outcome::Cancel => {
                     self.boolean_settings = None;
@@ -749,14 +755,14 @@ impl DefinitionsEditor for State {
                             draft.default_value.clone_from(&row.default_value);
                             self.integer_settings =
                                 Some((index, integer_settings::State::new(draft)));
-                            "integer-settings-min"
+                            integer_settings::MINIMUM_INPUT_ID
                         }
                         DraftKind::YesNo => {
                             let mut draft = BooleanType::default().edit_settings();
                             draft.default_value.clone_from(&row.default_value);
                             self.boolean_settings =
                                 Some((index, boolean_settings::State::new(draft)));
-                            "boolean-settings-default"
+                            boolean_settings::DEFAULT_INPUT_ID
                         }
                         DraftKind::Choice => {
                             let mut draft = ChoiceType::default().edit_settings();
@@ -764,7 +770,7 @@ impl DefinitionsEditor for State {
                             draft.default_value.clone_from(&row.default_value);
                             self.choice_settings =
                                 Some((index, choice_settings::State::new(draft)));
-                            "choice-settings-choices"
+                            choice_settings::CHOICES_INPUT_ID
                         }
                         DraftKind::Number => {
                             let mut draft = NumberType::default().edit_settings();
@@ -776,7 +782,7 @@ impl DefinitionsEditor for State {
                                 index,
                                 number_settings::State::new(draft, self.locale.clone()),
                             ));
-                            "number-settings-precision"
+                            number_settings::PRECISION_INPUT_ID
                         }
                         DraftKind::Date => {
                             let mut date = DateType::default();
@@ -786,9 +792,9 @@ impl DefinitionsEditor for State {
                             }
                             let draft = date.edit_settings();
                             let focus = if draft.format == crate::model::DateFormat::Custom {
-                                "date-settings-pattern"
+                                date_settings::PATTERN_INPUT_ID
                             } else {
-                                "date-settings-min"
+                                date_settings::MINIMUM_INPUT_ID
                             };
                             self.date_settings = Some((index, date_settings::State::new(draft)));
                             focus
@@ -1013,20 +1019,20 @@ fn panel(state: &State) -> Element<'static, Event> {
                 text("Enter confirms; Escape cancels.").size(13).color(INK),
                 row![
                     button(text("Cancel").size(15))
-                        .padding([10, 16])
+                        .padding(DIALOG_ACTION_PADDING)
                         .style(|_, status| control_style(status, false, false))
                         .on_press(Event::CancelRemove),
                     button(text("Remove").size(15))
-                        .padding([10, 16])
+                        .padding(DIALOG_ACTION_PADDING)
                         .style(|_, status| control_style(status, false, true))
                         .on_press(Event::ConfirmRemove),
                 ]
-                .spacing(8),
+                .spacing(DIALOG_ACTION_SPACING),
             ]
-            .spacing(16),
+            .spacing(DIALOG_SECTION_SPACING),
         )
-        .padding(24)
-        .width(480)
+        .padding(DIALOG_PADDING)
+        .width(DIALOG_STANDARD_WIDTH)
         .style(panel_style)
         .into();
     }
@@ -1083,15 +1089,15 @@ fn panel(state: &State) -> Element<'static, Event> {
                 vertical: scrollable::Scrollbar::default(),
                 horizontal: scrollable::Scrollbar::default(),
             })
-            .height(300)
+            .height(DIALOG_CONTENT_HEIGHT)
             .width(Fill),
         row![
             button(text("Insert").size(15))
-                .padding([10, 16])
+                .padding(DIALOG_ACTION_PADDING)
                 .style(|_, status| control_style(status, false, false))
                 .on_press(Event::Insert),
             button(text("Remove").size(15))
-                .padding([10, 16])
+                .padding(DIALOG_ACTION_PADDING)
                 .style(|_, status| control_style(status, false, false))
                 .on_press_maybe(state.selected.map(|_| Event::Remove)),
             button(text("Up").size(15))
@@ -1114,23 +1120,23 @@ fn panel(state: &State) -> Element<'static, Event> {
                 ),
             Space::new().width(Fill),
             button(text("Cancel").size(15))
-                .padding([10, 16])
+                .padding(DIALOG_ACTION_PADDING)
                 .style(|_, status| control_style(status, false, false))
                 .on_press(Event::Cancel),
             button(text("Save").size(15))
-                .padding([10, 16])
+                .padding(DIALOG_ACTION_PADDING)
                 .style(|_, status| control_style(status, false, true))
                 .on_press(Event::Save),
         ]
-        .spacing(8),
+        .spacing(DIALOG_ACTION_SPACING),
     ]
-    .spacing(16);
+    .spacing(DIALOG_SECTION_SPACING);
     if let Some(error) = &state.error {
         content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
     }
     let parent: Element<'static, Event> = container(content)
-        .padding(24)
-        .width(560)
+        .padding(DIALOG_PADDING)
+        .width(DIALOG_DEFINITIONS_WIDTH)
         .style(panel_style)
         .into();
     let child = if let Some((_, editor)) = &state.integer_settings {
@@ -1155,7 +1161,9 @@ fn panel(state: &State) -> Element<'static, Event> {
                 container::Style::default()
                     .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
             });
-        stack![parent, opaque(overlay)].width(560).into()
+        stack![parent, opaque(overlay)]
+            .width(DIALOG_DEFINITIONS_WIDTH)
+            .into()
     } else {
         parent
     }
@@ -1187,7 +1195,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
         .into(),
         DisplayRow::Definition { index, item, .. } => {
             let name = text_input("Attribute name", &item.name)
-                .id(format!("definition-input-{index}"))
+                .id(definition_input_id(index))
                 .on_input(move |value| Event::Name(index, value))
                 .padding([8, 12])
                 .size(14)
