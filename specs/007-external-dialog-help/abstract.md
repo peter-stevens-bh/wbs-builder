@@ -81,6 +81,13 @@ validation, or the viewport is too small to show usable help, do not show it.
   gated on the open feedback decision and applicable specification and UX
   approvals. The isolated placement selector described below is not blocked
   by that feedback decision.
+- Constitution v3.2.0 requires support at 1280 x 720 logical-pixel application
+  viewports and larger on both native Windows and browser, separately from a
+  17-inch minimum physical screen diagonal. Feature-specific verification of
+  viewport support on both targets has **not been performed**. Neither
+  requirement implies that help safely fits at 1280 x 720 or defines a
+  safe-fit threshold; physical screen size and logical viewport must be
+  recorded and considered separately.
 
 ## Evidence and Next Gate
 
@@ -90,27 +97,31 @@ validation, or the viewport is too small to show usable help, do not show it.
 | Specification consistency review | Updated [spec.md](./spec.md) to state the approved fallback, too-small/validation exception, independent AC-3/SC-003 scenario, unresolved feedback choice, and approval evidence. The feedback recommendation in the specification is not approval. | pass for recorded scope — full clarification and UX/product gates remain |
 | User UX approval | User explicitly approved the UX proposal as discussed on 2026-12-19, including the recorded right/left, dismissal, invalid-Save and scrolling clarifications. The stacked-below fallback was not part of that earlier approval and was approved separately in the subsequent scope refinement recorded in [spec.md](./spec.md#approval). | pass — discussed UX only; separate scope refinement recorded |
 | UX proposal and illustration | [ux-proposal.md](./ux-proposal.md) records right, left, then stacked-below behavior; visible validation and a usable/dismissible panel; too-small and resize closure; and unresolved feedback. [help-proposal.svg](./help-proposal.svg) describes the approved placement order and non-overlay/no-safe-fit behavior. | pass for bounded proposal; feedback and applicable UX approval remain open |
+| Constitutional viewport support | Constitution v3.2.0 requires 1280 x 720 logical-pixel viewport support and larger on both native Windows and browser, separately from the 17-inch minimum physical screen diagonal. Feature-specific verification on both targets has not been performed; neither requirement establishes help safe-fit. | not tested; verify on both targets and record physical size separately |
 | Illustration format | PowerShell XML parsing and SVG root/namespace check passed for the revised illustration. | pass |
 | Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
-| UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. No other UX conflict identified blocks a bounded proposal. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | bounded proposal may proceed without deciding feedback; implementation gates remain |
+| UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. The isolated pure selector over already-classified candidates (right, left, below, or none) is UX-unambiguous: it does not define geometry, render/change UI, or decide unavailable-help feedback. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | no UX blocker for the isolated selector; user-visible implementation gates remain |
 | Stage 3 architecture approval | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. It defines per-dialog ownership, typed routing and task mapping, viewport-level composition, fit and validation safeguards, and verification boundaries. Feedback remains unresolved; geometry, event, focus and accessibility feasibility remain unverified. | pass — architecture approved; implementation gates remain |
-| Stage 4 test-first definition | [test-first.md](./test-first.md) identifies a pure placement-order selector as the smallest independent first test, distinguishes policy selection from safe-fit UI, maps future tests to acceptance criteria, and locates component and application routing surfaces. No Rust test or application code was created or run. This specification clarification establishes that the isolated selector's approved precedence is complete and is not blocked by unresolved feedback; the test-first definition still needs its blanket blocker reconciled before execution. Content classification, safe-fit criteria, and feedback remain gates for later UI behavior and end-to-end tests. | definition recorded — documentation only; no test red/green evidence |
+| Stage 4 test-first definition | [test-first.md](./test-first.md) identifies a pure placement-order selector as the smallest independent first test, distinguishes policy selection from safe-fit UI, maps future tests to acceptance criteria, and locates component and application routing surfaces. No Rust test or application code was created or run. UX review confirms the isolated selector's approved precedence is unambiguous and not blocked by unresolved feedback. The test-first document still contains a broader stop condition that its owner must reconcile to this isolated scope before execution. Content classification, safe-fit criteria, and feedback remain gates for later UI behavior and end-to-end tests. | definition recorded — documentation only; no test red/green evidence |
 
-**Next Gate**: The pure placement selector may proceed as a single isolated
-test-and-implementation step: using already-classified candidates, select
-right, then left, then below, or no placement. It must not define safe-fit
-geometry, render or change UI, or decide unavailable-help feedback. The
-test-first definition must be reconciled to this limited scope by its owning
-test-first specialist before that work is executed. Later user-visible help
-behavior remains gated by the unresolved feedback decision and applicable
-specification/UX approvals. Before end-to-end fit tests, agree on usable-panel
-and visible-validation criteria; before view/content tests, confirm the
-help-content inventory and conditional wording. Neither showing nor omitting
-feedback is approved. Specification clarified, UX presentation approved,
-Plan created, and Tasks created remain unchecked. The constitution's physical
-screen minimum (17 inches diagonal) and logical viewport support requirement
-(1280 x 720 and larger on native Windows and browser) are separate; neither
-establishes safe-fit geometry. No verification pass is claimed. Approval
-evidence is recorded in [spec.md](./spec.md#approval); committed product scope
-evidence is 7879a42d22892b58bf331859f18b353dbdf71d1a; the bounded architecture
+**Next Gate**: UX review finds no conflict with the isolated pure placement
+selector over already-classified candidates: select right, then left, then
+below, or none. This narrow selector must not classify candidates, define
+safe-fit geometry, render or change UI, or decide unavailable-help feedback.
+Before executing it, the test-first document's owner must reconcile its broader
+stop condition to this isolated scope. This is a downstream documentation/
+authorization gate, not an unresolved UX ambiguity about the selector. Later
+user-visible help behavior remains gated by the unresolved feedback decision
+and applicable specification/UX approvals. Before end-to-end fit tests, agree
+on usable-panel and visible-validation criteria; before view/content tests,
+confirm the help-content inventory and conditional wording. Neither showing
+nor omitting feedback is approved. Specification clarified, UX presentation
+approved, Plan created, and Tasks created remain unchecked. The 17-inch
+minimum physical screen diagonal and 1280 x 720-or-larger logical viewport
+support on native Windows and browser are separate requirements; neither
+establishes help safe-fit. Feature-specific viewport verification on both
+targets has not been performed; no safe-fit threshold is defined and no
+verification pass is claimed. Approval evidence is recorded in
+[spec.md](./spec.md#approval); committed product scope evidence is
+7879a42d22892b58bf331859f18b353dbdf71d1a; the bounded architecture
 clarification was recorded in 413bdcf.

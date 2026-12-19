@@ -1,7 +1,8 @@
 # UX Proposal: external-dialog-help
 
-**Status:** Approved behavior supports a bounded architecture proposal;
-unavailable-help feedback remains undecided; implementation not authorized
+**Status:** Approved placement precedence is UX-unambiguous for an isolated
+pure selector; unavailable-help feedback remains undecided; full UX approval
+and implementation gates remain open
 
 **Feature:** [spec.md](./spec.md) · **Illustration:** [help-proposal.svg](./help-proposal.svg)
 
@@ -179,7 +180,11 @@ clarification; it does not assert verified Iced or browser event support.
   restore focus to `?` when available, otherwise the parent's safe target.
 - Whether and how unavailable-help feedback is presented remains undecided,
   including when space is extremely limited. Neither a status nor its absence
-  is an approved behavior. No minimum viewport is approved or assumed.
+  is an approved behavior. The constitutional minimum physical screen size
+  (17 inches diagonal) is distinct from the required application viewport
+  support (1280 x 720 logical pixels and larger) on native Windows and browser.
+  Neither requirement implies that help fits safely at that size or defines a
+  help-fit threshold.
 
 ## Accessibility
 
@@ -201,6 +206,12 @@ clarification; it does not assert verified Iced or browser event support.
 
 ## Manual Verification
 
+- **Constitutional viewport support:** Verify application support at 1280 x
+  720 logical pixels and larger on both native Windows and browser. This
+  viewport requirement is separate from the 17-inch minimum physical screen
+  diagonal; record and verify physical screen size independently. **Not tested
+  for this feature on either target.** This support check does not assert that
+  help fits safely at 1280 x 720 or establish a safe-fit threshold.
 - **Native:** Open dialogs with and without help; check initial focus, right
   and left placement, persistent validation, draft, Save/Cancel and nested
   modal behavior.
@@ -228,19 +239,23 @@ claims of Iced or screen-reader support.
 
 ## Bounded architecture and remaining gates
 
-The approved placement order, usable and dismissible separate panel,
-validation preservation, closed-on-no-safe-fit and resize closure provide
-observable outcomes for a bounded architecture proposal. It can evaluate
-AC-2 through AC-6 and AC-3/SC-003 without selecting feedback. No other UX
-conflict identified in this review blocks that bounded proposal.
+The isolated pure selector over already-classified candidates—right, then
+left, then below, or no placement—is UX-unambiguous and is not blocked by the
+unresolved unavailable-help feedback. It selects only among inputs supplied
+to it; it does not classify fit, define safe-fit geometry, render or change UI,
+or choose unavailable-help feedback. No UX conflict identified blocks this
+narrow step.
 
 The proposal must leave unavailable-help feedback unresolved, including both
 activation and resize-closure cases; neither showing nor omitting it is
 approved. The feedback decision and applicable specification and UX approvals
-are gates before implementation. This review does not authorize implementation
-or mark the full UX or specification clarified. Exact dimensions, fit
-thresholds, visual treatment, and detailed event and focus handling remain
-unverified presentation work, not permission to change approved outcomes.
+remain gates before user-visible help implementation. This review does not
+authorize implementation or mark the full UX or specification clarified.
+Exact dimensions, fit thresholds, visual treatment, and detailed event and
+focus handling remain unverified presentation work, not permission to change
+approved outcomes. Constitutional viewport support at 1280 x 720 logical
+pixels and larger must be verified on both targets; it is not evidence of
+safe-fit, and no such verification has been performed for this feature.
 
 ## Feasibility and accessibility risks
 
