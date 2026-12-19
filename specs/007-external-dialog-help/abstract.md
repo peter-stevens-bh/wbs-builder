@@ -8,8 +8,8 @@
 
 **Status**: Requirements and inventory classification agreed; architecture
 approved; isolated selector and Yes/No copy-source tests green;
-unavailable-help feedback and safe-fit geometry unresolved; UI integration
-gated
+Stage 2 safe-fit oracle drafted, not approved or verified; unavailable-help
+feedback unresolved; UI integration gated
 
 **Spec**: [spec.md](./spec.md)
 
@@ -103,6 +103,14 @@ undecided.
 - That classification approval does not settle unavailable-help feedback:
   neither showing nor omitting a status is approved. It does not define or
   approve safe-fit geometry. No 1280 x 720 fit behavior is inferred.
+- A new [draft safe-fit oracle](./ux-proposal.md#draft-safe-fit-oracle--explicit-approval-required)
+  proposes actual-viewport, clipped content-relative validation comparisons,
+  non-overlapping panels, reachable pinned actions, and a focusable scroll
+  region showing at least one complete rendered line of actual help. It also
+  proposes how to compare after scrolling and unavoidable viewport-only
+  clipping after resize. These are recommendations requiring explicit user
+  approval, not established thresholds, approved UX, implementation evidence
+  or a decision on unavailable-help feedback.
 - The UX proposal and SVG are design artifacts only, not screenshots or
   implementation evidence. The proposal records the approved fallback and
   too-small/unsafe-fit exception, leaves feedback undecided, and identifies
@@ -131,6 +139,7 @@ undecided.
 | Illustration format | PowerShell XML parsing and SVG root/namespace check passed for the revised illustration. | pass |
 | Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
 | UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. The isolated pure selector over already-classified candidates (right, left, below, or none) is UX-unambiguous: it does not define geometry, render/change UI, or decide unavailable-help feedback. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | no UX blocker for the isolated selector; user-visible implementation gates remain |
+| Stage 2 safe-fit clarification | [Draft oracle](./ux-proposal.md#draft-safe-fit-oracle--explicit-approval-required) specifies proposed measurable fit, partial-validation preservation, minimum readable content and resize comparison; records conservative rejection and viewport-only clipping tradeoffs. No feasibility or target verification performed. | **draft; explicit user approval required** — feedback still undecided |
 | Stage 3 architecture approval and maintenance | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. This narrow documentation maintenance preserves that approval and the no-safe-fit behavior, records the amended constitutional verification requirements, and distinguishes the independently specified selector from fit classification. No incompatibility or new meaningful architecture decision has been identified. Feedback remains unresolved; geometry, event, focus and accessibility feasibility remain unverified. | approval preserved; implementation gates and target verification remain |
 | Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
 | Stage 5 selector green | Replaced the stub with the production-compiled pure selector, without wiring a dialog. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` passed: 1 passed, 192 filtered out; `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193 passed; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder` passed; `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed after formatting the selector. See [test-first.md](./test-first.md). | **green** — isolated policy only; no help UI or integration evidence |
@@ -140,8 +149,10 @@ undecided.
 | Stage 5 Yes/No copy-source green | Replaced the stub with a production-compiled component-local immutable source and made the existing view use it. On 2026-12-19, the targeted test passed: 1 passed, 193 filtered out; component tests passed: 2 passed, 192 filtered out; binary tests passed: 194 passed. Formatting and diff whitespace checks passed. Exact commands and evidence limitations are in [test-first.md](./test-first.md). The source diff preserves the two inline widgets, their order, size, color and surrounding spacing; no rendered-view test or manual native/browser verification was performed. | **green** — copy preparation only; no UI migration |
 | Stage 6 Yes/No copy review | The code-reviewer reviewed commit `4d0db51` against its parent and reran `cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order`: 1 passed. No correctness findings; copy, widget order and styling match the prior source, and validation, events and Tasks were unchanged. Native/browser rendered behavior was not verified. | pass — bounded copy-preparation review only |
 
-**Next Gate**: Define the next focused test-first implementation boundary
-within the approved architecture. No help text was migrated, and no icon,
+**Next Gate**: Obtain an explicit decision on the proposed measurable
+safe-fit oracle and its validation/resize tradeoff; separately resolve
+unavailable-help feedback and the applicable specification and UX gates
+before user-visible integration. No help text was migrated, and no icon,
 mutable help state, routing/effect behavior or feedback decision was added.
 The source test does not establish rendered behavior; native and browser
 visual verification remains outstanding. This step does not create a plan
@@ -162,8 +173,8 @@ unchecked. The 17-inch minimum physical screen diagonal and 1280 x 720-or-
 larger logical viewport support on native Windows and browser are separate
 requirements; record the two measurements independently for each target.
 Feature-specific verification on either target has not been performed;
-neither requirement establishes help safe-fit, no safe-fit threshold is
-defined, and no verification pass is claimed. Approval evidence is recorded in
+neither requirement establishes help safe-fit; the new proposed oracle is not
+approved, and no verification pass is claimed. Approval evidence is recorded in
 [spec.md](./spec.md#approval); committed product scope evidence is
 7879a42d22892b58bf331859f18b353dbdf71d1a; the bounded architecture
 clarification was recorded in 413bdcf.

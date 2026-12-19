@@ -1,8 +1,9 @@
 # UX Proposal: external-dialog-help
 
-**Status:** Approved placement precedence is UX-unambiguous for an isolated
-pure selector; unavailable-help feedback remains undecided; full UX approval
-and implementation gates remain open
+**Status:** Draft Stage 2 safe-fit clarification; the measurable oracle below
+is a recommendation requiring explicit approval, not an approved threshold.
+Unavailable-help feedback remains undecided; full UX approval and implementation
+gates remain open.
 
 **Feature:** [spec.md](./spec.md) · **Illustration:** [help-proposal.svg](./help-proposal.svg)
 
@@ -142,7 +143,7 @@ clarification; it does not assert verified Iced or browser event support.
 | Invalid | Existing field border and actionable error text remain visible and outside help. Blur and dependent validation remain unchanged; invalid Save closes help, retains all edits and uses existing validation focus. |
 | Saving | Save remains left of Cancel. Help does not save or stage. Parent Save behavior and feedback are unchanged. |
 | Cancelling / parent close | Help closes with parent; existing cancel/close semantics, feedback and focus restoration apply. Help dismissal alone never discards edits. |
-| Help unavailable | Help stays closed. The dialog, draft and visible validation remain unchanged; preserve normal focus behavior. No panel, resize or focus move may conceal validation or alter parent contents. |
+| Help unavailable | Help stays closed. The dialog, draft and validation remain unchanged; preserve normal focus behavior. Help must not conceal visible validation; the draft resize comparison below addresses unavoidable viewport clipping. |
 
 ## Control Behavior
 
@@ -168,7 +169,7 @@ clarification; it does not assert verified Iced or browser event support.
 - **Approved stacked-below fallback:** if neither right nor left fits, place
   a separate help panel below the dialog, not over it. The parent may remain
   in its existing top/central position and independently scroll only if needed;
-  the fallback may also reduce or scroll parent content, but it must not hide
+  the fallback may reduce the parent content area, but it must not hide
   currently visible validation or the pinned actions. The help region remains
   independently scrollable and Close remains visible. Restore the normal layout
   when help closes.
@@ -185,6 +186,107 @@ clarification; it does not assert verified Iced or browser event support.
   support (1280 x 720 logical pixels and larger) on native Windows and browser.
   Neither requirement implies that help fits safely at that size or defines a
   help-fit threshold.
+
+## Draft safe-fit oracle — explicit approval required
+
+**Already approved:** independent external help with a focusable scroll region
+and Close; right, then left, then below; do not open if no usable, dismissible
+layout preserves visible validation; close when a viewport change makes all
+layouts unsafe. The inventory, existing wording and Date condition are also
+approved. No unavailable-help feedback choice is approved.
+
+**New measurable recommendation, not yet approved or verified:**
+
+1. **Establish the comparison.** Use the actual currently drawable application
+   viewport in logical coordinates, not physical screen dimensions, a nominal
+   window size or a preset baseline. For the active dialog, record its
+   no-help layout, current content and scroll positions, visible focus,
+   actions and validation, after applying every ancestor clip and the viewport
+   clip. Evaluate each candidate's *actual prospective rendered layout* in
+   the same coordinate space and at the current scaling and text settings.
+   The dialog may reposition or its scrollable content may shrink, provided
+   the checks below pass; do not change the draft, validation or scroll
+   position merely to make a candidate pass.
+2. **Preserve visible validation, including fragments.** Include every
+   field-level error message, invalid-control border and dialog-level
+   validation message belonging to the active dialog. For each, compare the
+   actual portions visible in the no-help layout against the corresponding
+   content in the candidate after all clipping and occlusion. Every previously
+   visible portion must remain visible, including a partially visible line,
+   glyph or border segment at a scroll edge; it need not remain at the same
+   screen position. This is a content-relative comparison, not a requirement
+   to expose the entire error or to make errors that were already offscreen
+   visible. Candidate reflow is acceptable only if preservation of each
+   previously visible portion can be established; otherwise it fails. Newly
+   exposed portions are allowed. The visible portions of the focused parent
+   control, if any, must likewise remain visible.
+3. **Require separate, reachable surfaces.** The entire parent panel and
+   separate help panel, including their visible focus indicators, must fit in
+   the actual viewport. Their rectangles must not overlap; retain the
+   established dialog spacing between them: the help's left edge is at or
+   beyond the parent's right edge plus that gap for right placement, its right
+   edge is at or before the parent's left edge minus the gap for left, and
+   its top edge is at or below the parent's bottom edge plus the gap for below.
+   Parent title and all pinned actions, and help title and Close, must be fully
+   visible, unobscured and operable by pointer; parent actions and Close must
+   also be keyboard reachable; parent actions may be reached after the
+   specified keyboard exit from help. No page-level horizontal overflow is
+   introduced.
+4. **Give “usable” a content-based minimum.** At the current font and scale,
+   the help body initially shows at least one complete, nonempty rendered line
+   of the actual help text, without clipping that line, together with a
+   visible focus indicator. Its named region can receive keyboard focus, and
+   the complete unchanged help can be reached and read by keyboard and
+   pointer scrolling. Wrap text where possible; if unchanged content cannot
+   wrap, independent horizontal scrolling must expose it. The body, title and
+   fully visible Close must fit simultaneously. This is a deliberately
+   conservative proposed minimum, **not** a pixel dimension or a claim that
+   one line is ideal. If no complete nonempty line fits initially, even though
+   horizontal scrolling could expose parts of it, this candidate fails.
+5. **Choose and fail safely.** A candidate is safe only when *all* checks
+   pass; choose the first safe one in the approved right/left/below order.
+   Unknown, stale, incomplete or inconsistent measurements cannot certify
+   safety. If none can be certified, do not display help. While an open panel
+   is being re-evaluated, do not draw a frame that violates these checks; if
+   safety cannot be established, suppress the panel and close it. Do not
+   automatically reopen after an unsafe closure; a later request is a new
+   evaluation. How unavailable help is communicated remains undecided.
+
+### Changes while open and resize boundary
+
+- On a request, compare against the immediately preceding no-help layout.
+  Re-evaluate before displaying after resize, text/scale or content changes,
+  validation changes, parent or help scrolling, and other clipping or layout
+  changes. Use the current active dialog, content and viewport, not a result
+  from an earlier request or dialog instance. Prefer the first currently safe
+  placement; do not use an earlier result as evidence of present safety.
+- For an ordinary scroll or edit, compare against the corresponding current
+  **no-help** layout after that user action, with the same draft, validation
+  and scroll position. This preserves portions newly visible through the
+  action without forbidding the user from intentionally scrolling an old
+  portion out of view. The help layout itself must not cause that loss.
+- A viewport can shrink enough that previously visible validation cannot
+  physically remain visible even with help closed. On resize, preserve all
+  prior visible portions that the current no-help layout still displays;
+  do not attribute unavoidable clipping by the smaller viewport to help.
+  If that comparison cannot be established, do not show help. Closing help
+  must not add clipping or change the draft or validation. Preserve the scroll
+  position where still valid; if the viewport change itself makes that
+  position impossible, use the same nearest valid position as the current
+  no-help layout, not an adjustment made to accommodate help.
+  This distinction is a **new proposed interpretation** of preservation, not
+  a promise that a viewport resize can never clip content by itself.
+- Tradeoff: requiring whole panels and one complete line, preserving partial
+  error/border fragments and not adjusting scroll just to fit may keep help
+  closed where a smaller or auto-scrolled panel could be displayed. This
+  prioritizes predictable validation and reachable controls over availability.
+  Rejecting incomplete measurement avoids unsafe output but may also reject an
+  actually safe placement.
+
+**Approval gate:** Does the user approve this content-based minimum and
+conservative validation/resize comparison as the safe-fit definition, including
+the tradeoff that help may remain closed more often? Approval would not decide
+unavailable-help feedback, approve implementation or prove platform feasibility.
 
 ## Accessibility
 
@@ -219,6 +321,14 @@ clarification; it does not assert verified Iced or browser event support.
   fallback and too-small viewport, including resize while open. Verify
   independent scrolling, pinned actions, visible errors, no page overflow or
   background input. Record the actual tested dimensions and limitations.
+- **Proposed oracle, once approved:** Compare actual no-help and candidate
+  layouts with no errors, multiple errors, and a partially clipped error and
+  invalid border at a scroll edge; verify retained content fragments, unchanged
+  scroll positions, non-overlap and correct precedence. Exercise exactly one
+  complete help line versus a clipped line, long/unwrappable text, focused
+  parent controls, unknown measurements, reflow, and too-small parent/actions.
+  Resize and change validation or scroll with help open; check that no unsafe
+  frame appears, and separately record unavoidable viewport-only clipping.
 - **Keyboard:** Open with Enter and Space, including held-key repeat and key
   release; verify no immediate dismissal. Test every listed exception, both
   scroll boundaries, Tab/Shift+Tab exits, Enter/Space on Close, Escape and a
@@ -246,7 +356,10 @@ to it; it does not classify fit, define safe-fit geometry, render or change UI,
 or choose unavailable-help feedback. No UX conflict identified blocks this
 narrow step.
 
-The proposal must leave unavailable-help feedback unresolved, including both
+The draft oracle above requires explicit user approval before it can classify
+fit for user-visible integration; it does not change the already approved
+architecture or prove its feasibility. The proposal must leave unavailable-help
+feedback unresolved, including both
 activation and resize-closure cases; neither showing nor omitting it is
 approved. The feedback decision and applicable specification and UX approvals
 remain gates before user-visible help implementation. This review does not
