@@ -106,8 +106,11 @@ dismissible help panel in any of those layouts, **when** the user activates
 any visible validation remains visible and unchanged. The same outcome
 applies if an open help panel becomes too large after a viewport change: help
 closes, while the dialog, draft, and validation remain. This criterion does
-not decide the unavailable-help feedback message or establish a minimum
-viewport.
+not decide the unavailable-help feedback message or define safe-fit geometry.
+The constitutional minimum physical screen diagonal of 17 inches is distinct
+from the requirement to support 1280 x 720 logical-pixel viewports and larger;
+neither requirement establishes that help safely fits at a particular
+viewport size.
 
 ### AC-4: Help can be requested by pointer and keyboard
 
@@ -142,7 +145,10 @@ not hidden in, or replaced by, the help.
   panel, help MUST remain closed; if an open panel becomes unable to fit safely
   after a viewport change, it MUST close. The dialog, draft, and validation
   errors MUST remain available and unchanged. The unavailable-help feedback
-  choice remains unresolved; no minimum viewport is defined or assumed.
+  choice remains unresolved. Constitution v3.2.0 separately requires a
+  minimum physical screen diagonal of 17 inches and support for 1280 x 720
+  logical-pixel viewports and larger on both supported targets. These
+  requirements do not define help-panel safe-fit geometry.
 - **FR-004**: Users MUST be able to request help by pointer and keyboard and
   dismiss displayed help.
 - **FR-005**: Requesting or dismissing help MUST NOT change the dialog's other
@@ -162,6 +168,13 @@ not hidden in, or replaced by, the help.
   requesting help leaves it closed; resizing an open help panel into either
   condition closes it. The dialog, draft, and validation remain visible and
   unchanged.
+- **SC-004**: Verification covers the application on both supported targets,
+  native Windows and browser, at a 1280 x 720 logical-pixel viewport and
+  larger. This is a platform-support verification expectation, not a claim
+  that help safely fits at 1280 x 720 or any other particular viewport. The
+  constitutional minimum physical screen diagonal of 17 inches is separate
+  from the logical viewport requirement; the two measurements must not be
+  equated.
 
 ## Edge cases
 
@@ -187,7 +200,11 @@ not hidden in, or replaced by, the help.
 - What concise, accessible feedback should be presented when no safe layout
   fits? Recommendation for UX consideration: briefly explain that help is
   unavailable at the current window size and suggest enlarging it. This is not
-  approved behavior. No minimum supported viewport is defined or assumed.
+  approved behavior. Safe-fit geometry remains undefined. Constitution
+  v3.2.0 separately requires a minimum physical screen diagonal of 17 inches
+  and support for 1280 x 720 logical-pixel viewports and larger on both native
+  Windows and browser targets; neither requirement establishes that help
+  safely fits at those dimensions.
 
 These are deliberately left for UX specification. They do not change the
 approved requirement that help is external to the dialog, initially hidden,
@@ -205,9 +222,17 @@ The proposal must leave unavailable-help feedback as an unresolved product
 decision; it must not decide or implement a status, or imply that either
 showing or omitting feedback is approved.
 
-The feedback decision remains open for implementation, as do the applicable
-specification and UX approval gates. This clarification does not authorize
-implementation or approve a minimum viewport.
+The feedback decision remains open for user-visible help behavior, as do the
+applicable specification and UX approval gates. The pure placement selector
+is an independent requirements step: the approved right, left, below, then
+no-placement precedence is fully specified for candidates already classified
+as safe or unsafe. That isolated selector test and implementation do not
+decide feedback, render UI, measure geometry, or claim that a candidate
+actually fits, so the feedback decision does not block that step. This does
+not unblock later UI behavior or define a safe-fit threshold. Constitution
+v3.2.0 requires both supported targets to support 1280 x 720 logical-pixel
+viewports and larger, separately from the minimum 17-inch physical screen
+diagonal; neither requirement establishes help safe-fit geometry.
 
 ## Assumptions
 
@@ -230,7 +255,10 @@ implementation or approve a minimum viewport.
   side fits. The user also explicitly approved keeping help closed when no
   arrangement fits without hiding visible validation (and not showing it when
   the viewport is too small). The user did not approve any unavailable-help
-  feedback message or minimum viewport; those decisions remain open.
+  feedback message or help safe-fit threshold; those decisions remain open.
+  Constitution v3.2.0 separately requires a minimum 17-inch physical screen
+  diagonal and native Windows/browser support for 1280 x 720 logical-pixel
+  viewports and larger. Neither value is a help safe-fit threshold.
 - On 2026-12-19, the user explicitly authorized a bounded architecture
   proposal despite the open feedback decision, without authorizing
   implementation or approving any feedback choice.
