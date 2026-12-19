@@ -10,7 +10,7 @@
 architecture approved; implementation plan and task list created; isolated
 selector and Yes/No copy-source tests green. The T-01 Boolean request/close
 lifecycle passes its Request/Close production-route and component tests, but
-the P2 invalid-Save closure fix is pending review. This is a
+the P2 invalid-Save closure fix passed review. This is a
 partial, unwired lifecycle only: no visible help control, panel, measured fit,
 or user-visible help has been implemented.
 The former detailed safe-fit oracle is historical, unapproved and not a gate.
@@ -49,7 +49,7 @@ detailed safe-fit oracle is approved or required.
 - [ ] Integration verified
 - [ ] Manual verification completed
 
-## T-01 review finding fixed, pending review (2026-12-19)
+## T-01 review finding fixed and reviewed (2026-12-19)
 
 The approved invalid-Save behavior closes help while preserving the draft and
 errors. Before the fix, the Boolean owner remained `Checking` after Request
@@ -61,8 +61,9 @@ out, exit 101. The exact command and full red-stage evidence are in
 [test-first.md](./test-first.md). Save now closes the Boolean owner's help
 before its existing validation. The focused regression passes, as do the
 Boolean component tests (5), application tests (92), and full binary tests
-(198). Formatting and diff checks pass. Review is pending; no manual
-verification was performed.
+(198). The code-reviewer found no further high-confidence correctness bugs
+and reran both focused Save regressions and the 198-test binary suite.
+Formatting and diff checks passed. No manual verification was performed.
 
 ## Engineering resolution of T-02 layout blocker (2026-12-19)
 
@@ -251,7 +252,7 @@ layout. This design resolution does not claim layout, native/browser or
 accessibility verification. No async request counter is needed unless a real
 delayed effect is added later.
 
-**Next Step**: Review the T-01 invalid-Save fix; T-02 is the separate
+**Next Step**: T-02 is the separate
 measured viewport composition and production Yes/No control/panel slice. Keep the T-01 lifecycle
 evidence distinct from rendering and fit evidence. Do not start another slice
 until the agreed step is authorized; do not infer fit from a viewport threshold

@@ -1,7 +1,7 @@
 # Implementation tasks — external dialog help
 
 **Status:** T-01's Boolean Request/Close tests and P2 invalid-Save closure
-regression pass; the fix is pending review. The lifecycle is partial and unwired,
+regression pass; the fix passed review. The lifecycle is partial and unwired,
 not visible help or feature completion. T-02's measured-composite design is resolved in
 [architecture.md](./architecture.md), but no composite or visible UI is
 implemented. Task order is dependency order.
@@ -10,7 +10,7 @@ implemented. Task order is dependency order.
 
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Request/Close and invalid-Save closure green; P2 fix pending review; UI/layout absent |
+| T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Request/Close and invalid-Save closure green; P2 fix reviewed; UI/layout absent |
 | T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Design resolved; implementation pending |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
@@ -66,7 +66,7 @@ draft/validation state to the shell. `Checking` means request intent for a
 future measured layout, not an async operation or a claim that help is visible.
 There is no `?`, external panel, fit decision, focus task, or resize route.
 
-**Review finding (P2, fixed pending review):** Request followed by invalid Save left
+**Review finding (P2, fixed and reviewed):** Request followed by invalid Save left
 help `Checking`, rather than closing it as approved while retaining the
 invalid draft and errors. The new real-component regression
 `invalid_save_closes_requested_help_and_preserves_draft_and_errors` compiled
@@ -102,7 +102,7 @@ the architecture addendum.
 
 This resolves the concrete **design** blocker. The composite has not been
 implemented or verified, so it remains a T-02 engineering task. T-01's
-Request/Close and invalid-Save closure tests are green, pending review. Neither proves
+Request/Close and invalid-Save closure tests are green and the fix passed review. Neither proves
 a panel or fit; do not infer either
 from viewport dimensions. The historical fit oracle remains unapproved.
 

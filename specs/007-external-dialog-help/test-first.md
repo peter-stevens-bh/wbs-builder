@@ -5,7 +5,7 @@
 **Status:** Historical test-first record. Stage 5 Yes/No copy-source test and
 the isolated selector are green; neither implements user-visible help. T-01's
 Boolean request/close lifecycle and invalid-Save regression are green, with
-the review fix pending review; the lifecycle remains unwired to visible help.
+the review fix reviewed without further findings; the lifecycle remains unwired to visible help.
 The former gate language below is superseded by the approved
 implementation direction and production-connected plan in [plan.md](./plan.md).
 
@@ -191,7 +191,7 @@ while retaining the existing inline text-widget construction.
   lifecycle is partial and unwired; T-02 separately proves visible measured
   composition and fit.
 
-## T-01 review finding — invalid Save with requested help (fixed pending review)
+## T-01 review finding — invalid Save with requested help (fixed and reviewed)
 
 - **P2:** A Boolean `Help(Request)` followed by invalid `Save` left the
   phase `Checking`, contrary to the approved invalid-Save behavior in
@@ -218,7 +218,12 @@ while retaining the existing inline text-widget construction.
   `cargo fmt --check` and `git diff --check` passed. No manual verification
   was performed.
 
-**Next step:** Review the fix; the lifecycle remains partial. T-02 remains the
+**Review:** The code-reviewer found no high-confidence bugs in fix `dc0c0c2`,
+confirmed the P2 resolved, and reran both focused Save tests and the binary
+suite (198 passed), plus formatting and diff checks. No manual UI verification
+was performed.
+
+**Next step:** The lifecycle remains partial. T-02 remains the
 separate measured viewport composition and visible
 Yes/No help slice; the passing Request/Close test does not prove rendering
 or fit.
@@ -304,7 +309,7 @@ copy preparation only. Neither step establishes a new event-to-root path or
 help UI. The former instruction to wait for feedback or further detailed
 fit approval is superseded: the user authorized proceeding with engineering
 defaults. Follow [plan.md](./plan.md) and [tasks.md](./tasks.md); the actual
-Yes/No request ingress is partial, the invalid-Save fix is pending review, and the
+Yes/No request ingress is partial, the invalid-Save fix passed review, and the
 visible external panel remains unimplemented.
 
 The selector green result must not be reported as proof of end-to-end
