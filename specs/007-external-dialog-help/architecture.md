@@ -4,9 +4,15 @@
 Inputs: [specification](./spec.md), [UX proposal](./ux-proposal.md), and
 [abstract and gates](./abstract.md). This proposal does not decide whether or
 how unavailable-help feedback is shown, on either activation or resize.
-Neither displaying nor omitting feedback is approved. No minimum viewport is
-assumed. The user approved this bounded architecture despite that open issue;
-geometry, event and accessibility feasibility remain unverified.
+Neither displaying nor omitting feedback is approved. Constitution v3.2.0,
+amended in commit `09a3b0e`, requires a minimum physical screen diagonal of
+17 inches and application support at 1280 x 720 logical-pixel viewports and
+larger on both native Windows and browser. These are separate requirements:
+neither establishes that help fits at 1280 x 720 or defines help-fit
+thresholds. Feature-specific verification on both targets has not been
+performed. The user approved this bounded architecture despite the open
+feedback issue; geometry, event and accessibility feasibility remain
+unverified.
 
 ## Assumptions and repository evidence
 
@@ -179,14 +185,20 @@ widget-operation ordering.
    after edits, blur and any scroll; parent actions and help Close must remain
    reachable. Do not assume all errors are simultaneously visible before the
    request.
-3. Use a pure placement decision over current measured viewport, dialog,
-   validation, action and candidate-panel geometry. Try right, then left,
-   then separate below. Candidate rectangles must be in bounds, separated
-   from the dialog and not cover validation/actions, with a genuinely usable
-   scroll region and accessible Close; preserve the current parent content
-   and visible validation. Height cap and wrapping are layout inputs, not an
-   invented minimum viewport or arbitrary numeric threshold. Final sizing and
-   usable-area criteria require UX/product agreement and target tests.
+3. A future fit evaluation may assess candidate rectangles against actual
+   viewport, dialog, validation, action and panel geometry. Candidate
+   rectangles must be in bounds, separated from the dialog and not cover
+   validation/actions, with a genuinely usable scroll region and accessible
+   Close; preserve the current parent content and visible validation. Keep
+   that evaluation separate from the independently specified pure placement
+   selector: given candidates already classified as safe or unsafe, the
+   selector chooses the first safe candidate in right/left/below order, or
+   none. It does not measure or classify fit, define usability or validation
+   visibility, or choose unavailable-help feedback. Final sizing and
+   usable-area criteria require UX/product agreement and target tests. The
+   constitutional 17-inch physical-screen minimum and 1280 x 720-or-larger
+   logical-viewport support requirement are distinct; neither is a help-fit
+   threshold or proves help fits at 1280 x 720.
    The stacked candidate may constrain the parent's independently scrollable
    content only if the visibility comparison proves the requirement.
 4. Treat unknown or stale geometry conservatively: it cannot justify rendering
@@ -270,8 +282,9 @@ accessibility support**.
 - Existing `src/ui/components/stdwidget_dialog.rs`: shared panel, focus, blur
   and modal conventions; extend narrowly if proven sufficient.
 - Proposed `src/ui/components/stdwidget_dialog_help.rs`: local controller,
-  typed events/outcomes and pure fit decisions; keep rendering/advanced
-  composite here or in a neighboring module only if complexity warrants it.
+  typed events/outcomes and the pure selector over already-classified
+  placement candidates; keep rendering/advanced composite here or in a
+  neighboring module only if complexity warrants it.
 - Existing `src/ui/components/stdwidget_attribute_editor.rs` and settings
   components: own dialog-specific help and child mappings. Existing
   `src/view.rs`, `src/app.rs`, `src/app/events.rs`, and
@@ -279,21 +292,25 @@ accessibility support**.
   routing, event ordering and Task mapping. Other dialogs change only if
   their help content is confirmed.
 - Existing `src/ui/style.rs`: approved shared styles and layout inputs; no
-  fabricated constants or viewport minimum in this proposal.
+  fabricated help-fit threshold in this proposal. Constitutional viewport
+  support remains a separate requirement to verify on both targets.
 
 ## Incremental independently verifiable boundaries
 
 These are architectural sequencing boundaries, **not a generated plan or
 task list and not authorization to implement**.
 
-1. After required gates, agree on content inventory and conditional wording.
-   Independently verify unchanged text, dialogs without help, and current
-   validation and focus baseline.
-2. Validate pure geometry policy using supplied measured rectangles and
-   agreed usability criteria; test all ordering, clipping and unknown/stale
-   cases without migrating dialogs. Prove the viewport-level measurement and
-   prospective-layout mechanism, including resize and visible validation, on
-   both targets before adopting it.
+1. Implement and test the independently specified pure placement selector
+   over candidates already classified as safe or unsafe: choose right, then
+   left, then below, or none. This selector does not measure/classify fit,
+   render UI, or decide unavailable-help feedback; that unresolved feedback
+   decision does not block this isolated policy step.
+2. Separately, after the applicable UX/product gates, agree on content
+   inventory, conditional wording, and safe-fit/usability criteria. Verify
+   unchanged text, dialogs without help, and current validation and focus
+   baseline. Then validate any fit evaluator using agreed measured geometry;
+   prove viewport measurement and prospective layout, including resize and
+   visible validation, on both targets before adopting them.
 3. Verify one nested settings dialog end to end: own controller, rendering,
    typed mappings, blur/focus task preservation, active-instance guards,
    modal barrier and invalid Save. Separately exercise event capture and
@@ -322,12 +339,18 @@ task list and not authorization to implement**.
 - **Medium — fit criteria and content inventory:** exact panel dimensions,
   usable region and visual treatment remain UX/product decisions. Classify
   instructional versus non-help/conditional content; no arbitrary
-  threshold, missing wording or extra icon may be assumed.
+  help-fit threshold, missing wording or extra icon may be assumed.
 - **Open product decision — unavailable-help feedback:** whether/how to
   present it remains unresolved for both activation and resize closure.
   This proposal designs no feedback and endorses neither option. Obtain the
   explicit decision and applicable specification/UX approvals before
-  implementation.
+  user-visible help implementation. This does not block the isolated pure
+  selector over already-classified candidates.
+- **Medium — constitutional target verification:** support at 1280 x 720
+  logical-pixel viewports and larger must be verified on native Windows and
+  browser, with physical screen diagonal recorded separately against the
+  17-inch minimum. This feature-specific verification has not been performed;
+  passing viewport support would not prove help safe-fit.
 - **Open UX/engineering verification:** focus order, Tab exits, repeat,
   scroll-boundary behavior, pointer handoff, platform reserved keys, and
   accessible semantics are recommendations requiring proof and, where
@@ -340,7 +363,7 @@ Tests below are proposed, not executed.
 | Acceptance | Automated evidence to add | Manual target evidence |
 | --- | --- | --- |
 | AC-1 / SC-001 | Inventory-driven view tests: exact confirmed content, conditional help, no `?` for absent help, initially unchanged non-help. | Every help/no-help dialog including nested confirmation and settings. |
-| AC-2, AC-3 / SC-003 | Pure fit tests for right, left, below, no safe fit, visible-error clipping, pinned actions, unknown geometry; layout tests for separate rectangles, candidate changes, resize and no transient unsafe draw. | Native and browser: actual measured sizes, both side placements, stacked, too-small and resize; no minimum inferred. |
+| AC-2, AC-3 / SC-003 | Selector tests use already-classified candidates and assert right, left, below, or none. Separate future fit/layout tests require agreed criteria and cover visible-error clipping, pinned actions, unknown geometry, resize and no transient unsafe draw. | Native and browser: constitutional viewport support at 1280 x 720 logical pixels and larger; record physical diagonal independently. Separately verify measured help placements, stacked, unsafe/too-small cases and resize only after safe-fit criteria are agreed. Viewport support does not establish that help fits. |
 | AC-4–AC-5 | Widget/event and routing tests for pointer, Enter, Space, repeat/release, exceptions, Close, Escape, opening gesture, outside click exactly once, parent actions and background isolation; ensure help starts closed per instance. | Keyboard, pointer, touch, scroll boundaries and browser shortcuts as enumerated in UX proposal. |
 | AC-3, AC-6 | State/renderer tests for validation visibility before/after request, blur/dependent revalidation, invalid Save, draft preservation, child transitions and stale completion/teardown. Test `collect_blurs` with child-local event type and mapped Tasks. | Visible errors and actions stay in view; draft retained; focus restoration or parent focus takes precedence; screen-reader access recorded separately. |
 | All / regression | Existing `stdwidget_dialog.rs` layout/focus/blur tests, `stdwidget_attribute_editor.rs` modal/staging tests, and `src/app/tests.rs` modal, mapped-task and stale-import tests; add direct root-dispatch and stale-instance tests. | Native and browser screen readers: names, discovery, reading order, scrolling, focus, error access and limitations; no accessibility pass from keyboard tests alone. |
@@ -349,17 +372,26 @@ Once implementation is authorized, suggested checks are `cargo fmt --check`,
 `cargo check`, targeted dialog/editor/routing tests, `cargo test`, and
 `cargo check --target wasm32-unknown-unknown` when the target is installed,
 plus documented native/browser/manual accessibility sessions. None was run
-for this document-only proposal.
+for this document-only proposal. The constitutional viewport requirement has
+not been feature-verified on either target; no physical-screen or viewport
+measurements, help-fit results, or accessibility pass are claimed here.
 
 ## Decision and alternatives
 
 Recommend the smallest **reusable per-dialog controller with a viewport-level
 modal surface**, conditional on proving measurement, event and accessibility
 feasibility and receiving the remaining approvals. Preserve current domain
-and validation ownership. Reject a global help bus or mutating siblings, a
-panel inside the fixed-width nested stack, and a floating overlay that may
-cover errors. A subscription-only listener cannot guarantee pre-dispatch
-event suppression. A separate native window complicates modal isolation,
-placement and browser parity; a fully custom widget has more complexity but
-may be justified if ordinary composition cannot meet geometry and delivery
-requirements. None of these alternatives decides unavailable-help feedback.
+and validation ownership. The pure candidate-order selector is independently
+specified and does not expand this architecture into fit classification.
+No new meaningful architecture decision is currently required: the amended
+constitutional requirements introduce target-verification obligations, but
+no incompatibility has been established. If verification demonstrates an
+actual incompatibility with an approved outcome, return that concrete issue
+for an architecture/product/UX decision rather than changing behavior here.
+Reject a global help bus or mutating siblings, a panel inside the fixed-width
+nested stack, and a floating overlay that may cover errors. A
+subscription-only listener cannot guarantee pre-dispatch event suppression.
+A separate native window complicates modal isolation, placement and browser
+parity; a fully custom widget has more complexity but may be justified if
+ordinary composition cannot meet geometry and delivery requirements. None of
+these alternatives decides unavailable-help feedback.
