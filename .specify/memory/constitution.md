@@ -1,11 +1,3 @@
-<!--
-Sync Impact Report
-Version: 3.0.0 -> 3.1.0
-Modified principles: I. Baseline
-Added sections: None
-Removed sections: None
-Deferred: TODO(RATIFICATION_DATE): Record the original adoption date.
--->
 # WBS Builder Constitution
 
 ## Core Principles
@@ -16,6 +8,10 @@ compatible with the selected toolchain, and changing editions or minimum toolcha
 a documented governance amendment.
 
 The application MUST support both native Windows and browser-based WebAssembly.
+
+The minimum supported screen size is 17 inches diagonally. On both native Windows and
+browser-based WebAssembly, the application MUST support a viewport of 1280 x 720 logical
+pixels and larger.
 
 Dependency injection is used to instantiate public classes
 
@@ -108,4 +104,4 @@ or non-semantic refinements.
 Compliance MUST be reviewed for every pull request and every constitution amendment. Complexity,
 new dependencies, exceptions, and migration costs MUST be justified in the review record.
 
-**Version**: 3.1.0 | **Ratified**: TODO(RATIFICATION_DATE): Record the original adoption date | **Last Amended**: 2026-12-15
+**Version**: 3.2.0 | **Ratified**: TODO(RATIFICATION_DATE): Record the original adoption date | **Last Amended**: 2026-12-19
