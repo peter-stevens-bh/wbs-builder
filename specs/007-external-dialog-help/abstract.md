@@ -6,8 +6,8 @@
 
 **Feature Branch**: `007-external-dialog-help`
 
-**Status**: Architecture approved; test-first definition recorded (documentation
-only); unavailable-help feedback unresolved
+**Status**: Architecture approved; Stage 5 isolated selector test green;
+unavailable-help feedback unresolved
 
 **Spec**: [spec.md](./spec.md)
 
@@ -103,16 +103,14 @@ validation, or the viewport is too small to show usable help, do not show it.
 | Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
 | UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. The isolated pure selector over already-classified candidates (right, left, below, or none) is UX-unambiguous: it does not define geometry, render/change UI, or decide unavailable-help feedback. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | no UX blocker for the isolated selector; user-visible implementation gates remain |
 | Stage 3 architecture approval and maintenance | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. This narrow documentation maintenance preserves that approval and the no-safe-fit behavior, records the amended constitutional verification requirements, and distinguishes the independently specified selector from fit classification. No incompatibility or new meaningful architecture decision has been identified. Feedback remains unresolved; geometry, event, focus and accessibility feasibility remain unverified. | approval preserved; implementation gates and target verification remain |
-| Stage 4 test-first definition | [test-first.md](./test-first.md) identifies a pure placement-order selector as the smallest independent first test, distinguishes policy selection from safe-fit UI, maps future tests to acceptance criteria, and locates component and application routing surfaces. No Rust test or application code was created or run. UX review confirms the isolated selector's approved precedence is unambiguous and not blocked by unresolved feedback. The test-first document still contains a broader stop condition that its owner must reconcile to this isolated scope before execution. Content classification, safe-fit criteria, and feedback remain gates for later UI behavior and end-to-end tests. | definition recorded — documentation only; no test red/green evidence |
+| Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
+| Stage 5 selector green | Replaced the stub with the production-compiled pure selector, without wiring a dialog. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` passed: 1 passed, 192 filtered out; `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193 passed; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder` passed; `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed after formatting the selector. See [test-first.md](./test-first.md). | **green** — isolated policy only; no help UI or integration evidence |
 
-**Next Gate**: UX review finds no conflict with the isolated pure placement
-selector over already-classified candidates: select right, then left, then
-below, or none. This narrow selector must not classify candidates, define
-safe-fit geometry, render or change UI, or decide unavailable-help feedback.
-Before executing it, the test-first document's owner must reconcile its broader
-stop condition to this isolated scope. This is a downstream documentation/
-authorization gate, not an unresolved UX ambiguity about the selector. Later
-user-visible help behavior remains gated by the unresolved feedback decision
+**Next Gate**: Review the isolated selector implementation and its tests
+(Stage 6). It is green and production-compiled but not wired to an event or
+dialog; it does not classify candidates, define safe-fit geometry, render or
+change UI, or decide unavailable-help feedback. Later user-visible help
+behavior remains gated by the unresolved feedback decision
 and applicable specification/UX approvals. Before end-to-end fit tests, agree
 on usable-panel and visible-validation criteria; before view/content tests,
 confirm the help-content inventory and conditional wording. Neither showing

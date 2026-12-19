@@ -2,9 +2,9 @@
 
 **Feature:** [external-dialog-help](./spec.md)
 **Branch:** `007-external-dialog-help`
-**Status:** Definition only; no Rust test or application code created, and no
-test run. This document does not approve implementation or resolve any open
-product, UX, or specification gate.
+**Status:** Stage 5 isolated selector green. The production-compiled pure
+policy is not wired to a dialog; no user-visible help behavior is implemented.
+Open product, UX, and specification gates remain.
 
 ## Scope and gate
 
@@ -38,12 +38,12 @@ applicable UX/specification gates are settled. Actual safe-fit geometry also
 needs UX/product-agreed usable-panel and visibility criteria; do not invent
 those criteria to make a test pass.
 
-### First test definition (proposed; not written or run)
+### First test and observed red/green
 
-- **Likely location:** a `#[cfg(test)]` module beside the proposed pure
-  placement policy in `src/ui/components/stdwidget_dialog_help.rs`. This is a
-  proposed new module, not an existing API or commitment to its final name.
-- **Test intent/name:** `selects_first_safe_placement_in_approved_order`.
+- **Location:** `src/ui/components/stdwidget_dialog_help.rs`, registered for
+  production and tests in `src/ui/components/mod.rs`. In Stage 4 the module
+  was test-only and the temporary selector stub panicked explicitly.
+- **Test:** `selects_first_safe_placement_in_approved_order`.
 - **Observable inputs:** candidate safety results, with no dimensions:
   1. right, left, and below are safe;
   2. right is unsafe while left and below are safe;
@@ -52,13 +52,21 @@ those criteria to make a test pass.
 - **Assertions:** the selected placement is respectively right, left, below,
   and none. For the all-unsafe case, assert only that the selector produces no
   placement; do not assert whether UI feedback is displayed or omitted.
-- **Likely red failure:** this repository currently has no dialog-help module
-  or placement selector, so a test that calls that behavior would first fail
-  to compile because the proposed symbol/module is absent. This is a
-  prediction, **not an observed test failure**: no Rust test was created or
-  executed for this definition-only stage.
-- **Suggested command after implementation is separately authorized and the
-  test exists (PowerShell):** `$env:CARGO_INCREMENTAL = "0"; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order`.
+- **Observed red (2026-12-19):** the targeted test compiled and executed,
+  then panicked at the stub with `not implemented: placement selection is not
+  implemented`. Result: 0 passed, 1 failed, 192 filtered out; exit 101.
+  The first case reaches the stub, so later assertions have not yet executed.
+- **Command (PowerShell):** `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order`.
+- **Observed green (2026-12-19):** the same command passed: 1 passed,
+  0 failed, 192 filtered out, exit 0. All four assertions completed.
+- **Regression and production checks (2026-12-19):**
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193
+  passed, 0 failed, exit 0; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder`
+  passed, exit 0. After `rustfmt --edition 2024 src/ui/components/stdwidget_dialog_help.rs`,
+  `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed, exit 0.
+- **Temporary lint treatment:** `dead_code` is allowed only on the selector
+  and its result enum because this production policy intentionally has no
+  caller until the later help UI gates. It is not test-only.
 
 The test exercises the **choice among pre-evaluated placement candidates**.
 It does not implement or test unavailable-help UI, actual fit geometry,
@@ -102,6 +110,12 @@ accessibility. Record tested target and dimensions; do not extrapolate a
 minimum viewport from samples. Keyboard automation is not screen-reader
 verification.
 
+Constitution v3.2.0 separately requires a minimum physical screen diagonal of
+17 inches and application support at 1280 x 720 logical-pixel viewports and
+larger on native Windows and browser. Record physical diagonal and viewport
+independently. Neither is a help-fit threshold, and this feature has not been
+verified against either requirement on either target.
+
 ## Existing test and routing surfaces
 
 - **Shared dialog component:** `src/ui/components/stdwidget_dialog.rs` contains
@@ -136,15 +150,14 @@ verification.
 
 ## Remaining gate and stop condition
 
-This definition is complete only as a **document artifact**. No Rust tests or
-application code have been added or changed. Do not proceed to test creation,
-implementation, or migration until the existing feedback decision and
-applicable specification/UX approvals are resolved. Before a full safe-fit
-test, obtain an agreed definition of candidate usability and visibility
-preservation; before content/view tests, obtain a confirmed content inventory.
-These are narrow decision requests, not decisions made here.
+The red-to-green step is limited to the independently specified selector;
+the unresolved feedback decision does not block this isolated policy. No
+event-to-root path exists for this pure policy, and no help UI is implemented.
+Do not proceed to user-visible help implementation or migration until the
+feedback decision and applicable specification/UX approvals are resolved.
+Before a full safe-fit test, obtain an agreed definition of candidate usability
+and visibility preservation; before content/view tests, obtain a confirmed
+content inventory. These are decision requests, not decisions made here.
 
-The first proposed selector test can be implemented independently after the
-appropriate implementation/test authorization. Its green result must not be
-reported as proof of end-to-end placement, no-safe-fit UI, feedback behavior,
-resize safety, or accessibility.
+The selector green result must not be reported as proof of end-to-end
+placement, no-safe-fit UI, feedback behavior, resize safety, or accessibility.

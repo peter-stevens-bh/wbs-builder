@@ -6,6 +6,7 @@ pub(crate) mod stdwidget_choice;
 pub(crate) mod stdwidget_choice_settings;
 pub(crate) mod stdwidget_date_settings;
 pub(crate) mod stdwidget_dialog;
+pub(crate) mod stdwidget_dialog_help;
 pub(crate) mod stdwidget_integer_settings;
 pub(crate) mod stdwidget_menu_bar;
 pub(crate) mod stdwidget_number_settings;
