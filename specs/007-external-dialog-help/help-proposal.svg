@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1260" height="760" viewBox="0 0 1260 760" role="img" aria-labelledby="svg-title svg-desc">
   <title id="svg-title">Proposal: help outside an Attributes dialog</title>
-  <desc id="svg-desc">Illustrative dark application mockup. A clearly outlined Attributes dialog contains an Attribute name field with a visible validation error, a Type choice, and Save and Cancel actions. A separate help panel sits outside the dialog to its right, linked visually to a top-right question-mark button. No dialog contents are replaced.</desc>
+  <desc id="svg-desc">Illustrative mockup, not an implemented interface. An Attributes dialog shows a validation error, Save and Cancel. A separate help panel to its right has a visibly focused scrollable help region with a scrollbar and a pinned Close button. The example text is not actual help content.</desc>
   <rect width="1260" height="760" fill="#1e1e1e"/>
-  <text x="54" y="58" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700">UX PRESENTATION PROPOSAL — NOT APPROVED</text>
+  <text x="54" y="58" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700">DIALOG HELP — ILLUSTRATION</text>
   <text x="54" y="91" fill="#9da7b3" font-family="Segoe UI, Arial, sans-serif" font-size="16">Illustration only • Existing dialog contents and help wording remain unchanged</text>
 
   <!-- Dialog boundary -->
@@ -38,18 +38,27 @@
 
   <!-- Separate help boundary outside dialog -->
   <path d="M662 183 C704 183 710 183 735 183" fill="none" stroke="#3794ff" stroke-width="2" stroke-dasharray="6 5"/>
-  <rect x="738" y="145" width="448" height="365" rx="12" fill="#303030" stroke="#3794ff" stroke-width="2.5"/>
+  <rect x="738" y="145" width="448" height="430" rx="12" fill="#303030" stroke="#3794ff" stroke-width="2.5"/>
   <text x="772" y="190" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="700">Attributes help</text>
   <text x="772" y="225" fill="#9da7b3" font-family="Segoe UI, Arial, sans-serif" font-size="14">EXAMPLE TEXT AREA — illustrative only</text>
   <line x1="772" y1="244" x2="1152" y2="244" stroke="#454545" stroke-width="1"/>
-  <text x="772" y="281" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">Existing dialog-specific help appears here.</text>
-  <text x="772" y="310" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">Its wording and meaning are preserved.</text>
-  <text x="772" y="339" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">The help surface is outside the dialog;</text>
-  <text x="772" y="368" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">it does not replace or resize dialog content.</text>
+  <!-- Illustrative focused, independently scrollable help region -->
+  <rect x="764" y="258" width="396" height="196" rx="4" fill="#252526" stroke="#3794ff" stroke-width="2"/>
+  <text x="780" y="288" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">Existing dialog-specific help appears here.</text>
+  <text x="780" y="318" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">Its wording and meaning are preserved.</text>
+  <text x="780" y="348" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">Long help scrolls independently.</text>
+  <text x="780" y="378" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">Focus starts in this reading region.</text>
+  <text x="780" y="417" fill="#9da7b3" font-family="Segoe UI, Arial, sans-serif" font-size="14">More content below ↓</text>
+  <rect x="1136" y="270" width="10" height="170" rx="5" fill="#454545"/>
+  <rect x="1136" y="270" width="10" height="65" rx="5" fill="#9da7b3"/>
+  <line x1="764" y1="472" x2="1160" y2="472" stroke="#454545" stroke-width="1"/>
+  <text x="764" y="521" fill="#9da7b3" font-family="Segoe UI, Arial, sans-serif" font-size="14">Close stays visible while help scrolls</text>
+  <rect x="1045" y="491" width="110" height="44" rx="4" fill="#303030" stroke="#9da7b3" stroke-width="1.5"/>
+  <text x="1100" y="519" text-anchor="middle" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="16">Close</text>
   <!-- Legend emphasizes independent surfaces -->
   <rect x="76" y="696" width="18" height="18" rx="3" fill="#252526" stroke="#f0a83b" stroke-width="2"/>
   <text x="105" y="711" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="14">Dialog boundary</text>
   <rect x="272" y="696" width="18" height="18" rx="3" fill="#303030" stroke="#3794ff" stroke-width="2"/>
   <text x="301" y="711" fill="#e5e5e5" font-family="Segoe UI, Arial, sans-serif" font-size="14">Separate help surface (proposed)</text>
-  <text x="776" y="711" fill="#9da7b3" font-family="Segoe UI, Arial, sans-serif" font-size="14">Placement, dismissal, and small-screen fallback require approval.</text>
+  <text x="700" y="711" fill="#9da7b3" font-family="Segoe UI, Arial, sans-serif" font-size="14">Small-screen fallback requires a separate decision.</text>
 </svg>

@@ -1,257 +1,239 @@
 # UX Proposal: external-dialog-help
 
-**Status:** Proposal only — awaiting explicit user approval
+**Status:** UX proposal as discussed approved; small-viewport fallback unresolved; architecture blocked
 
-**Feature:** [007 external-dialog-help](./spec.md)
+**Feature:** [spec.md](./spec.md) · **Illustration:** [help-proposal.svg](./help-proposal.svg)
 
-**Illustration:** [help-proposal.svg](./help-proposal.svg)
+## Decisions and recommendations
+
+The user clarified on **2026-12-19**: place the external panel to the right
+when there is room, otherwise to the left; dismiss on any key or outside click
+except scrolling and navigation keys; close on invalid Save; make long help
+scrollable, move focus into a scrollable help region, and provide a Close
+button. Preserve the dialog's validation and initial focus.
+
+The user explicitly approved the UX proposal as discussed on **2026-12-19**,
+including the clarifications above. The detailed key classification, event
+handling, focus destinations, pointer behavior and accessibility treatment
+below elaborate that direction; their feasibility remains unverified. The
+newly proposed fallback was not approved by that statement and needs a
+separate decision. The illustration is not a screenshot or evidence of an
+implemented UI.
 
 ## UX Outcome
 
-For dialogs that already have help text, remove that visible inline text and
-show a keyboard- and pointer-operable `?` button in the dialog's top-right.
-Activating it reveals the unchanged dialog-specific help in a separate,
-visually bounded surface outside the dialog. The dialog's controls, visible
-validation, and draft remain intact. Dialogs without help content gain no
-button.
+Dialogs with existing help show a top-right `?` instead of visible inline help;
+others have no icon. Help starts hidden and opens outside the dialog, with its
+existing wording unchanged. The parent stays modal, its draft and validation
+remain intact, and long help can be read with keyboard or pointer.
 
 ## Entry and Exit
 
-- **Entry:** The user opens a dialog with existing help content. Help starts
-  hidden. The dialog retains its established initial focus (first visible,
-  enabled editable control; otherwise first available action).
-- **Open help:** Activate the named `?` button by pointer, Enter, or Space.
-  Show the help beside the dialog without resizing or replacing its contents.
-  The proposed behavior leaves focus on the help button after activation and
-  does not alter an edited field's value.
-- **Dismiss help:** Activate the help button again, press Escape, activate an
-  explicit **Close help** control if one is approved, or click outside the help
-  surface. Recommendation: omit the extra control; Escape or the help-button
-  toggle provides keyboard dismissal. Escape dismisses help first; a subsequent
-  Escape follows the dialog's existing cancel/close behavior. Dismissing help
-  leaves the dialog and its draft open.
-- **Success/cancel:** Save and Cancel retain their established behavior and
-  action order. Save or Cancel also closes the transient help surface. The
-  feature does not add confirmation, staged-save, or persistence behavior.
-- **Failure:** A failed Save leaves the dialog open, keeps the draft, and
-  displays its existing validation feedback. Help may stay open or close on
-  Save failure; this is a decision requiring approval (see questions below).
+- **Entry:** Open the parent dialog with its existing initial focus and
+  behavior; do not focus `?` on parent opening.
+- **Help entry:** Activate `?` by pointer, Enter or Space. Show the separate
+  panel and move focus to its named scrollable help region, even if the
+  content currently fits.
+- **Help dismissal:** A qualifying key, Close, or an outside click closes
+  help without independently saving or cancelling the draft. Focus and event
+  handling are specified below.
+- **Parent success/cancel/close:** Close help along with the parent and follow
+  the parent's existing save, staged-save, cancel, close and focus-restoration
+  behavior. Never restore focus to a removed help button.
+- **Invalid Save:** Close help, retain the draft and show the existing errors.
+  Let the parent perform its normal invalid-Save focus and visibility behavior;
+  do not override it with help focus restoration.
 
-## Focus Order
+## Focus and keyboard behavior
 
-1. On dialog open, preserve that dialog's existing initial-focus behavior;
-   never focus the help button automatically.
-2. The `?` button participates in ordinary dialog navigation after existing
-   editable controls and before Save/Cancel. Although visually in the header,
-   this avoids making Tab from the initially focused field move backward to
-   the header.
-3. Enter and Space activate/toggle the focused help button. When help is open,
-   Tab or Shift+Tab closes the help surface and continues the dialog's normal
-   forward or backward focus sequence; focus is not trapped in the help
-   surface. This tentative behavior does not yet provide a way to
-   keyboard-scroll longer help; see the unresolved accessibility issue below.
-4. Escape closes help before it can cancel/close the parent dialog. Focus
-   remains on the help button when it remains available.
-5. The dialog remains modal and contains focus. No help interaction moves
-   focus to the background application.
+The following is a proposed precise interpretation of the user's dismissal
+clarification; it does not assert verified Iced or browser event support.
 
-The sequence in item 2 is a proposed default, not approved behavior.
+1. Preserve the parent's existing initial focus and order. The proposed `?`
+   position in keyboard order is after existing editable controls and before
+   Save/Cancel; confirm that this works with each dialog's existing order.
+2. In the open panel, focus starts on the visibly focused, named help region;
+   Tab moves to **Close**. Tab from Close closes help and continues to the
+   next enabled parent control after `?`. Shift+Tab from the region closes
+   help and moves to the enabled parent control before `?`; Shift+Tab from
+   Close returns to the region. Once back in the parent, its normal cycling,
+   choice-list handling and modal containment apply. Parent controls are
+   reached by keyboard only after help closes.
+3. **Navigation/scroll exceptions while help is open:** Tab and Shift+Tab as
+   above; Up, Down, Left, Right, Page Up, Page Down, Home and End (including
+   their normal modifier combinations); and Space or Shift+Space on the help
+   region. Arrow/Page/Home/End keys scroll the help region where applicable;
+   Space scrolls down and Shift+Space up. Enter on the help region moves focus
+   to Close, matching forward navigation. Modifier-only presses (Shift,
+   Control, Alt, Meta) do not dismiss so keyboard chords can be entered.
+   At a scroll boundary these keys do not dismiss, move parent focus, scroll
+   the parent/page, or leak to the background. Horizontal scrolling is needed
+   only when unchanged help content cannot wrap.
+4. On **Close**, Space or Enter activates Close and dismisses help, restoring
+   focus to `?` if it still exists and is enabled. Tab navigation remains as
+   above. Scroll keys on Close scroll the help region, not the parent. This
+   activation takes priority over generic key dismissal and does not also
+   activate the parent.
+5. Any other key press, including Escape and ordinary printable keys, dismisses
+   help and is consumed: it does not type into a parent field or invoke a
+   parent shortcut. Restore focus to `?` if available, otherwise use the
+   parent's existing safe focus target. Thus Escape closes help first; a
+   *subsequent* Escape follows the parent's existing behavior. Existing parent
+   shortcuts remain unchanged after help closes; a shortcut used as a
+   dismissal key must be pressed again.
+6. **Opening-key protection:** the Enter/Space key-down that opens help is
+   used only for opening. Ignore its auto-repeated key-downs and its matching
+   key-up for help dismissal and activation until that physical key is
+   released. Do not treat key-up events as independent dismissal actions.
+   The next fresh key-down follows the rules above. Pointer opening likewise
+   must not treat the opening click/release as an outside click. This is an
+   observable proposal, not a claim about event APIs.
+7. For a key that dismisses help or activates Close, handle the gesture once;
+   suppress further repeats and its matching release from affecting the
+   newly focused parent control. Tab/Shift+Tab exits instead follow ordinary
+   navigation, including normal repeat behavior. Operating-system and
+   browser-reserved shortcuts may not be observable or suppressible; that
+   platform limitation requires verification rather than a universal claim.
+
+## Pointer behavior and focus on dismissal
+
+- Click or touch inside the panel does not dismiss it. Wheel, trackpad,
+  scrollbar drag and touch scrolling scroll help, not the parent; at either
+  boundary they do not chain to the parent or background. The Close button
+  closes help and restores focus to `?`, if still available.
+- A click outside the panel dismisses help **and the same single click**
+  reaches its original target if that target is in the active parent dialog.
+  Do not require a second click or synthesize a second activation. A click on
+  `?` closes help and does not immediately reopen it. The parent's normal
+  control interaction, focus, blur validation and choice behavior apply.
+- If the target is an enabled focusable parent control, its normal pointer
+  focus wins; do not restore `?` over it. If the target is non-focusable
+  parent content and the parent remains open, restore `?` unless the parent's
+  normal response deliberately chooses another focus target. A click on
+  disabled content does not activate it. A click outside both parent and help
+  closes help but is blocked from the background by the existing modal
+  barrier; restore `?` if the parent remains open. Drag/scroll gestures are
+  not outside clicks.
+- A click on Save closes help and runs Save once. Invalid Save retains the
+  draft and uses the parent's existing error/focus behavior; valid Save uses
+  its existing outcome. A click on Cancel or another parent action likewise
+  runs its existing behavior once. If a parent action opens a child modal,
+  close help and let the child take focus and precedence as usual. On parent
+  close, the parent's established focus restoration wins.
 
 ## States
 
-### Initial
-
-- Existing dialog contents and focus behavior are unchanged except that
-  applicable inline help is absent and the top-right `?` button is visible.
-- Help is hidden. No button is shown if the dialog has no help content.
-
-### Editing / Help open
-
-- The dialog remains visible, usable, and unchanged. Help appears as a separate
-  surface outside the dialog outline, preferably aligned to the top-right
-  button and placed to the right of the dialog.
-- Visible validation errors retain their existing red border and actionable
-  text directly below the invalid control. The help surface must not cover an
-  error or replace its wording.
-- Existing help text is copied verbatim; this proposal does not supply or
-  rewrite help copy.
-- The help surface is informational, not another modal. The application
-  remains blocked by the parent dialog as before.
-
-### Invalid
-
-- Blur validation and whole-draft Save validation remain unchanged.
-- If an error is visible when help opens, keep its field border and error text
-  simultaneously visible. Place help on the opposite side or below the
-  dialog if needed to avoid covering it.
-- Correcting the field follows existing validation/revalidation behavior.
-- On invalid Save, retain the draft and preserve the existing first-invalid
-  focus behavior. Whether help remains open after this outcome is unresolved.
-
-### Saving
-
-- Save remains left of Cancel. Help does not commit, stage, or modify values.
-- A valid Save follows the existing success path; the transient help surface
-  closes with the dialog.
-- A failed Save follows the existing invalid path and preserves the draft.
-
-### Cancelling
-
-- Cancel, and any existing Escape-to-cancel behavior after help is dismissed,
-  retain their established semantics.
-- Closing help alone never cancels the parent dialog or discards edits.
-- Child dialogs, if present, continue to take precedence and preserve their
-  existing modality and close behavior.
+| State | Visible result and preservation |
+| --- | --- |
+| Initial | Help hidden; `?` only where help exists. Parent initial focus and non-help content remain as before. |
+| Editing / help open | Separate panel and unchanged help text; focused scroll region and Close. Parent remains visible and usable by pointer; no background interaction. |
+| Invalid | Existing field border and actionable error text remain visible and outside help. Blur and dependent validation remain unchanged; invalid Save closes help, retains all edits and uses existing validation focus. |
+| Saving | Save remains left of Cancel. Help does not save or stage. Parent Save behavior and feedback are unchanged. |
+| Cancelling / parent close | Help closes with parent; existing cancel/close semantics, feedback and focus restoration apply. Help dismissal alone never discards edits. |
+| Space unavailable | Proposed fallback and its unresolved requirement conflict are described below; do not silently cover errors or claim universal fit. |
 
 ## Control Behavior
 
-| Control | Pointer | Keyboard | Validation | Feedback |
-| --- | --- | --- | --- | --- |
-| `?` help button | Click toggles help | Named button; Enter/Space toggles; Escape closes help; Tab releases help and continues | None | Help becomes visible/hidden; dialog values and errors remain unchanged |
-| External help surface | Read existing dialog-specific text; click outside dismisses | No focus trap; Tab/Shift+Tab releases the surface; Escape dismisses | None | Surface closes without changing dialog state |
-| Existing dialog controls | Existing pointer behavior | Existing navigation and choice behavior | Existing blur and Save validation | Existing field/dialog feedback remains visible |
-| Save / Cancel | Existing actions | Existing action order and activation behavior | Existing Save validation; Cancel does not validate | Existing success, failure, and cancel feedback |
+| Control | Pointer | Keyboard | Validation / feedback |
+| --- | --- | --- | --- |
+| `?` | Opens; outside click on it closes | Enter/Space opens; opening key cannot immediately close | Named help control; no draft change |
+| Help region | Read, scroll; inside click stays open | Focused on entry; navigation/scroll exceptions above | Existing help text; visible focus and scroll indication |
+| Close | Closes help | Enter/Space closes, restoring `?` | Does not save, cancel or change validation |
+| Parent controls | Single outside click dismisses help and operates target normally | Reach via specified Tab/Shift+Tab exit; thereafter existing navigation | Existing blur, choice and whole-draft Save validation |
+| Save / Cancel | One click dismisses help and performs original action | Existing activation after returning to parent | Invalid Save preserves draft and errors; Cancel retains existing semantics |
 
-### Choice lists
+## Dialog Layout and fallback
 
-No choice-list behavior changes. An open list retains the established Up/Down
-navigation and Enter confirmation. Tab releases an open choice list as it does
-today. The proposed help surface is closed when focus leaves the help button,
-so it cannot consume choice-list navigation keys.
-
-## Dialog Layout
-
-- Reuse the established fixed-width, content-sized dialog, centralized spacing,
-  panel colors, and pinned action area. Do not allocate dialog content space
-  for help or change the positions of existing controls.
-- The diagram is illustrative, not to scale. It shows a representative
-  **Attributes** dialog: Attribute name, Type, a visible validation error,
-  Save, and Cancel. Sample helper wording is explicitly illustrative.
-- Recommended presentation: a separate dark panel, clearly outside the dialog
-  border, aligned near the `?` button. Keep a visible gap and independent
-  border/background so it cannot be mistaken for dialog content.
-- Recommended placement: right of the dialog when there is room; otherwise
-  flip to the left, then place below the dialog. Keep the parent dialog and
-  its actions in place. Clamp the help panel to the viewport and make long
-  help content independently scrollable. Never overlap visible errors or
-  action buttons; if no safe placement exists, the fallback needs product
-  approval.
-- On narrow or short viewports, the help panel must remain within the viewport
-  and independently scroll; dialog content remains scrollable and its actions
-  remain reachable/pinned under existing rules. Avoid horizontal page
-  overflow.
-- Native and browser targets should have equivalent observable placement,
-  dismissal, validation visibility, and focus order. Exact minimum viewport
-  assumptions and fallback placement require approval and target verification.
-
-## Presentation Recommendation and Alternatives
-
-**Recommend the anchored, non-modal companion panel shown in the SVG.** It
-keeps the dialog's contents, error feedback, and actions visible while making
-the help's separate boundary explicit. Anchoring associates the text with its
-requesting dialog; an independent scroll area can accommodate longer existing
-help without changing dialog height.
-
-- **Separate modal help dialog:** clearer dedicated reading/focus context for
-  long content, but adds another modal layer, moves focus, and risks obscuring
-  the parent dialog and its error. Not recommended for this request.
-- **Tooltip:** less visual weight for very short hints, but less suitable for
-  potentially longer existing help, more vulnerable to clipping, and less
-  dependable for persistent reading. Not recommended unless all existing help
-  is confirmed to be brief.
-- **Unanchored help window:** maximizes placement flexibility but weakens the
-  visual association with the dialog and may be mistaken for another app
-  window. Not recommended.
+- Retain existing fixed dialog width, content-sized height, centralized spacing
+  and capped, scrollable content with reachable actions. No help text is
+  inserted in the parent. Keep the help panel visibly separate, outside the
+  parent outline and within the application viewport.
+- Place right if a usable panel, gap and visible parent fit; otherwise left.
+  Panel height is capped to available viewport height; its help region scrolls
+  independently, with the title and Close button remaining visible. Keep
+  focused controls and visible errors in view; never overlay the parent,
+  validation or actions. Avoid horizontal page overflow.
+- **Recommended, unapproved fallback if neither side fits:** arrange the
+  parent above a separate help panel, shifting the parent upward within the
+  viewport and temporarily reducing its content viewport if necessary.
+  Keep the original parent width, pinned actions, currently visible validation
+  errors and a usable help text viewport plus Close visible; the two content
+  areas scroll independently. Restore the original parent layout on dismissal.
+  This sacrifices stationary placement and visible content area but retains
+  separation and keyboard access. It is a proposal, not an approved exception.
+- If even this arrangement cannot show those essentials, do not overlap or
+  hide validation: recommend leaving help closed and, where space permits,
+  showing an actionable non-obscuring “Enlarge the window to show help”
+  message. This is a genuine
+  limitation: help would not open on request at that size, so it does **not**
+  fully satisfy AC-2/FR-003. Product approval of a minimum supported viewport
+  or a different exception is required; no arbitrary-viewport guarantee is
+  made. Exact dimensions and native/browser feasibility are unverified.
+- Re-evaluate placement when the viewport changes; if the safe arrangement
+  becomes impossible, close help, retain the draft and validation, and offer
+  the same message. Preserve the parent modal barrier and appropriate focus.
 
 ## Accessibility
 
-- Give the button an accessible name such as **Help for Attributes**; do not
-  expose only the `?` glyph as its name. Keep a visible focus indicator.
-- Keep keyboard focus within the parent modal. Provide keyboard dismissal and
-  pointer/keyboard parity; do not require pointer use to read or dismiss help.
-- Associate the help text with its requesting button or expose it through an
-  appropriate named informational region, and announce the open/closed state
-  where supported. These semantics are recommendations, not verified Iced
-  capabilities.
-- Keep validation error text visible and associated with its field through
-  existing behavior; red color is supplemental, not the only error cue.
-- Screen-reader reading order, announcement behavior, semantic association,
-  and focus restoration are unverified on supported native/browser targets.
-  Keyboard behavior alone is not evidence of screen-reader support.
-- **Unresolved keyboard access:** Keeping focus on the button while Tab closes
-  help gives no specified keyboard method to scroll a long help surface or
-  navigate its text. The interaction must be revised and validated before
-  it can satisfy the approved keyboard-access requirement. Alternatives
-  include moving focus into a keyboard-scrollable help region and returning
-  it on dismissal, or retaining focus on the button with an explicit,
-  discoverable help-scroll interaction. Their feasibility and screen-reader
-  behavior in Iced are unverified.
+- Give `?` a meaningful dialog-specific accessible name, e.g. **Help for
+  Attributes**; give the help region a name, provide a visible focus indicator,
+  and retain a clearly labelled **Close** action. Help region and Close belong
+  to the active parent modal's interaction scope, not the background.
+- Provide equivalent pointer and keyboard reading, scrolling and dismissal;
+  keep focus visible while scrolling. Existing error text and field feedback
+  remain visible and do not rely on color alone. Retain existing feedback for
+  save and cancel.
+- Where supported, associate the named region and expanded state with `?`,
+  announce help opening/closing and errors, and expose the region and its
+  scrolling to assistive technology. Semantics, announcements, focus handling
+  and screen-reader access are **unverified** on native and browser targets;
+  keyboard testing alone does not establish screen-reader support.
 
 ## Manual Verification
 
-- **Native:** Open dialogs with and without help. Verify hidden initial help,
-  button presence only where help exists, side-by-side separation, no changed
-  dialog content, unchanged errors, dismissal methods, and unchanged Save and
-  Cancel outcomes.
-- **Browser:** Repeat at wide, narrow, and short viewport sizes; verify the
-  help surface stays inside the viewport, scrolls independently, does not cover
-  errors/actions, and does not send input to background UI.
-- **Keyboard-only:** Verify initial focus; Tab/Shift+Tab order; Enter/Space
-  toggle; Escape dismisses help before parent cancellation; Tab releases help;
-  and choice-list keys continue to work.
-- **Pointer:** Verify button activation, help content readability, outside
-  dismissal, and that interacting with the dialog while help is open does not
-  alter unrelated contents.
-- **Screen reader:** Verify dialog and button names, help text discovery and
-  open/closed announcement, field-error association, modal containment, and
-  unchanged Save/Cancel feedback on each supported target. Do not claim support
-  until tested.
+- **Native:** Open dialogs with and without help; check initial focus, right
+  and left placement, persistent validation, draft, Save/Cancel and nested
+  modal behavior.
+- **Browser and resizing:** Test both side placements, proposed stacked
+  fallback and too-small viewport, including resize while open. Verify
+  independent scrolling, pinned actions, visible errors, no page overflow or
+  background input. Record the actual tested dimensions and limitations.
+- **Keyboard:** Open with Enter and Space, including held-key repeat and key
+  release; verify no immediate dismissal. Test every listed exception, both
+  scroll boundaries, Tab/Shift+Tab exits, Enter/Space on Close, Escape and a
+  printable dismissal key, subsequent parent shortcuts, and focus containment.
+- **Pointer/touch:** Scroll inside and at boundaries; click `?`, Close, an
+  editable field, choice, Save (invalid and valid), Cancel, non-focusable
+  content and background. Verify single target activation, focus, blur
+  validation, modal isolation and preserved draft.
+- **Screen reader:** On each supported target, verify names, reading order,
+  discovery, scrolling, announcements, error associations and focus
+  restoration; record unsupported behavior rather than assuming support.
 
 ## Out of Scope
 
-- Changing help wording/meaning; adding help where none exists; changing any
-  dialog's non-help contents or validation behavior.
-- Reworking save, cancel, child-dialog, choice-list, or modal semantics.
-- Implementation, Iced architecture, or claims about platform capabilities.
+Changing help wording, adding help to dialogs without it, changing parent
+validation or save semantics, implementation, architecture, and unverified
+claims of Iced or screen-reader support.
 
-## Approval Questions
+## Remaining Approval Questions
 
-These are material design choices. The defaults below are recommendations,
-not decisions made on the user's behalf.
+1. Approve the stacked, non-overlapping fallback and its tradeoff of temporarily
+   moving/resizing the parent content viewport?
+2. What minimum viewport should be supported, or what alternative should apply
+   when even the stacked layout cannot show help without concealing validation?
+   The suggested enlargement message cannot meet AC-2 at those sizes.
 
-1. **Presentation:** Approve the recommended non-modal, anchored companion
-   panel (separate border, right of dialog where possible, then left/below),
-   rather than a separate modal help dialog or an unanchored help window?
-2. **Dismissal/focus:** Approve toggle by `?`, Escape-first dismissal,
-   outside-pointer dismissal, and Tab/Shift+Tab closing help while continuing
-   modal navigation? The recommendation omits a separate **Close help**
-   control; approve that, or should the panel include one?
-3. **Save failure:** If help is open when Save validation fails, should help
-   remain open (recommended: yes, because the user did not dismiss it) or
-   close while the error receives focus?
-4. **Small viewport:** Approve right → left → below placement with independent
-   scrolling, while keeping the dialog stationary and actions/errors
-   unobscured? What is the minimum supported viewport if this cannot fit?
-5. **Focus/accessibility:** Approve placing `?` after editable controls and
-   before Save/Cancel in keyboard order? How should focus and keyboard
-   scrolling work for long help: a focusable help region, or a discoverable
-   scrolling interaction while focus remains on the button? The original
-   Tab-to-close proposal needs revision to ensure keyboard access. Should the
-   panel include a Close button? Screen-reader discovery and announcement must
-   be verified before claiming support.
+The user approved the proposal as discussed, not the newly recommended fallback.
+Resolve the fallback and its conflict with AC-2 before architecture or
+implementation.
 
-## Reused Patterns and Limits
+## Reused patterns and limits
 
-- The shared dialog layout, modal focus/navigation, action ordering, panel
-  palette, field spacing, and validation presentation are grounded in
-  `src/ui/components/stdwidget_dialog.rs`,
-  `src/ui/components/stdwidget_attribute_editor.rs`, and
-  `src/ui/style.rs`.
-- The existing dialog rules are in
-  `.github/skills/dialog-rules/SKILL.md`; the related staged-draft UX precedent
-  is `specs/006-initial-empty-attributes-draft/ux.md`.
-- No existing dialog help-icon or external-help presentation was located in
-  the inspected Rust UI. This proposal therefore recommends a new visible
-  presentation while reusing existing dialog conventions.
-- The SVG is a proposal illustration, not a screenshot or implemented UI.
-  Native/browser behavior and accessibility semantics remain unverified.
+Dialog rules: `.github/skills/dialog-rules/SKILL.md`. Existing dialog layout,
+scoped navigation, focus and scroll tests: `src/ui/components/stdwidget_dialog.rs`;
+editor validation, nested behavior and tests:
+`src/ui/components/stdwidget_attribute_editor.rs`; dimensions and spacing:
+`src/ui/style.rs`; staged-draft precedent:
+`specs/006-initial-empty-attributes-draft/ux.md`. These establish conventions,
+not proof that the proposed external surface or accessibility behavior works.
