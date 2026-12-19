@@ -14,6 +14,10 @@ the help Element only when its reading area and pinned Close action fit, and
 has layout/draw tests. It remains an unwired layout component: no visible help
 control, production composition, event routing or user-visible help has been
 implemented.
+T-02's next bounded interaction-routing tests are now intentionally red:
+real help Close and pointer-focused child text input receive no messages,
+and the viewport modal barrier does not capture a lower parent click.
+No implementation or live application composition was changed.
 The former detailed safe-fit oracle is historical, unapproved and not a gate.
 Optional unavailable-help feedback is omitted as an engineering default, not a
 separately user-approved status behavior. Implementation may use the simplest
@@ -118,6 +122,35 @@ results, limitations, and the next integration gate are in
 layout/draw slice (`9d15d5d^..bdd05b9`). The six focused composite tests,
 formatting, and diff checks passed. Left-only placement, event routing,
 integration, and manual verification remain unverified.
+
+## T-02 interaction-routing red (2026-12-19)
+
+On branch `007-external-dialog-help`, starting at HEAD `9ad147c` with a clean
+worktree, three adjacent widget tests now exercise production
+`MeasuredComposite`, real shared dialog panels/actions (actual Iced buttons),
+a real `text_input`, the child's existing `opaque` boundary, measured
+`Tree`/`Layout`, pointer press/release and `Shell`.
+`$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder measured_composite`
+compiled and ran: **7 passed, 2 failed, 197 filtered out, exit 101**.
+The Close test receives `[]` instead of `[HelpClose]`. The child/modal test
+observes `([], false, [false, false])` instead of
+`([ChildEdit("Y")], true, [true, true])`: no edit, no keyboard capture, and
+neither parent-click event captured. Geometry preconditions passed.
+The no-fit input guard passes already and is not new-behavior red evidence.
+All six existing layout/draw tests still pass; none were weakened or removed.
+
+**Next bounded step:** implement real composite `update` delegation to visible
+help and the active child, with a viewport modal capture boundary preventing
+lower parent input and no dispatch to suppressed help. Keep it unwired until
+operation/overlay/Task delegation and actual viewport integration are proved.
+This is a widget-routing prerequisite, not full application integration,
+help dismissal state, domain commit, resize-message or accessibility evidence.
+See [test-first.md](./test-first.md#t-02-real-interaction-routing--red-only-2026-12-19).
+
+The full binary suite (`CARGO_INCREMENTAL=0`, `cargo test --bin wbs-builder
+--quiet`) ran **204 passed, 2 intended failures**, exit 101. Formatting and
+diff whitespace checks passed; editor diagnostics report no errors.
+Production code and visible application behavior were not changed.
 
 ## Acceptance Criteria Summary
 
@@ -282,11 +315,12 @@ layout. This design resolution does not claim layout, native/browser or
 accessibility verification. No async request counter is needed unless a real
 delayed effect is added later.
 
-**Next Step**: T-02 is the separate
-measured viewport composition and production Yes/No control/panel slice. Keep the T-01 lifecycle
-evidence distinct from rendering and fit evidence. Do not start another slice
-until the agreed step is authorized; do not infer fit from a viewport threshold
-or claim feature completion.
+**Next Step**: Make the T-02 real widget interaction-routing reds green with
+the smallest coherent modal delegation fix, then separately prove operation,
+overlay and typed Task routing before wiring the viewport composition and
+production Yes/No controls. This turn stops at red with no implementation or
+commit. Keep T-01 lifecycle, measured layout and widget-routing evidence
+distinct; do not infer fit from a viewport threshold or claim feature completion.
 
 Residual risks are engineering verification items, not unresolved product
 approvals: prove Iced/event/routing, resize and modal behavior; verify native

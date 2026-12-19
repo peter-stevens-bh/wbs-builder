@@ -8,6 +8,8 @@ Boolean request/close lifecycle and invalid-Save regression are green, with
 the review fix reviewed without further findings; the lifecycle remains unwired to visible help.
 The former gate language below is superseded by the approved
 implementation direction and production-connected plan in [plan.md](./plan.md).
+Current T-02 interaction-routing work is **red only**, recorded below; no
+production implementation or application composition changed in this step.
 
 ## Scope and evidence boundary
 
@@ -291,6 +293,101 @@ Left-only placement and all user-facing interaction remain unverified.
   complete event, operation, overlay and Task routing before adding a visible
   `?` or removing inline copy. Resize behavior, platform/accessibility
   support, and the visible feature remain separate unverified gates.
+
+## T-02 real interaction routing — red only (2026-12-19)
+
+**Starting point:** branch `007-external-dialog-help`, HEAD `9ad147c`, clean
+worktree. Read the approved abstract, architecture, plan, T-02 tasks and UX,
+the production composite, actual shared panel/action and modal/opaque
+composition, and existing Iced event/layout tests. The production composite
+has layout/draw but inherits no-op `Widget::update`; it is not app-wired.
+
+**Observable contract and smallest surface:** tests beside the existing
+composite tests in `src/ui/components/stdwidget_dialog_help.rs`. Construct
+production `MeasuredComposite` with real shared parent/child/help panels,
+real action buttons and real text input. Use a real `Tree`, current
+`layout::Limits`, absolute measured `Layout` bounds, Iced left-button
+press/release, keyboard input and `Shell` with `clipboard::Null`.
+The renderer `()` follows the repository's headless widget-test convention.
+Use the actual child's `opaque` panel boundary; do not wrap the whole test
+in a fake barrier or implement any test-only routing.
+
+1. **Visible help click:** at a measured safe wide layout, assert nonzero
+   panel/reading/Close bounds and contained Close; click Close's actual
+   center. Expect exactly `[HelpClose]`, with press and release captured.
+   `measured_composite_click_on_visible_help_emits_close_once` compiles and
+   fails at the message assertion: actual `[]`, expected `[HelpClose]`.
+2. **Active child plus lower parent isolation:** pointer-focus the measured
+   real child input, send a real `KeyPressed` with text `Y`, then click
+   measured parent Save. Assert that Save is inside the parent but its center
+   is outside the child. Expect exactly one `ChildEdit("Y")`, no Save/Close,
+   keyboard capture and both lower-parent pointer events captured by the
+   viewport modal boundary. The combined observable assertion reports all
+   missing routing, rather than allowing a no-message modal assertion to
+   pass with a dead child.
+   `measured_composite_child_input_works_and_modal_barrier_blocks_parent_action`
+   compiles and fails: actual `([], false, [false, false])`, expected
+   `([ChildEdit("Y")], true, [true, true])`.
+3. **No-fit negative guard:** same production Tree is laid out wide, then
+   at actual no-fit limits. Assert zero-sized help; click the former Close
+   location and the suppressed node origin in the current viewport. Expect
+   no messages. The
+   `measured_composite_no_fit_help_cannot_receive_click_at_previous_close_position`
+   test already passes under the inherited no-op update. It is independently
+   executable suppression input coverage, **not red evidence** and not
+   proof that visible routing works.
+
+**Fixture corrections, not intended red:** the first help run reached a
+missing panel-column precondition because the headless renderer leaves a
+text-only reading area zero-height. Added ordinary `Space` in the real help
+content, as the existing panel layout fixtures do. The first child run used
+an extra opaque layout level; inspected installed Iced's actual helper and
+corrected traversal because `opaque` delegates layout unchanged. Neither
+fixture failure is counted as feature red. No production code was modified.
+Final geometry preconditions pass before the intended routing assertions.
+
+**Commands actually run (PowerShell, `CARGO_INCREMENTAL=0`):**
+
+```text
+$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder measured_composite_click_on_visible_help_emits_close_once
+$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder measured_composite_child_input_works_and_modal_barrier_blocks_parent_action
+$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder measured_composite_no_fit_help_cannot_receive_click_at_previous_close_position
+$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder measured_composite
+```
+
+The individual intended Close and child reds each ran 1 test: 0 passed,
+1 failed, 205 filtered out, exit 101. No-fit ran 1 passed, 205 filtered out,
+exit 0. After formatting and the final combined capture assertion, the
+bounded composite suite compiled and ran **7 passed, 2 failed, 197 filtered
+out, exit 101**. The exact child red above is from that final run. All six
+existing composite layout/draw tests still pass; none were removed, weakened
+or changed. The only Rust changes are tests and their supporting fixture.
+
+**Broader verification:** `$env:CARGO_INCREMENTAL='0'; cargo test --bin
+wbs-builder --quiet` compiled and ran all 206 tests: **204 passed, 2 failed,
+0 filtered out, exit 101**. Only the two intended routing reds failed, with
+the same observations above. `$env:CARGO_INCREMENTAL='0'; cargo fmt --check`
+and `git --no-pager diff --check` passed (exit 0). The editor problems check
+found no errors in the changed Rust file. There is no green implementation
+result; the unchanged production application has no newly exposed UI.
+
+**Handoff, no implementation in this turn:** software engineering should
+implement the smallest coherent production `update` delegation for visible
+help and the active child, preserve child capture and one-shot delivery,
+capture lower-layer pointer input at the composite's viewport modal boundary,
+and never update suppressed help. Then rerun the exact focused tests and
+relevant suite. Keep the component unwired until operation, overlay and typed
+Task delegation are verified separately and the real active child is lifted
+into the viewport seam. No fake disabled UI or permanent-closed affordance.
+
+**Evidence limits:** generic test messages are actual button/input emissions,
+not the app's Boolean/definitions/workspace mappings. These tests do not prove
+Request/Close owner state transitions, outside-click help dismissal, mapped
+Tasks, focus operations, overlays, domain commits, app resize ingress or live
+Yes/No composition. No new fit threshold or status decision is needed.
+Native/browser interaction, keyboard dismissal/navigation, focus/scroll and
+screen-reader behavior still need separate verification. No manual session,
+implementation or commit was performed.
 
 ## Later focused test map
 

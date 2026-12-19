@@ -5,6 +5,9 @@ regression pass; the fix passed review. T-02's first measured-layout slice is
 implemented and tested, but remains unwired and is not visible help or feature
 completion. Viewport composition, event routing, and user-facing behavior
 remain pending. Task order is dependency order.
+The next T-02 widget-routing step has two compiled, intentionally failing
+tests over real production Elements and Shell events; no implementation
+change or application wiring accompanies this red-only step.
 
 The code-reviewer found no correctness findings in the measured layout/draw
 slice and reran its six focused tests. This review does not cover the
@@ -15,7 +18,7 @@ unimplemented integration or interaction routing.
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Request/Close and invalid-Save closure green; P2 fix reviewed; UI/layout absent |
-| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Measured layout/draw slice green; unwired; viewport composition and event/Task routing pending |
+| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Layout/draw green; real Close and child/modal widget-routing tests red; unwired; viewport/operation/overlay/Task integration pending |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |
@@ -126,6 +129,41 @@ instructions until the panel is fully usable. The current component has no
 input, focus, async, overlay, or root resize routing; its layout and draw tests
 are not visible-feature, interaction, resize-event, or accessibility
 completion.
+
+**Immediate red-only prerequisite (2026-12-19):** Three tests were added
+beside the existing composite tests, without changing production code:
+
+- `measured_composite_click_on_visible_help_emits_close_once`: a real,
+  measured, visible help action receives pointer press/release; expect
+  exactly `[HelpClose]` and both events captured. Observed red: `[]`.
+- `measured_composite_child_input_works_and_modal_barrier_blocks_parent_action`:
+  pointer-focus a real child text input, type `Y`, then click a real lower
+  parent Save outside the child. Expect only `[ChildEdit("Y")]`, keyboard
+  capture, and both blocked parent-click events captured. Observed red:
+  `([], false, [false, false])` versus
+  `([ChildEdit("Y")], true, [true, true])`.
+- `measured_composite_no_fit_help_cannot_receive_click_at_previous_close_position`:
+  use the same Tree across actual wide→no-fit layout, then probe the old Close
+  position and suppressed node origin. No action is emitted. Already passes
+  under default no-op routing; negative guard only, not new-behavior evidence.
+
+The composite receives the actual opaque child panel as in the existing
+nested dialog, but no test-only full-viewport barrier masks missing routing.
+The composite must own the viewport barrier. Actual parent Save geometry
+is in the viewport and outside the active child. Shared panels contain
+real buttons, not synthetic fitting flags or event-emitting fake widgets.
+With `CARGO_INCREMENTAL=0`, `cargo test --bin wbs-builder measured_composite`
+compiled: **7 passed, 2 failed, 197 filtered out, exit 101**; the six unchanged
+layout/draw tests pass. Exact evidence is in [test-first.md](./test-first.md).
+The full binary suite ran 204 passed and only these 2 intended failures.
+Formatting and diff whitespace checks passed; no editor errors were reported.
+
+**Smallest next fix, not implemented here:** delegate `update` to visible
+help and the active child using matching Tree/Layout nodes; retain capture
+and single message delivery; consume lower parent pointer input at the
+viewport modal boundary; skip suppressed help. Re-run these tests before
+operation/overlay/Task routing and live viewport recomposition. Do not expose
+a `?`, remove inline instructions, or mark T-02 complete from widget tests.
 
 The concrete **design** blocker is resolved and this bounded layout slice is
 implemented, but T-02 remains in progress. T-01's Request/Close and

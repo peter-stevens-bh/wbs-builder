@@ -462,6 +462,249 @@ mod tests {
         let close = actions.children().last().expect("Close action").bounds();
         (panel, reading, close)
     }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Interaction {
+        ParentSave,
+        ChildEdit(String),
+        ChildSave,
+        HelpClose,
+    }
+
+    type InteractionElement = Element<'static, Interaction, Theme, ()>;
+
+    fn interaction_composite() -> InteractionElement {
+        let parent = stdwidget_dialog::panel(
+            stdwidget_dialog::DEFINITIONS_SCOPE,
+            720.0,
+            520.0,
+            column![text("Attributes"), Space::new().height(250)],
+            row![
+                Space::new().width(iced::Fill),
+                stdwidget_dialog::action("Save", Interaction::ParentSave, true)
+            ],
+        );
+        let child = stdwidget_dialog::panel(
+            stdwidget_dialog::BOOLEAN_SCOPE,
+            480.0,
+            520.0,
+            column![
+                text("Yes/No settings"),
+                iced::widget::text_input("Default", "")
+                    .on_input(Interaction::ChildEdit)
+                    .width(iced::Fill)
+            ],
+            row![
+                Space::new().width(iced::Fill),
+                stdwidget_dialog::action("Save", Interaction::ChildSave, true)
+            ],
+        );
+        let help = stdwidget_dialog::panel(
+            "boolean-help",
+            320.0,
+            520.0,
+            column![
+                text("Yes/No help"),
+                text("Use Yes or No."),
+                Space::new().height(48)
+            ],
+            row![
+                Space::new().width(iced::Fill),
+                stdwidget_dialog::action("Close", Interaction::HelpClose, false)
+            ],
+        );
+        // Use the real child's opaque panel boundary, as the existing nested
+        // modal does. The viewport barrier must be supplied by the composite's
+        // routing, not a test wrapper that hides missing production routing.
+        Element::new(MeasuredComposite::new(
+            parent,
+            iced::widget::opaque(child),
+            help,
+        ))
+    }
+
+    fn interaction_node(
+        composite: &mut InteractionElement,
+        tree: &mut Tree,
+        viewport: Size,
+    ) -> layout::Node {
+        composite
+            .as_widget_mut()
+            .layout(tree, &(), &layout::Limits::new(Size::ZERO, viewport))
+    }
+
+    fn send_interaction(
+        composite: &mut InteractionElement,
+        tree: &mut Tree,
+        node: &layout::Node,
+        event: iced::Event,
+        cursor: mouse::Cursor,
+        messages: &mut Vec<Interaction>,
+    ) -> bool {
+        let mut shell = iced::advanced::Shell::new(messages);
+        composite.as_widget_mut().update(
+            tree,
+            &event,
+            Layout::new(node),
+            cursor,
+            &(),
+            &mut iced::advanced::clipboard::Null,
+            &mut shell,
+            &Rectangle::with_size(node.size()),
+        );
+        shell.is_event_captured()
+    }
+
+    fn click_interaction(
+        composite: &mut InteractionElement,
+        tree: &mut Tree,
+        node: &layout::Node,
+        point: iced::Point,
+        messages: &mut Vec<Interaction>,
+    ) -> [bool; 2] {
+        [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ]
+        .map(|event| {
+            send_interaction(
+                composite,
+                tree,
+                node,
+                iced::Event::Mouse(event),
+                mouse::Cursor::Available(point),
+                messages,
+            )
+        })
+    }
+
+    #[test]
+    fn measured_composite_click_on_visible_help_emits_close_once() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let node = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0));
+        let help = Layout::new(&node).children().nth(2).expect("help");
+        let (panel, reading, close) = help_controls(help);
+        assert!(has_area(panel) && has_area(reading) && has_area(close));
+        assert!(inside(close, panel));
+        let mut messages = Vec::new();
+        let captured = click_interaction(
+            &mut composite,
+            &mut tree,
+            &node,
+            close.center(),
+            &mut messages,
+        );
+        assert_eq!(
+            messages,
+            [Interaction::HelpClose],
+            "a visible real Close button must receive one press/release through the composite"
+        );
+        assert_eq!(captured, [true, true]);
+    }
+
+    #[test]
+    fn measured_composite_child_input_works_and_modal_barrier_blocks_parent_action() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let node = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0));
+        let mut layouts = Layout::new(&node).children();
+        let parent = layouts.next().expect("parent");
+        let child = layouts.next().expect("opaque child");
+        assert!(has_area(layouts.next().expect("help").bounds()));
+        let parent_save = help_controls(parent).2;
+        // Iced's opaque helper delegates layout unchanged (no wrapper node).
+        let input = child
+            .children()
+            .next()
+            .expect("panel column")
+            .children()
+            .next()
+            .expect("reading container")
+            .children()
+            .next()
+            .expect("scrollable")
+            .children()
+            .next()
+            .expect("content column")
+            .children()
+            .nth(1)
+            .expect("real text input")
+            .bounds();
+        assert!(has_area(input) && inside(input, child.bounds()));
+        assert!(inside(parent_save, parent.bounds()));
+        assert!(!child.bounds().contains(parent_save.center()));
+        let mut messages = Vec::new();
+        click_interaction(
+            &mut composite,
+            &mut tree,
+            &node,
+            input.center(),
+            &mut messages,
+        );
+        let key = iced::keyboard::Key::Character("Y".into());
+        let typed = send_interaction(
+            &mut composite,
+            &mut tree,
+            &node,
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyY),
+                location: iced::keyboard::Location::Standard,
+                modifiers: iced::keyboard::Modifiers::empty(),
+                text: Some("Y".into()),
+                repeat: false,
+            }),
+            mouse::Cursor::Available(input.center()),
+            &mut messages,
+        );
+        let blocked = click_interaction(
+            &mut composite,
+            &mut tree,
+            &node,
+            parent_save.center(),
+            &mut messages,
+        );
+        assert_eq!(
+            (messages, typed, blocked),
+            (vec![Interaction::ChildEdit("Y".into())], true, [true, true]),
+            "child input must edit/capture once; the viewport modal barrier must consume the lower parent click without Save"
+        );
+    }
+
+    #[test]
+    fn measured_composite_no_fit_help_cannot_receive_click_at_previous_close_position() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let wide = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0));
+        let (_, _, close) = help_controls(Layout::new(&wide).children().nth(2).expect("help"));
+        assert!(has_area(close));
+        // Move to a genuine no-fit layout using the same production Tree.
+        let narrow = interaction_node(&mut composite, &mut tree, Size::new(600.0, 240.0));
+        assert_eq!(narrow.children()[2].size(), Size::ZERO);
+        let mut messages = Vec::new();
+        click_interaction(
+            &mut composite,
+            &mut tree,
+            &narrow,
+            close.center(),
+            &mut messages,
+        );
+        // Also probe the suppressed node's origin inside the current viewport.
+        click_interaction(
+            &mut composite,
+            &mut tree,
+            &narrow,
+            iced::Point::new(1.0, 1.0),
+            &mut messages,
+        );
+        assert!(
+            messages.is_empty(),
+            "suppressed help must not emit Close or leak a dialog action"
+        );
+    }
+
     #[test]
     fn measured_composite_places_help_right_without_changing_dialog_geometry() {
         let viewport = Size::new(1600.0, 900.0);
