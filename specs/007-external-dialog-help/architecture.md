@@ -34,17 +34,22 @@ unverified.
   and `FocusableAction` implement existing focus and validation conventions.
   `FocusableAction` handles Space, while existing Enter navigation is handled
   separately; Enter activation of `?` is not established by this wrapper.
-- Existing candidate help includes shortcut instructions in
-  `stdwidget_attribute_editor.rs`, the confirmation's navigation hint, and
-  explanatory/instructional text in `stdwidget_{boolean,choice,date,integer,number}_settings.rs`.
-  Some date text is conditional and example text is computed; `about_panel`
-  and `stdwidget_value_editor.rs` also contain explanatory or read-only text.
-  These are **candidates, not an approved content inventory**: determine
-  which text is help versus essential content with product/UX before migration.
-  Preserve exact wording, conditions, and meaning of anything classified as
-  help; do not remove examples, labels, validation, or non-help content by
-  inference. No current reusable help registry was found in the inspected
-  components.
+- The user-approved classification in
+  [help-inventory.md](./help-inventory.md) covers instructional text in
+  Attributes and Yes/No, Choice, Integer, Number and Date settings, including
+  shortcuts and staged-save guidance. Preserve the wording and meaning.
+  Date's base instructions apply in other settings states; custom-format
+  pattern/example instructions remain conditional on `DateFormat::Custom`.
+  The classification excludes the entire removal confirmation (including
+  cancellation instructions), About, value editors, inline Text/Currency
+  settings and native file-picker/import UI. Keep confirmation consequences,
+  About content, validation, labels and placeholders visible and unchanged.
+  This is approval to migrate the classified text, not evidence that it has
+  moved or that help UI exists. For a bounded preparation step, the existing
+  Yes/No copy in `stdwidget_boolean_settings.rs::State::view` can be made a
+  single component-local source consumed by that same view and eventual help;
+  no broader copy registry is proposed. No current reusable help registry
+  was found in the inspected components.
 - The agreed outcome includes right, left, then separate stacked-below;
   no unsafe panel; close on unsafe resize; long help scrollable with focus
   in the region and Close; preserve initial focus, draft, validation and
@@ -60,23 +65,24 @@ App (window events, platform subscription)
   WorkspaceState (project; active top-level modal; root coordination)
     definitions_draft / value_editor draft / About
       active dialog's help state and dialog-specific help content
-      [definitions: active settings or confirmation child has its own help state]
+      [definitions: only approved settings children have help; confirmation is excluded]
     viewport-sized modal surface (parent barrier + active dialog + help)
 ```
 
 Recommend a small reusable **dialog-help controller plus viewport-level modal
-composition**, used only where content exists. Help belongs to its active
-dialog instance, not a global singleton or the project model. Child dialog
-state owns child help; the parent routes semantic events and owns modal
-precedence. About or a value dialog needs equivalent local ownership only if
-its content is confirmed as help. Keep domain validation and staged edits in
-their current owners. A single shared layout/event adapter can be generic over
-local messages; it must not import parent message enums.
+composition**, used only for the six approved dialog types. Help belongs to
+its active dialog instance, not a global singleton or the project model. Child
+dialog state owns child help; the parent routes semantic events and owns modal
+precedence. The removal confirmation, About, value editors, inline
+Text/Currency settings and native file-picker/import UI remain excluded and
+receive no help affordance. Keep domain validation and staged edits in their
+current owners. A single shared layout/event adapter can be generic over local
+messages; it must not import parent message enums.
 
 | State | Owner and initial value | Mutations / invalidation and reset |
 | --- | --- | --- |
 | Project data, dialog draft, touched/errors | Existing workspace, editor and child states; existing initialization | Existing edit, blur, dependent validation, Save and Cancel. Help never commits or clears them. Invalid Save closes help and retains errors/draft; parent handles focus. |
-| Help content / availability | Dialog view/state; optional dialog-specific descriptor, absent unless confirmed | Read-only view input; dynamic conditional content follows existing draft. No `?` for absent content. Removing content invalidates open/pending help. |
+| Help content / availability | Approved dialog component; immutable content follows existing conditions (including Date `DateFormat::Custom`) | Read-only view input. The approved six dialog types have help content; excluded dialogs do not. Removing content invalidates open/pending help. |
 | Help phase and placement | Each active dialog's help controller: `Closed` initially; proposed `Checking(token)` and `Open(placement, token)` | Request starts a check, valid result opens; Close, qualifying key, outside click, invalid Save, parent/child transition, unavailable content or unsafe layout closes. Parent close/cancel drops controller. No help work mutates project data. |
 | Geometry snapshot and visibility | Controller stores only last measured snapshot plus generation; unknown initially | Invalidate on viewport, dialog/validation/content/scroll/layout changes. Snapshot must cover viewport, parent and actions, and the portions of validation actually visible before help; stale/unknown data is never proof of a safe fit. |
 | Gesture/focus bookkeeping | Active help controller, empty initially | Track the opening physical key/release and qualifying dismissal gesture as needed; clear on release, focus loss or dialog teardown. Help focus target/scroll position are widget state where possible; IDs are stable and instance-scoped. |
@@ -290,7 +296,9 @@ accessibility support**.
   `src/view.rs`, `src/app.rs`, `src/app/events.rs`, and
   `src/app/workspace/definitions_editor.rs`: viewport composition, typed
   routing, event ordering and Task mapping. Other dialogs change only if
-  their help content is confirmed.
+  they are among the six approved dialog types; the removal confirmation,
+  About, value editors, inline Text/Currency settings and native file-picker
+  remain excluded.
 - Existing `src/ui/style.rs`: approved shared styles and layout inputs; no
   fabricated help-fit threshold in this proposal. Constitutional viewport
   support remains a separate requirement to verify on both targets.
@@ -305,19 +313,34 @@ task list and not authorization to implement**.
    left, then below, or none. This selector does not measure/classify fit,
    render UI, or decide unavailable-help feedback; that unresolved feedback
    decision does not block this isolated policy step.
-2. Separately, after the applicable UX/product gates, agree on content
-   inventory, conditional wording, and safe-fit/usability criteria. Verify
-   unchanged text, dialogs without help, and current validation and focus
-   baseline. Then validate any fit evaluator using agreed measured geometry;
-   prove viewport measurement and prospective layout, including resize and
-   visible validation, on both targets before adopting them.
-3. Verify one nested settings dialog end to end: own controller, rendering,
+2. Prepare one approved dialog's copy without changing its UI: for Yes/No,
+   add a component-local immutable source for the two existing instructional
+   strings in `stdwidget_boolean_settings.rs::State::view`; keep rendering
+   both strings inline, in their current order and style, from that source.
+   The component module owns this immutable copy; the existing view and
+   eventual help view consume the same source, not duplicates. Test-first
+   contract: assert the source returns those two exact strings in order, and
+   keep the existing view's text-widget order, styling and layout while
+   switching it to consume that source. This adds no mutable state, messages,
+   Tasks, subscriptions or routing boundary. It does not remove visible text,
+   add an icon, or decide unavailable-help feedback. This step is independently
+   useful because it creates an immediately used single source of truth for
+   approved copy without requiring the gated help UI; it does not require a
+   new generic content registry or unverified widget-tree test API.
+3. Separately, after the applicable UX/product gates, agree on safe-fit and
+   usable-panel criteria. Verify unchanged copy, excluded dialogs, validation
+   and focus baseline. Then validate any fit evaluator using agreed measured
+   geometry; prove viewport measurement and prospective layout, including
+   resize and visible validation, on both targets before adopting them.
+4. Verify one nested settings dialog end to end: own controller, rendering,
    typed mappings, blur/focus task preservation, active-instance guards,
    modal barrier and invalid Save. Separately exercise event capture and
    single pointer delivery; return infeasible UX details for decision.
-4. Extend only to confirmed help-bearing dialogs, including top-level,
-   confirmation and no-help cases as applicable; retain each existing
-   save/cancel and focus path. Verify native, wasm/browser and accessibility.
+5. Extend only to the six approved help-bearing dialogs, retaining each
+   existing save/cancel and focus path. Verify the removal confirmation,
+   About, value editors, inline Text/Currency settings and native file-picker
+   remain unchanged and have no help icon. Verify native, wasm/browser and
+   accessibility.
 
 ## Risks and open decisions
 
@@ -336,9 +359,10 @@ task list and not authorization to implement**.
   named, scrollable screen-reader region, accessible `?`, or announcements.
   Validate native and browser assistive technology; escalate unsupported
   approved behavior.
-- **Medium — fit criteria and content inventory:** exact panel dimensions,
-  usable region and visual treatment remain UX/product decisions. Classify
-  instructional versus non-help/conditional content; no arbitrary
+- **Medium — fit criteria and copy preservation:** exact panel dimensions,
+  usable region and visual treatment remain UX/product decisions. The
+  inventory classification is approved, but migration must preserve its
+  exact copy, exclusions and conditional Date behavior; no arbitrary
   help-fit threshold, missing wording or extra icon may be assumed.
 - **Open product decision — unavailable-help feedback:** whether/how to
   present it remains unresolved for both activation and resize closure.

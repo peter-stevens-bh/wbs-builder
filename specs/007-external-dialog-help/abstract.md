@@ -136,23 +136,31 @@ undecided.
 | Stage 6 selector review | The code-reviewer reviewed commit `564fc96` against its parent and reran the targeted selector test: 1 passed. No high-confidence correctness findings. Iced routing, Tasks, modal isolation and transactional behavior were not applicable to this isolated unwired selector. | pass — bounded selector review only |
 | Product/UX help inventory | On 2026-12-19 the user explicitly approved the classifications in [help-inventory.md](./help-inventory.md): move instructional text—including shortcuts and staged-save guidance—from Attributes and Yes/No, Choice, Integer, Number and Date settings to external help, preserving wording and conditional Date custom-format behavior. Exclude the entire removal confirmation, About, value editors, inline Text/Currency settings and native file picker. Keep confirmation consequences, validation errors and About content visible. Source/UI remains unchanged; no migration is claimed. | classification approved; implementation not performed |
 
-**Next Gate**: The inventory classification is approved. A narrow, internal
-content-preparation step can proceed without rendering user-visible help or
-choosing unavailable-help feedback, provided it only prepares the approved
-copy/conditions and does not change application UI. User-visible UI
-integration remains gated: neither showing nor omitting unavailable-help
-feedback is approved, safe-fit geometry and usable-panel criteria are not
-approved, and placement feasibility/accessibility remain unverified. The
-architecture proposal contains earlier candidate-only inventory language and
-must be reconciled with this approved classification before it is relied on
-for implementation. The reviewed selector is green and production-compiled
-but not wired to an event or dialog; it does not classify candidates, define
-safe-fit geometry, render or change UI, or decide unavailable-help feedback.
-Plan created and Tasks created remain unchecked. The 17-inch minimum physical
-screen diagonal and 1280 x 720-or-larger logical viewport support on native
-Windows and browser are separate requirements; record the two measurements
-independently for each target. Feature-specific verification on either target
-has not been performed;
+**Next Gate**: The inventory classification is approved. The smallest useful
+internal content-preparation step is to make the two existing Yes/No
+instructional strings in `stdwidget_boolean_settings.rs::State::view` a
+component-local immutable source used by the current view and, later, the
+external help view. A test-first contract checks the exact strings and order;
+the current inline rendering, order, style and layout remain unchanged. This
+step adds no UI, icon, mutable help state or routing/effect behavior, and does
+not choose unavailable-help feedback. It is an architecture recommendation,
+not evidence that Rust/tests changed or a plan/tasks were created.
+
+User-visible UI integration remains gated: neither showing nor omitting
+unavailable-help feedback is approved, safe-fit geometry and usable-panel
+criteria are not approved, and placement feasibility/accessibility remain
+unverified. The inventory distinctions must remain exact: migrate the
+approved instructional text in Attributes and Yes/No, Choice, Integer, Number
+and Date settings; preserve the conditional Date custom-format behavior; and
+exclude the entire removal confirmation, About, value editors, inline
+Text/Currency settings and native file-picker/import UI. The reviewed selector
+is green and production-compiled but not wired to an event or dialog; it does
+not classify candidates, define safe-fit geometry, render or change UI, or
+decide unavailable-help feedback. Plan created and Tasks created remain
+unchecked. The 17-inch minimum physical screen diagonal and 1280 x 720-or-
+larger logical viewport support on native Windows and browser are separate
+requirements; record the two measurements independently for each target.
+Feature-specific verification on either target has not been performed;
 neither requirement establishes help safe-fit, no safe-fit threshold is
 defined, and no verification pass is claimed. Approval evidence is recorded in
 [spec.md](./spec.md#approval); committed product scope evidence is
