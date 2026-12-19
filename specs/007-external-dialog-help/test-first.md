@@ -1,0 +1,150 @@
+# Stage 4 — Test-first definition
+
+**Feature:** [external-dialog-help](./spec.md)
+**Branch:** `007-external-dialog-help`
+**Status:** Definition only; no Rust test or application code created, and no
+test run. This document does not approve implementation or resolve any open
+product, UX, or specification gate.
+
+## Scope and gate
+
+This definition follows the user-approved Stage 3 architecture
+([architecture.md](./architecture.md), approved 2026-12-19). It preserves the
+accepted right, left, then separate stacked-below placement order, the
+no-safe-fit and unsafe-resize outcomes, and the requirement to preserve visible
+validation and the draft.
+
+Whether to show unavailable-help feedback remains an unresolved product/UX
+decision. This document neither selects a message nor approves omitting one.
+The first proposed test checks only the placement-policy result for inputs
+already classified as safe; it makes no assertion about feedback or a rendered
+unavailable state.
+
+## Smallest independently testable first step
+
+Start with the **pure placement-selection policy**, before a dialog is
+migrated, a help panel is rendered, or viewport geometry is measured. Given
+candidate results already classified by a separate fit evaluation as safe or
+unsafe, select the first safe candidate in the approved order: right, left,
+below. If none is safe, return no placement. The test must not define how
+“usable,” “safe,” or “fits” is measured, set dimensions or viewport minima,
+or claim that real geometry has been validated.
+
+This seam is independent of the unresolved help-content inventory and
+unavailable-feedback choice. It does **not** prove the fit evaluator, dialog
+view, accessibility, or runtime layout. End-to-end tests for actual dialogs
+remain blocked until help-versus-essential-content classification and the
+applicable UX/specification gates are settled. Actual safe-fit geometry also
+needs UX/product-agreed usable-panel and visibility criteria; do not invent
+those criteria to make a test pass.
+
+### First test definition (proposed; not written or run)
+
+- **Likely location:** a `#[cfg(test)]` module beside the proposed pure
+  placement policy in `src/ui/components/stdwidget_dialog_help.rs`. This is a
+  proposed new module, not an existing API or commitment to its final name.
+- **Test intent/name:** `selects_first_safe_placement_in_approved_order`.
+- **Observable inputs:** candidate safety results, with no dimensions:
+  1. right, left, and below are safe;
+  2. right is unsafe while left and below are safe;
+  3. right and left are unsafe while below is safe;
+  4. all three are unsafe.
+- **Assertions:** the selected placement is respectively right, left, below,
+  and none. For the all-unsafe case, assert only that the selector produces no
+  placement; do not assert whether UI feedback is displayed or omitted.
+- **Likely red failure:** this repository currently has no dialog-help module
+  or placement selector, so a test that calls that behavior would first fail
+  to compile because the proposed symbol/module is absent. This is a
+  prediction, **not an observed test failure**: no Rust test was created or
+  executed for this definition-only stage.
+- **Suggested command after implementation is separately authorized and the
+  test exists (PowerShell):** `$env:CARGO_INCREMENTAL = "0"; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order`.
+
+The test exercises the **choice among pre-evaluated placement candidates**.
+It does not implement or test unavailable-help UI, actual fit geometry,
+validation visibility, resize behavior, or a feedback decision.
+
+## Later focused test map
+
+These are test intents and ownership boundaries, not a task list or approval
+to write tests now. For any UI/state assertion, use observable behavior and
+preserve the existing dialog's state; do not test framework internals or infer
+geometry from arbitrary constants.
+
+| Focus | Smallest useful test surface and observable assertions | Acceptance mapping |
+|---|---|---|
+| Placement precedence (first step) | Pure selector with safe-candidate inputs; right, then left, then below, or no placement. No numeric fit threshold. | AC-2, AC-3 |
+| Help/no-help, initial state, inline content | After UX/product confirms the help-content inventory and conditional wording, view tests check confirmed help is absent inline, `?` appears only where help exists, and help starts hidden. Preserve non-help text. | AC-1, AC-2, SC-001 |
+| Request and dismissal | Component/widget tests for pointer and keyboard request, external placement, and Close/dismissal. Assert help visibility changes, non-help dialog contents and draft do not, and the same dialog-specific help is shown. Runtime event capture and single-delivery behavior need supported-target verification. | AC-2, AC-4, AC-5 |
+| Visible validation / untouched invalid | Establish an actual visible error through the existing dialog validation path before requesting help; assert the same error remains visible and unchanged while help opens or is dismissed. Include an untouched required field that becomes invalid on whole-draft Save only where that is the existing contract; do not silently make it “touched.” | AC-3, AC-6 |
+| Correction | With a visible validation error, correct the source field through its normal edit/blur path; assert existing validation clears or updates normally and help neither restores a stale error nor changes the draft. Also verify help does not suppress dependent revalidation. | AC-2, AC-6 |
+| Cancel and staged edits | App-level Save/Cancel test with an unsaved draft and help requested: dismissing help alone does not commit or discard; parent Cancel retains its current semantics and original domain data remains unchanged. Invalid Save closes help only if the approved UX path is implemented, retains draft/errors, and leaves parent focus/error handling in control. | AC-3, AC-5, AC-6 |
+| No safe fit | Once safe-fit inputs and panel usability are product/UX-defined, assert activation leaves help closed and preserves dialog, draft, and visible validation. Make no assertion about whether feedback appears; that choice remains unresolved. | AC-3, AC-6, SC-003 |
+| Stale measurement/result | Controller/component test: request a measurement, invalidate/close or replace the dialog (including a newer generation), then deliver the old success and failure. Assert stale results do not open/close current help, move focus/scroll, alter validation, or mutate the draft; test the current result separately. Do not infer this from task-unit counts. | AC-2, AC-3, AC-6 |
+| Resize while open | Automated controller/routing test for viewport-change invalidation and closure when the current measured candidate set is unsafe; assert parent/draft/errors remain and the stale geometry cannot reopen help. Layout-level tests must additionally prove unsafe help is not drawn during the transition; if current-layout safety cannot be established, escalate feasibility rather than accepting a transient overlap. | AC-3, AC-6, SC-003 |
+| No-help regression and modal isolation | App routing tests assert help-specific messages reach only the active owner; unrelated background/modal messages remain blocked, a child help event is not sent to its parent controller, and no-help dialogs preserve their existing behavior. | AC-1, AC-4, SC-001 |
+
+### Automated versus manual evidence
+
+Automated tests can prove pure placement ordering for injected candidate
+results, component state transitions, typed event/task delegation, active
+instance/generation guards, existing validation/draft preservation, and
+observable widget geometry once a supported layout implementation exists.
+Task counts alone do not prove a task is mapped to or handled by the correct
+owner. Execute emitted messages and verify the delegated update where the test
+surface supports it.
+
+Native and browser manual sessions are still needed for actual viewport
+measurements, right/left/below layout and resizing, event capture and pointer
+single-delivery, scrolling boundaries, focus behavior, platform-specific
+keyboard handling, screen-reader names/reading order/announcements, and
+accessibility. Record tested target and dimensions; do not extrapolate a
+minimum viewport from samples. Keyboard automation is not screen-reader
+verification.
+
+## Existing test and routing surfaces
+
+- **Shared dialog component:** `src/ui/components/stdwidget_dialog.rs` contains
+  shared panel layout, focus navigation, focus/blur operations, and focused
+  layout/blur tests. It is the nearest existing surface for shared widget
+  behavior, but the first pure selector test belongs beside the new help
+  policy rather than adding unrelated cases here.
+- **Definitions editor component:** `src/ui/components/stdwidget_attribute_editor.rs`
+  owns the definitions draft, validation, `Event` dispatch, nested settings
+  events, panel construction, and component tests. Its child event/task
+  mappings are a candidate integration surface only after content
+  classification and gates.
+- **Workspace boundary:** `src/app/workspace/definitions_editor.rs` delegates
+  definitions and nested child updates, blur collection, and focus tasks.
+  `src/app/workspace.rs::WorkspaceState::update` applies modal guards and
+  dispatches `Definition` and `ValueEditor` messages.
+- **Root routing:** `src/view.rs::route_event`, `ShellView::view`, and
+  `modal_overlay` map dialog view events into workspace events and compose
+  modal layers. `src/app.rs::App::update`, `handle_event`, and key handling,
+  with `src/app/events.rs` forwarding, are the root event/window routing
+  surfaces. The architecture records that resize routing currently needs
+  cross-target work; no existing help route is established.
+- **Application regressions:** `src/app/tests.rs` covers modal isolation,
+  draft save/cancel, nested event behavior, focus/task mappings, and stale
+  import completion. These are precedents for application-level contracts,
+  not proof that help routing exists.
+- **Potential content-owning components:** the settings components named in
+  `architecture.md` are candidates, not an approved inventory. Do not add a
+  help affordance or remove text from them before product/UX classifies the
+  text as help rather than essential instruction, label, example, or other
+  content.
+
+## Remaining gate and stop condition
+
+This definition is complete only as a **document artifact**. No Rust tests or
+application code have been added or changed. Do not proceed to test creation,
+implementation, or migration until the existing feedback decision and
+applicable specification/UX approvals are resolved. Before a full safe-fit
+test, obtain an agreed definition of candidate usability and visibility
+preservation; before content/view tests, obtain a confirmed content inventory.
+These are narrow decision requests, not decisions made here.
+
+The first proposed selector test can be implemented independently after the
+appropriate implementation/test authorization. Its green result must not be
+reported as proof of end-to-end placement, no-safe-fit UI, feedback behavior,
+resize safety, or accessibility.

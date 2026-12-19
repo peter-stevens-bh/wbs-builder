@@ -6,8 +6,8 @@
 
 **Feature Branch**: `007-external-dialog-help`
 
-**Status**: Architecture approved; unavailable-help feedback unresolved;
-test-first definition is next
+**Status**: Architecture approved; test-first definition recorded (documentation
+only); unavailable-help feedback unresolved
 
 **Spec**: [spec.md](./spec.md)
 
@@ -87,13 +87,17 @@ validation, or the viewport is too small to show usable help, do not show it.
 | Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
 | UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. No other UX conflict identified blocks a bounded proposal. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | bounded proposal may proceed without deciding feedback; implementation gates remain |
 | Stage 3 architecture approval | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. It defines per-dialog ownership, typed routing and task mapping, viewport-level composition, fit and validation safeguards, and verification boundaries. Feedback remains unresolved; geometry, event, focus and accessibility feasibility remain unverified. | pass — architecture approved; implementation gates remain |
+| Stage 4 test-first definition | [test-first.md](./test-first.md) identifies a pure placement-order selector as the smallest independent first test, distinguishes policy selection from safe-fit UI, maps future tests to acceptance criteria, and locates component and application routing surfaces. It records that unavailable-help feedback remains undecided, that content classification and safe-fit criteria gate end-to-end tests, and that no Rust test or application code was created or run. | definition recorded — documentation only; no test red/green evidence; implementation gates remain |
 
-**Next Gate**: Define a focused test-first step without deciding unavailable-help
-feedback. Before implementation, obtain an explicit product decision on that
-feedback and satisfy applicable specification and UX approval gates. Neither
-showing nor omitting feedback is approved. Specification clarified, UX
-presentation approved, Plan created and Tasks created remain unchecked; no
-minimum viewport is approved or assumed. Approval evidence is recorded in
+**Next Gate**: Resolve the unavailable-help feedback decision and satisfy the
+applicable specification and UX approval gates before creating tests or
+implementing. Before end-to-end fit tests, agree on usable-panel and visible-
+validation criteria; before view/content tests, confirm the help-content
+inventory and conditional wording. Neither showing nor omitting feedback is
+approved. Specification clarified, UX presentation approved, Plan created and
+Tasks created remain unchecked; no minimum viewport is approved or assumed.
+The test-first definition is a proposal, not test execution or implementation
+authorization. Approval evidence is recorded in
 [spec.md](./spec.md#approval); committed product scope evidence is
 7879a42d22892b58bf331859f18b353dbdf71d1a; the bounded architecture
 clarification was recorded in 413bdcf.
