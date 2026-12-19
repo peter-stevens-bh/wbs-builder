@@ -8,7 +8,8 @@
 
 **Created**: 2026-12-19
 
-**Status**: Requirements agreed; UX presentation details deferred
+**Status**: Requirements agreed; unavailable-help feedback decision open; UX
+presentation details deferred
 
 **Input**: User request to move help content out of dialogs and expose it through a help icon.
 
@@ -18,7 +19,9 @@ When a dialog has help content, users can request that help from a question-mark
 icon in the dialog's top-right corner without displaying the help text inside
 the dialog. Dialogs without help content do not show the icon. Help is initially
 hidden, available by pointer and keyboard, dismissible, and does not replace or
-hide validation errors.
+hide validation errors. Place help to the right when it fits, otherwise to the
+left, and use a separate stacked-below layout if neither side fits. If no such
+layout can fit without hiding visible validation, keep help closed.
 
 ## Scope
 
@@ -27,8 +30,14 @@ hide validation errors.
 - For every dialog that has help content, remove the visible help text from the
   dialog and provide a `?` icon in its top-right corner.
 - For dialogs without help content, do not show a help icon.
-- Keep help hidden until the user requests it. Activating the icon displays
-  that dialog's help outside the dialog.
+- Keep help hidden until the user requests it. When a safe layout fits,
+  activating the icon displays that dialog's help outside the dialog, placed
+  right if it fits, otherwise left, and stacked below if neither side fits.
+- If neither side nor the stacked-below layout can show help in a usable,
+  dismissible separate panel while keeping currently visible validation errors
+  visible, do not open help. If an open help panel becomes unable to fit safely
+  after a viewport change, close it. In both cases preserve the dialog, its
+  draft, and visible validation.
 - Make the help request available by pointer and keyboard, and make displayed
   help dismissible.
 - Keep validation errors visible and outside the help content.
@@ -37,8 +46,8 @@ hide validation errors.
 
 ### Out of scope
 
-- Choosing the exact external presentation, placement, visual treatment, or
-  layout of help.
+- Choosing the exact visual treatment, dimensions, or viewport-fit thresholds
+  beyond the approved right, left, then stacked-below placement policy.
 - Changing the wording or meaning of existing help content.
 - Hiding, relocating, or replacing validation errors with help.
 
@@ -49,6 +58,9 @@ hide validation errors.
 - Dialog controls, non-help content, and validation behavior remain unchanged,
   except for the specified removal of inline help text and addition of the
   help icon where applicable.
+- When help cannot fit safely, the help stays closed (or closes after a
+  viewport change); visible validation, the dialog, and its draft remain
+  available and unchanged.
 
 ## User Story 1 - Request dialog help without inline help (Priority: P1)
 
@@ -79,22 +91,38 @@ help icon is shown.
 appears, **then** its help is hidden.
 
 **Given** that dialog is open, **when** the user activates its `?` icon,
-**then** that dialog's help is displayed outside the dialog, not inside it,
-without changing the dialog's other contents.
+**then**, if it fits to the right, otherwise to the left, or in a separate
+stacked-below layout if neither side fits, that dialog's help is displayed
+outside the dialog, not inside it, without changing the dialog's other
+contents or hiding visible validation. If no safe layout fits, AC-3 applies.
 
-### AC-3: Help can be requested by pointer and keyboard
+### AC-3: Help is not shown when no safe layout fits
+
+**Given** a dialog has help content and either (a) visible validation errors
+that no right, left, or stacked-below layout can keep visible alongside a
+usable, dismissible help panel, or (b) a viewport too small to show a usable,
+dismissible help panel in any of those layouts, **when** the user activates
+`?`, **then** help remains closed and the dialog and draft remain available;
+any visible validation remains visible and unchanged. The same outcome
+applies if an open help panel becomes too large after a viewport change: help
+closes, while the dialog, draft, and validation remain. This criterion does
+not decide the unavailable-help feedback message or establish a minimum
+viewport.
+
+### AC-4: Help can be requested by pointer and keyboard
 
 **Given** a dialog with help content is open, **when** the user operates its
-help affordance by pointer or keyboard, **then** the same dialog-specific help
-can be requested.
+help affordance by pointer or keyboard and a safe layout fits, **then** the
+same dialog-specific help can be requested. If no safe layout fits, AC-3
+applies.
 
-### AC-4: Displayed help is dismissible
+### AC-5: Displayed help is dismissible
 
 **Given** dialog help is displayed, **when** the user dismisses it, **then**
 the help is no longer displayed and the dialog remains available with its
 non-help contents unchanged.
 
-### AC-5: Validation remains visible
+### AC-6: Validation remains visible
 
 **Given** a dialog has a visible validation error, **when** its help is
 requested or dismissed, **then** the validation error remains visible and is
@@ -106,7 +134,15 @@ not hidden in, or replaced by, the help.
   corner and MUST NOT show that help text visibly inside the dialog.
 - **FR-002**: Dialogs without help content MUST NOT show a help icon.
 - **FR-003**: Help MUST be hidden when its dialog first appears and MUST be
-  displayed outside that dialog only after the user requests it.
+  displayed outside that dialog only after the user requests it, using right
+  placement when it fits, left placement otherwise, and a separate
+  stacked-below layout if neither side fits. Exception: if none of these
+  arrangements can show a usable, dismissible panel without hiding currently
+  visible validation errors, or the viewport is too small to show such a
+  panel, help MUST remain closed; if an open panel becomes unable to fit safely
+  after a viewport change, it MUST close. The dialog, draft, and validation
+  errors MUST remain available and unchanged. The unavailable-help feedback
+  choice remains unresolved; no minimum viewport is defined or assumed.
 - **FR-004**: Users MUST be able to request help by pointer and keyboard and
   dismiss displayed help.
 - **FR-005**: Requesting or dismissing help MUST NOT change the dialog's other
@@ -114,11 +150,18 @@ not hidden in, or replaced by, the help.
 
 ## Success criteria
 
-- **SC-001**: All dialogs with help content meet AC-1 through AC-5; no dialog
+- **SC-001**: All dialogs with help content meet AC-1 through AC-6; no dialog
   without help content displays a help icon.
-- **SC-002**: In all tested help dialogs, help starts hidden, can be requested
-  using both pointer and keyboard, is displayed outside the dialog, and can be
-  dismissed without losing dialog contents or visible validation errors.
+- **SC-002**: In all tested help dialogs where a safe layout fits, help starts
+  hidden, can be requested using both pointer and keyboard, is displayed
+  outside the dialog, and can be dismissed without losing dialog contents or
+  visible validation errors.
+- **SC-003**: In a tested viewport where neither side placement nor the
+  stacked-below layout can show a usable, dismissible panel without hiding
+  visible validation, or where the viewport is too small to show such a panel,
+  requesting help leaves it closed; resizing an open help panel into either
+  condition closes it. The dialog, draft, and validation remain visible and
+  unchanged.
 
 ## Edge cases
 
@@ -126,17 +169,31 @@ not hidden in, or replaced by, the help.
 - A dialog with a visible validation error continues to show that error while
   help is requested or dismissed.
 - Help remains hidden before the user requests it.
+- If neither side placement nor stacked-below can show a usable, dismissible
+  panel without hiding visible validation, help does not open; if that
+  condition arises while help is open after a viewport change, help closes and
+  validation remains visible.
+- If the viewport is too small to show a usable, dismissible help panel, help
+  does not open; if that condition arises while help is open after a viewport
+  change, help closes.
 
 ## Open UX questions
 
-- What is the exact external presentation and placement of help?
-- What dismissal interactions, keyboard behavior, and focus behavior should
-  the presentation provide?
+- What exact dimensions, fit thresholds, and visual treatment should apply to
+  the approved right, left, and stacked-below placements?
+- How can the approved dismissal, keyboard and focus behavior be realized
+  consistently on supported targets?
 - How should the external presentation adapt to supported viewport sizes?
+- What concise, accessible feedback should be presented when no safe layout
+  fits? Recommendation for UX consideration: briefly explain that help is
+  unavailable at the current window size and suggest enlarging it. This is not
+  approved behavior. No minimum supported viewport is defined or assumed.
 
 These are deliberately left for UX specification. They do not change the
 approved requirement that help is external to the dialog, initially hidden,
-accessible by pointer and keyboard, and dismissible.
+accessible by pointer and keyboard, and dismissible when a safe layout fits.
+The approved no-safe-fit exception and unresolved feedback choice are recorded
+above.
 
 ## Assumptions
 
@@ -154,3 +211,9 @@ accessible by pointer and keyboard, and dismissible.
   on 2026-12-19. The user specifically deferred the exact external
   presentation to UX; no visual or interaction design beyond the approved
   requirements is approved here.
+- [x] On 2026-12-19, the user explicitly approved right placement when it fits,
+  left placement otherwise, and a separate stacked-below fallback when neither
+  side fits. The user also explicitly approved keeping help closed when no
+  arrangement fits without hiding visible validation (and not showing it when
+  the viewport is too small). The user did not approve any unavailable-help
+  feedback message or minimum viewport; those decisions remain open.
