@@ -106,24 +106,26 @@ validation, or the viewport is too small to show usable help, do not show it.
 | Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
 | Stage 5 selector green | Replaced the stub with the production-compiled pure selector, without wiring a dialog. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` passed: 1 passed, 192 filtered out; `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193 passed; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder` passed; `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed after formatting the selector. See [test-first.md](./test-first.md). | **green** — isolated policy only; no help UI or integration evidence |
 | Stage 6 selector review | The code-reviewer reviewed commit `564fc96` against its parent and reran the targeted selector test: 1 passed. No high-confidence correctness findings. Iced routing, Tasks, modal isolation and transactional behavior were not applicable to this isolated unwired selector. | pass — bounded selector review only |
+| Product/UX help inventory | Source-based discovery of the modal views and nested states is recorded in [help-inventory.md](./help-inventory.md). It identifies the Attributes, Boolean, Choice, Integer, Number and Date dialogs as tentative contextual-help candidates; the removal confirmation, About, value editors, inline Text/Currency settings and native file picker have no identified migration candidate. The Date custom-format block is conditional. The inventory is not approved, no wording/code changed, and it does not classify safe fit or unavailable-help feedback. | discovery complete; classification decisions remain open |
 
-**Next Gate**: Identify the help-content inventory and seek the required
-product decisions for the next implementation boundary. The reviewed selector
-is green and production-compiled but not wired to an event or dialog; it does
-not classify candidates, define safe-fit geometry, render or change UI, or
-decide unavailable-help feedback. Later user-visible help behavior remains
-gated by the unresolved feedback decision and applicable specification/UX
-approvals. Before end-to-end fit tests, agree
-on usable-panel and visible-validation criteria; before view/content tests,
-confirm the help-content inventory and conditional wording. Neither showing
-nor omitting feedback is approved. Specification clarified, UX presentation
-approved, Plan created, and Tasks created remain unchecked. The 17-inch
-minimum physical screen diagonal and 1280 x 720-or-larger logical viewport
-support on native Windows and browser are separate requirements;
-record the two measurements independently for each target. Feature-specific
-verification on either target has not been performed; neither requirement
-establishes help safe-fit, no safe-fit threshold is defined, and no
-verification pass is claimed. Approval evidence is recorded in
+**Next Gate**: Product/UX inventory confirmation, then usable-panel and
+visible-validation criteria. [help-inventory.md](./help-inventory.md) records
+the source-based candidate inventory and coverage limits. The next explicit
+gate is to confirm whether the tentative contextual-help classifications are
+accepted, especially shortcut/staged-save instructions and conditional custom
+Date pattern text. It does not approve a classification merely by discovery.
+Until that confirmation and the separate unavailable-help-feedback decision,
+later view/content work remains gated. The reviewed selector is green and
+production-compiled but not wired to an event or dialog; it does not classify
+candidates, define safe-fit geometry, render or change UI, or decide
+unavailable-help feedback. Neither showing nor omitting feedback is approved.
+Specification clarified, UX presentation approved, Plan created, and Tasks
+created remain unchecked. The 17-inch minimum physical screen diagonal and
+1280 x 720-or-larger logical viewport support on native Windows and browser
+are separate requirements; record the two measurements independently for each
+target. Feature-specific verification on either target has not been performed;
+neither requirement establishes help safe-fit, no safe-fit threshold is
+defined, and no verification pass is claimed. Approval evidence is recorded in
 [spec.md](./spec.md#approval); committed product scope evidence is
 7879a42d22892b58bf331859f18b353dbdf71d1a; the bounded architecture
 clarification was recorded in 413bdcf.
