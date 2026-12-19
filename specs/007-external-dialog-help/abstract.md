@@ -6,8 +6,8 @@
 
 **Feature Branch**: `007-external-dialog-help`
 
-**Status**: Approved behavior supports a bounded architecture proposal;
-unavailable-help feedback remains unresolved; implementation not authorized
+**Status**: Bounded architecture proposal produced; architecture not approved;
+unavailable-help feedback unresolved; implementation not authorized
 
 **Spec**: [spec.md](./spec.md)
 
@@ -84,14 +84,15 @@ validation, or the viewport is too small to show usable help, do not show it.
 | Illustration format | PowerShell XML parsing and SVG root/namespace check passed for the revised illustration. | pass |
 | Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
 | UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. No other UX conflict identified blocks a bounded proposal. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | bounded proposal may proceed without deciding feedback; implementation gates remain |
+| Stage 3 architecture proposal | [architecture.md](./architecture.md) proposes per-dialog ownership, typed routing and task mapping, viewport-level composition, fit and validation safeguards, and verification boundaries, grounded in repository and local Iced 0.14 dependency sources. It records unresolved feedback and unverified geometry, event, focus and accessibility feasibility. | proposal only — not approved; no implementation authorization |
 
-**Next Gate**: A bounded architecture proposal may proceed using the approved
-placement and no-safe-fit behavior. It must leave the feedback decision
-explicitly unresolved and must not decide, implement, or treat any status
-choice as approved. Before implementation, obtain an explicit product
-decision on unavailable-help feedback and satisfy the applicable
-specification and UX approval gates. Specification clarified and UX
-presentation approved remain unchecked; no minimum viewport is approved or
-assumed. Approval evidence is recorded in [spec.md](./spec.md#approval);
-committed product scope evidence is 7879a42d22892b58bf331859f18b353dbdf71d1a;
-the bounded architecture clarification was recorded in 413bdcf.
+**Next Gate**: Obtain user approval of the architecture proposal; it is not
+approved by being written. Before implementation, obtain an explicit product
+decision on unavailable-help feedback, satisfy applicable specification and
+UX approval gates, and obtain implementation authorization. Neither showing
+nor omitting feedback is approved. Specification clarified, UX presentation
+approved, Plan created and Tasks created remain unchecked; no minimum
+viewport is approved or assumed. Approval evidence is recorded in
+[spec.md](./spec.md#approval); committed product scope evidence is
+7879a42d22892b58bf331859f18b353dbdf71d1a; the bounded architecture
+clarification was recorded in 413bdcf.
