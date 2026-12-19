@@ -7,8 +7,8 @@
 **Feature Branch**: `007-external-dialog-help`
 
 **Status**: Requirements and inventory classification agreed; architecture
-approved; isolated selector and Yes/No copy-source tests green;
-independent lifecycle test-first work permitted; Stage 2 safe-fit oracle
+approved; isolated selector and Yes/No copy-source tests green; no
+production-connected lifecycle test slice identified; Stage 2 safe-fit oracle
 drafted, not approved or verified; unavailable-help feedback unresolved; UI
 integration gated
 
@@ -100,6 +100,13 @@ undecided.
   rejection, and makes no geometry, rendering, or unavailable-status
   assertion. This does not clarify the specification or unblock user-visible
   integration.
+- Follow-up repository review on 2026-12-19 found that this permission is
+  conditional: no existing production help request/completion ingress or
+  dialog-instance identity survives child recreation. A synthetic reducer test
+  would therefore be disconnected from production routing and stale-result
+  ownership. Do not add it until a concrete ingress and persistent identity
+  owner are part of an approved implementation boundary; see the lifecycle
+  feasibility review in [architecture.md](./architecture.md).
 - Existing help wording and meaning are to be preserved.
 - On 2026-12-19 the user explicitly approved the source-based content
   classification in [help-inventory.md](./help-inventory.md): migrate the
@@ -160,15 +167,17 @@ undecided.
 | Stage 4 Yes/No copy-source red | On 2026-12-19, the user approved continuation for the bounded test-first step. `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order` compiled and ran: 0 passed, 1 failed, 193 filtered out, exit 101; it failed at the deliberate `Boolean settings instructional copy source is not implemented` panic. The test defines the exact two strings and their order for a planned local source; the assertion has not yet compared them. The test-only stub and unchanged production view do not prove displayed text, view/source linkage, widget order, styling or layout. See [test-first.md](./test-first.md). | **red** — intentional stub; no extraction or rendered-view evidence |
 | Stage 5 Yes/No copy-source green | Replaced the stub with a production-compiled component-local immutable source and made the existing view use it. On 2026-12-19, the targeted test passed: 1 passed, 193 filtered out; component tests passed: 2 passed, 192 filtered out; binary tests passed: 194 passed. Formatting and diff whitespace checks passed. Exact commands and evidence limitations are in [test-first.md](./test-first.md). The source diff preserves the two inline widgets, their order, size, color and surrounding spacing; no rendered-view test or manual native/browser verification was performed. | **green** — copy preparation only; no UI migration |
 | Stage 6 Yes/No copy review | The code-reviewer reviewed commit `4d0db51` against its parent and reran `cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order`: 1 passed. No correctness findings; copy, widget order and styling match the prior source, and validation, events and Tasks were unchanged. Native/browser rendered behavior was not verified. | pass — bounded copy-preparation review only |
+| Lifecycle slice feasibility review | Repository inspection found no existing help request/completion ingress or persistent dialog-instance identity for a lifecycle state test to exercise. Definitions dialogs and nested settings states are recreated, while their current event routes identify only the event/dialog type. See the lifecycle gate review in [architecture.md](./architecture.md). | no production-connected lifecycle slice identified; no controller/test added |
 
-**Next Gate**: Independent internal lifecycle/state test-first work may
-continue using externally supplied safe/unsafe classifications, including
-cancellation and stale-completion checks, without deciding geometry, rendering
-or unavailable-help feedback. For user-visible integration, obtain an explicit
-decision on the proposed measurable safe-fit oracle and its validation/resize
-tradeoff; separately resolve unavailable-help feedback and the applicable
-specification and UX gates. No help text was migrated, and no icon, mutable
-help state, routing/effect behavior or feedback decision was added.
+**Next Gate**: Do not add a disconnected lifecycle controller or test. A
+production-connected lifecycle slice first needs a concrete help
+request/completion ingress and an instance-identity owner that survives dialog
+recreation; the current dialog routes and state do not provide either. For
+user-visible integration, obtain an explicit decision on the proposed
+measurable safe-fit oracle and its validation/resize tradeoff; separately
+resolve unavailable-help feedback and the applicable specification and UX
+gates. No help text was migrated, and no icon, mutable help state,
+routing/effect behavior or feedback decision was added.
 The source test does not establish rendered behavior; native and browser
 visual verification remains outstanding. This step does not create a plan
 or tasks.

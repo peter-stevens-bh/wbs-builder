@@ -174,6 +174,61 @@ needed for help itself. The existing import request identity pattern in
 `src/app/workspace/import.rs` is a useful precedent, not a guarantee of
 widget-operation ordering.
 
+## Lifecycle slice feasibility gate — repository review
+
+The previously permitted independent lifecycle/state test was conditional on
+using an actual production ingress and owner. Inspection does not find that
+seam today:
+
+- `src/ui/components/stdwidget_boolean_settings.rs::Event` currently has
+  `Default`, `Blur`, `MoveFocus`, `Save`, and `Cancel`; its `State::update`
+  has no help request, classification result, or completion event. The other
+  settings components likewise have no help ingress or help state.
+- The nested production route does exist for ordinary dialog events:
+  Boolean widget event -> `stdwidget_attribute_editor::Event::BooleanSettings`
+  -> `view::Event::Definition` -> `workspace::Message::Definition` ->
+  `WorkspaceState::update_definitions` -> the active Boolean settings
+  `State::update`. But no production widget emits a help event on that route,
+  and adding one solely to exercise a controller would invent the ingress
+  this test gate forbids.
+- The definitions owner creates a fresh `stdwidget_attribute_editor::State`
+  in `WorkspaceState::open_definitions_draft`; `Event::OpenTypeSettings`
+  creates a fresh child settings `State`, and child Save/Cancel clears that
+  child option. These routes carry no dialog-instance identity. A local
+  generation counter would therefore restart on recreation, and a delayed
+  completion addressed only by the existing event variant could be delivered
+  to a newly opened child of the same type.
+- `src/app/workspace/import.rs::ImportState` demonstrates a request counter
+  and active-request guard, but it belongs to a distinct import owner and
+  cannot identify a definitions/settings dialog instance. Window resize is
+  not a substitute for help ingress: `App::handle_event` only acts on resize
+  in its Windows branch, and `WorkspaceState::permits_window_message`
+  rejects window messages while a modal is open. No current path produces
+  externally preclassified help-fit results.
+
+Thus a reducer test fed synthetic Request/Measured events could test an
+abstract state machine without geometry, rendering, or feedback, but it would
+not verify production ingress, parent mapping, active-instance ownership, or
+stale completion rejection after recreation. Do not add that disconnected
+controller/test or a standalone instance counter with no production
+completion guarded by it. The approved safe/unsafe selector remains a
+separate, already-green policy test.
+
+The smallest useful next production-connected slice, **after the applicable
+product/UX/specification gates**, is one nested Yes/No lifecycle integration:
+use the existing Boolean -> definitions -> workspace event path for
+request/result events, allocate a monotonically increasing settings-instance
+identity in the longer-lived workspace/definitions owner when opening that
+child, include it and a request generation in results, and accept a result
+only while that exact child instance and request are active. A focused
+observable test would open Yes/No, request help, close/cancel the child,
+reopen Yes/No, deliver the old safe and unsafe results, and assert the new
+child remains closed while its draft and validation are unchanged; then
+deliver a current preclassified safe result and assert only the current
+instance transitions. This defines neither classification geometry nor view,
+feedback, or a help widget; these events should be wired only along with a
+real approved request ingress, not exposed as an artificial test hook.
+
 ## Fit, viewport and layout proposal
 
 1. Keep a single viewport-sized modal surface inside the existing shell's
