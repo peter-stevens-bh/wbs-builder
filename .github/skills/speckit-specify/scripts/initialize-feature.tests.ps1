@@ -4,6 +4,7 @@ $initializer = Join-Path $PSScriptRoot 'initialize-feature.ps1'
 $temporary = Join-Path ([System.IO.Path]::GetTempPath()) ("wbs-feature-tests-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $temporary | Out-Null
 $script:passed = 0
+$startingLocation = Get-Location
 
 function Assert-True {
     param([bool] $Condition, [string] $Message)
@@ -12,7 +13,7 @@ function Assert-True {
 
 function Git {
     param([string[]] $Arguments)
-    $output = & git @Arguments
+    $output = & git.exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Fixture Git command failed: $($Arguments -join ' ')" }
     return $output
 }
@@ -103,9 +104,17 @@ try {
         Assert-True ((Git -Arguments @('branch', '--show-current')) -eq 'master') 'Template failure switched branches.'
     }
     Test-Scenario 'checkout-failure' {
-        Set-Content -LiteralPath '.git\index.lock' -Value 'Test lock'
+        [System.IO.File]::WriteAllText((Join-Path $PWD '.git\hooks\post-checkout'), "#!/bin/sh`nexit 1`n")
         Assert-Rejected 'Initialization failed'
-        Assert-True ((Git -Arguments @('branch', '--show-current')) -eq 'master') 'Failed checkout switched branches.'
+        Assert-True ((Git -Arguments @('branch', '--show-current')) -eq '001-test-feature') 'Partial checkout state was not preserved.'
+    }
+    Test-Scenario 'write-failure' {
+        Set-Content -LiteralPath 'specs' -Value 'A file blocks directory creation'
+        Git -Arguments @('add', 'specs') | Out-Null
+        Git -Arguments @('commit', '-m', 'Block specs directory creation') | Out-Null
+        Assert-Rejected 'Initialization failed'
+        Assert-True ((Git -Arguments @('branch', '--show-current')) -eq '001-test-feature') 'Partial initialization state was not preserved.'
+        Assert-True ((Get-Content -LiteralPath 'specs') -eq 'A file blocks directory creation') 'Existing blocker was overwritten.'
     }
     Test-Scenario 'successful-numbered-initialization' {
         New-Item -ItemType Directory -Path 'specs\007-existing' | Out-Null
@@ -136,5 +145,6 @@ try {
     Write-Host "$script:passed initializer scenarios passed."
 }
 finally {
+    Set-Location -LiteralPath $startingLocation.Path
     Remove-Item -LiteralPath $temporary -Recurse -Force
 }

@@ -98,15 +98,16 @@ Use existing repository patterns:
 
 - State `update(Event)` outcome tests
 - Application `App::update(...)` routing tests
-- `Task::units()` checks for required focus or completion work
+- `Task::units()` checks only for task presence, not correct routing
 - Widget tree and layout tests for Iced operations
 - `operation::focusable` and scoped focus tests
 - `Shell` and captured-event tests for keyboard behavior
 - End-to-end application tests for Save, Cancel, undo, and modal isolation
 
-Verify `Task` mapping by checking the returned task unit count or, where
-available, executing and inspecting emitted messages. Do not report a task
-mapping merely from a type signature.
+Verify `Task` mapping by executing and inspecting emitted messages and their
+delegated handling where supported. When execution is unavailable, trace every
+typed mapping and report the unverified runtime behavior. Unit counts and type
+signatures alone are not proof of routing.
 
 Do not test private implementation details when an observable outcome or
 message-routing result is available.

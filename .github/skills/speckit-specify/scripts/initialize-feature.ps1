@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 
 function Invoke-Git {
     param([string[]] $Arguments)
-    $output = & git @Arguments
+    $output = & git.exe @Arguments
     if ($LASTEXITCODE -ne 0) {
         throw "git $($Arguments -join ' ') failed (exit $LASTEXITCODE)."
     }
