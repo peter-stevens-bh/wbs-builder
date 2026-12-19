@@ -8,28 +8,38 @@
 
 **Created**: 2026-12-19
 
-**Status**: Requirements agreed; unavailable-help feedback decision open; UX
-presentation details deferred
+**Status**: Requirements and dialog-content classification agreed; unavailable-
+help feedback and safe-fit geometry remain undecided; UI integration gated
 
 **Input**: User request to move help content out of dialogs and expose it through a help icon.
 
 ## Outcome
 
-When a dialog has help content, users can request that help from a question-mark
-icon in the dialog's top-right corner without displaying the help text inside
-the dialog. Dialogs without help content do not show the icon. Help is initially
-hidden, available by pointer and keyboard, dismissible, and does not replace or
-hide validation errors. Place help to the right when it fits, otherwise to the
-left, and use a separate stacked-below layout if neither side fits. If no such
-layout can fit without hiding visible validation, keep help closed.
+Users can request existing instructional text from the Attributes, Yes/No,
+Choice, Integer, Number and Date settings dialogs through a question-mark icon,
+without keeping that instructional text inline. Preserve existing help wording
+and conditions, including the conditional Date custom-format content. No icon
+is provided for excluded dialogs and content. Help remains initially hidden,
+available by pointer and keyboard, dismissible, and separate from visible
+validation errors. Place help to the right when it fits, otherwise to the left,
+and use a separate stacked-below layout if neither side fits. If no such layout
+can fit without hiding visible validation, keep help closed. The approved
+content classification does not decide unavailable-help feedback or safe-fit
+geometry.
 
 ## Scope
 
 ### In scope
 
-- For every dialog that has help content, remove the visible help text from the
-  dialog and provide a `?` icon in its top-right corner.
-- For dialogs without help content, do not show a help icon.
+- Move the existing instructional text in the Attributes, Yes/No, Choice,
+  Integer, Number and Date settings dialogs into their external help content.
+  This includes shortcut/keyboard instructions and staged-save guidance.
+- Preserve the wording and meaning of the moved content. Preserve conditional
+  behavior: Date custom-format pattern/example help is available only in the
+  existing `DateFormat::Custom` state; the existing base Date help remains
+  available in other Date settings states.
+- Provide the approved `?` help affordance for those dialogs and do not leave
+  their classified instructional text visibly inline.
 - Keep help hidden until the user requests it. When a safe layout fits,
   activating the icon displays that dialog's help outside the dialog, placed
   right if it fits, otherwise left, and stacked below if neither side fits.
@@ -46,6 +56,13 @@ layout can fit without hiding visible validation, keep help closed.
 
 ### Out of scope
 
+- Migrating any content from the removal confirmation, About, value editors,
+  inline Text/Currency settings, or native file-picker/import UI into help;
+  these receive no help icon under this inventory classification.
+- Moving or hiding removal-confirmation content, including its confirmation
+  consequences and existing cancellation instructions; keep the entire
+  confirmation content visible.
+- Moving or hiding About content, labels, placeholders, or validation errors.
 - Choosing the exact visual treatment, dimensions, or viewport-fit thresholds
   beyond the approved right, left, then stacked-below placement policy.
 - Changing the wording or meaning of existing help content.
@@ -55,9 +72,15 @@ layout can fit without hiding visible validation, keep help closed.
 
 - Dialogs without help content remain without a help affordance and retain
   their existing behavior.
-- Dialog controls, non-help content, and validation behavior remain unchanged,
-  except for the specified removal of inline help text and addition of the
-  help icon where applicable.
+- The removal confirmation and its entire existing content, including
+  consequences and cancellation instructions, remain visible and unchanged;
+  it has no help icon.
+- About content remains visible and unchanged, with no help icon.
+- Value-editor content, inline Text/Currency settings, native file-picker UI,
+  labels, placeholders, and validation behavior remain unchanged.
+- Dialog controls and other non-help content remain unchanged, except for
+  moving the specifically classified instructional text and providing the
+  help icon in the six classified dialog types.
 - When help cannot fit safely, the help stays closed (or closes after a
   viewport change); visible validation, the dialog, and its draft remain
   available and unchanged.
@@ -78,17 +101,26 @@ dismissal, and validation visibility.
 
 ### AC-1: Help affordance matches available help
 
-**Given** a dialog has help content, **when** it is displayed, **then** its
-visible inline help text is absent and a `?` icon is shown in its top-right
-corner.
+**Given** the user opens the Attributes, Yes/No, Choice, Integer, Number or
+Date settings dialog, **when** that dialog is displayed, **then** its
+classified instructional text is not visibly inline and its `?` help icon is
+available in the dialog's top-right corner.
 
-**Given** a dialog has no help content, **when** it is displayed, **then** no
-help icon is shown.
+**Given** the user opens the removal confirmation, About, a value editor, or
+inline Text/Currency settings, **when** it is displayed, **then** no feature
+help icon is shown and its existing content remains visible and unchanged.
+The removal confirmation retains all its text, including cancellation
+instructions; About retains its content. This feature does not alter the
+operating-system file picker.
+
+**Given** a classified dialog has visible validation errors, **when** it is
+displayed, **then** those errors remain visible and are not classified as help.
 
 ### AC-2: Help is initially hidden and shown outside its dialog on request
 
-**Given** a dialog with help content is displayed, **when** the dialog first
-appears, **then** its help is hidden.
+**Given** one of the six classified dialogs is displayed, **when** it first
+appears, **then** its help is hidden and the existing classified instructional
+text is not displayed inline.
 
 **Given** that dialog is open, **when** the user activates its `?` icon,
 **then**, if it fits to the right, otherwise to the left, or in a separate
@@ -121,9 +153,9 @@ applies.
 
 ### AC-5: Displayed help is dismissible
 
-**Given** dialog help is displayed, **when** the user dismisses it, **then**
-the help is no longer displayed and the dialog remains available with its
-non-help contents unchanged.
+**Given** help is displayed for one of the classified dialogs, **when** the
+user dismisses it, **then** the help is no longer displayed and the dialog
+remains available with its non-help contents unchanged.
 
 ### AC-6: Validation remains visible
 
@@ -133,9 +165,15 @@ not hidden in, or replaced by, the help.
 
 ## Functional requirements
 
-- **FR-001**: Dialogs with help content MUST show a `?` icon in the top-right
-  corner and MUST NOT show that help text visibly inside the dialog.
-- **FR-002**: Dialogs without help content MUST NOT show a help icon.
+- **FR-001**: The Attributes, Yes/No, Choice, Integer, Number and Date settings
+  dialogs MUST show a `?` icon in the top-right corner and MUST NOT show their
+  classified instructional text visibly inline.
+- **FR-002**: Dialogs and content excluded by the approved inventory
+  classification MUST NOT receive a help icon or have their content moved.
+  This includes the entire removal confirmation, About, value editors, inline
+  Text/Currency settings and native file-picker/import UI.
+- **FR-006**: Existing wording and meaning of moved help MUST be preserved.
+  Date custom-format help MUST retain its existing conditional behavior.
 - **FR-003**: Help MUST be hidden when its dialog first appears and MUST be
   displayed outside that dialog only after the user requests it, using right
   placement when it fits, left placement otherwise, and a separate
@@ -250,6 +288,17 @@ diagonal; neither requirement establishes help safe-fit geometry.
   on 2026-12-19. The user specifically deferred the exact external
   presentation to UX; no visual or interaction design beyond the approved
   requirements is approved here.
+- [x] On 2026-12-19, the user explicitly approved the existing-dialog
+  classification recorded in [help-inventory.md](./help-inventory.md):
+  move instructional text—including shortcuts and staged-save guidance—from
+  Attributes and Yes/No, Choice, Integer, Number and Date settings into
+  external help; preserve existing wording and the conditional Date
+  custom-format behavior. Exclude the entire removal confirmation (including
+  its cancellation instructions), About, value editors, inline Text/Currency
+  settings and native file picker. Keep confirmation consequences,
+  validation errors and About content visible. This approval classifies
+  existing content; it does not claim that content has moved or that a help
+  icon has been implemented.
 - [x] On 2026-12-19, the user explicitly approved right placement when it fits,
   left placement otherwise, and a separate stacked-below fallback when neither
   side fits. The user also explicitly approved keeping help closed when no
@@ -262,3 +311,7 @@ diagonal; neither requirement establishes help safe-fit geometry.
 - On 2026-12-19, the user explicitly authorized a bounded architecture
   proposal despite the open feedback decision, without authorizing
   implementation or approving any feedback choice.
+- Neither showing nor omitting unavailable-help feedback is approved. Safe-fit
+  geometry is also not approved or defined. This content-classification
+  approval does not resolve either question or authorize user-visible UI
+  integration.

@@ -6,24 +6,32 @@
 
 **Feature Branch**: `007-external-dialog-help`
 
-**Status**: Architecture approved; Stage 5 isolated selector test green;
-unavailable-help feedback unresolved
+**Status**: Requirements and inventory classification agreed; architecture
+approved; isolated selector test green; unavailable-help feedback and safe-fit
+geometry unresolved; UI integration gated
 
 **Spec**: [spec.md](./spec.md)
 
 ## Abstract
 
-Move dialog help outside dialogs behind a top-right `?` icon. Show the icon
-only in dialogs with help content; keep help hidden until requested, accessible
-by pointer and keyboard, dismissible, and separate from visible validation
-errors. Place help right when it fits, otherwise left, and stack it below when
-neither side fits. If no placement can show usable help without hiding visible
-validation, or the viewport is too small to show usable help, do not show it.
+Move the existing instructional text—including shortcuts and staged-save
+guidance—from the Attributes, Yes/No, Choice, Integer, Number and Date settings
+dialogs into external help behind a top-right `?` icon. Preserve wording and
+meaning, including the conditional Date custom-format content. Exclude the
+entire removal confirmation (including cancellation instructions), About,
+value editors, inline Text/Currency settings and native file picker; keep
+confirmation consequences, validation errors and About content visible. Help
+is initially hidden, accessible by pointer and keyboard, dismissible, and
+separate from validation. Place help right when it fits, otherwise left, then
+in a separate stack below. If no safe layout fits, do not show help. This
+classification is approved; it does not claim the content has been moved or
+the icon implemented. Unavailable-help feedback and safe-fit geometry remain
+undecided.
 
 ## Progress
 
 - [x] Requirements agreed
-- [ ] Specification clarified
+- [x] Specification clarified
 - [ ] UX presentation approved
 - [x] Architecture approved
 - [ ] Plan created
@@ -35,7 +43,14 @@ validation, or the viewport is too small to show usable help, do not show it.
 ## Acceptance Criteria Summary
 
 - Dialogs with help content show no visible inline help and instead have a
-  top-right `?` icon; dialogs without help content have no icon (**AC-1**).
+  top-right `?` icon; under the approved inventory, this covers Attributes,
+  Yes/No, Choice, Integer, Number and Date settings. The removal confirmation,
+  About, value editors, inline Text/Currency settings and native file picker
+  have no help icon (**AC-1**).
+- Existing instructional copy, including shortcuts and staged-save guidance,
+  moves without wording/meaning changes; Date custom-format help retains its
+  existing condition. Confirmation consequences, validation errors, About
+  content, and all excluded content remain visible (**FR-006, AC-1**).
 - Help starts hidden, appears outside the dialog on request by pointer or
   keyboard when a safe layout fits, and can be dismissed without changing other
   dialog contents (**AC-2, AC-4–AC-5**).
@@ -74,6 +89,19 @@ validation, or the viewport is too small to show usable help, do not show it.
   approved. The user subsequently approved the architecture and requested
   continuation on 2026-12-19.
 - Existing help wording and meaning are to be preserved.
+- On 2026-12-19 the user explicitly approved the source-based content
+  classification in [help-inventory.md](./help-inventory.md): migrate the
+  identified instructional text from Attributes and Yes/No, Choice, Integer,
+  Number and Date settings, including shortcuts and staged-save guidance;
+  preserve conditional Date custom-format content; exclude the removal
+  confirmation in its entirety, About, value editors, inline Text/Currency
+  settings and native file picker. Keep confirmation consequences, validation
+  errors and About content visible. The current source/UI remains unchanged;
+  this is an approval of classification, not evidence that content moved or
+  icons were implemented.
+- That classification approval does not settle unavailable-help feedback:
+  neither showing nor omitting a status is approved. It does not define or
+  approve safe-fit geometry. No 1280 x 720 fit behavior is inferred.
 - The UX proposal and SVG are design artifacts only, not screenshots or
   implementation evidence. The proposal records the approved fallback and
   too-small/unsafe-fit exception, leaves feedback undecided, and identifies
@@ -106,24 +134,25 @@ validation, or the viewport is too small to show usable help, do not show it.
 | Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
 | Stage 5 selector green | Replaced the stub with the production-compiled pure selector, without wiring a dialog. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` passed: 1 passed, 192 filtered out; `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193 passed; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder` passed; `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed after formatting the selector. See [test-first.md](./test-first.md). | **green** — isolated policy only; no help UI or integration evidence |
 | Stage 6 selector review | The code-reviewer reviewed commit `564fc96` against its parent and reran the targeted selector test: 1 passed. No high-confidence correctness findings. Iced routing, Tasks, modal isolation and transactional behavior were not applicable to this isolated unwired selector. | pass — bounded selector review only |
-| Product/UX help inventory | Source-based discovery of the modal views and nested states is recorded in [help-inventory.md](./help-inventory.md). It identifies the Attributes, Boolean, Choice, Integer, Number and Date dialogs as tentative contextual-help candidates; the removal confirmation, About, value editors, inline Text/Currency settings and native file picker have no identified migration candidate. The Date custom-format block is conditional. The inventory is not approved, no wording/code changed, and it does not classify safe fit or unavailable-help feedback. | discovery complete; classification decisions remain open |
+| Product/UX help inventory | On 2026-12-19 the user explicitly approved the classifications in [help-inventory.md](./help-inventory.md): move instructional text—including shortcuts and staged-save guidance—from Attributes and Yes/No, Choice, Integer, Number and Date settings to external help, preserving wording and conditional Date custom-format behavior. Exclude the entire removal confirmation, About, value editors, inline Text/Currency settings and native file picker. Keep confirmation consequences, validation errors and About content visible. Source/UI remains unchanged; no migration is claimed. | classification approved; implementation not performed |
 
-**Next Gate**: Product/UX inventory confirmation, then usable-panel and
-visible-validation criteria. [help-inventory.md](./help-inventory.md) records
-the source-based candidate inventory and coverage limits. The next explicit
-gate is to confirm whether the tentative contextual-help classifications are
-accepted, especially shortcut/staged-save instructions and conditional custom
-Date pattern text. It does not approve a classification merely by discovery.
-Until that confirmation and the separate unavailable-help-feedback decision,
-later view/content work remains gated. The reviewed selector is green and
-production-compiled but not wired to an event or dialog; it does not classify
-candidates, define safe-fit geometry, render or change UI, or decide
-unavailable-help feedback. Neither showing nor omitting feedback is approved.
-Specification clarified, UX presentation approved, Plan created, and Tasks
-created remain unchecked. The 17-inch minimum physical screen diagonal and
-1280 x 720-or-larger logical viewport support on native Windows and browser
-are separate requirements; record the two measurements independently for each
-target. Feature-specific verification on either target has not been performed;
+**Next Gate**: The inventory classification is approved. A narrow, internal
+content-preparation step can proceed without rendering user-visible help or
+choosing unavailable-help feedback, provided it only prepares the approved
+copy/conditions and does not change application UI. User-visible UI
+integration remains gated: neither showing nor omitting unavailable-help
+feedback is approved, safe-fit geometry and usable-panel criteria are not
+approved, and placement feasibility/accessibility remain unverified. The
+architecture proposal contains earlier candidate-only inventory language and
+must be reconciled with this approved classification before it is relied on
+for implementation. The reviewed selector is green and production-compiled
+but not wired to an event or dialog; it does not classify candidates, define
+safe-fit geometry, render or change UI, or decide unavailable-help feedback.
+Plan created and Tasks created remain unchecked. The 17-inch minimum physical
+screen diagonal and 1280 x 720-or-larger logical viewport support on native
+Windows and browser are separate requirements; record the two measurements
+independently for each target. Feature-specific verification on either target
+has not been performed;
 neither requirement establishes help safe-fit, no safe-fit threshold is
 defined, and no verification pass is claimed. Approval evidence is recorded in
 [spec.md](./spec.md#approval); committed product scope evidence is
