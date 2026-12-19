@@ -32,7 +32,7 @@ undecided.
 ## Progress
 
 - [x] Requirements agreed
-- [x] Specification clarified
+- [ ] Specification clarified
 - [ ] UX presentation approved
 - [x] Architecture approved
 - [ ] Plan created
@@ -97,9 +97,9 @@ undecided.
   preserve conditional Date custom-format content; exclude the removal
   confirmation in its entirety, About, value editors, inline Text/Currency
   settings and native file picker. Keep confirmation consequences, validation
-  errors and About content visible. The production view remains unchanged;
-  this is an approval of classification, not evidence that content moved or
-  icons were implemented.
+  errors and About content visible. The Yes/No view uses the prepared local
+  copy source; this is not evidence that content moved or icons were
+  implemented.
 - That classification approval does not settle unavailable-help feedback:
   neither showing nor omitting a status is approved. It does not define or
   approve safe-fit geometry. No 1280 x 720 fit behavior is inferred.
@@ -138,12 +138,14 @@ undecided.
 | Product/UX help inventory | On 2026-12-19 the user explicitly approved the classifications in [help-inventory.md](./help-inventory.md): move instructional text—including shortcuts and staged-save guidance—from Attributes and Yes/No, Choice, Integer, Number and Date settings to external help, preserving wording and conditional Date custom-format behavior. Exclude the entire removal confirmation, About, value editors, inline Text/Currency settings and native file picker. Keep confirmation consequences, validation errors and About content visible. The Yes/No view now uses a shared copy source; no content migration is claimed. | classification approved; migration not performed |
 | Stage 4 Yes/No copy-source red | On 2026-12-19, the user approved continuation for the bounded test-first step. `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order` compiled and ran: 0 passed, 1 failed, 193 filtered out, exit 101; it failed at the deliberate `Boolean settings instructional copy source is not implemented` panic. The test defines the exact two strings and their order for a planned local source; the assertion has not yet compared them. The test-only stub and unchanged production view do not prove displayed text, view/source linkage, widget order, styling or layout. See [test-first.md](./test-first.md). | **red** — intentional stub; no extraction or rendered-view evidence |
 | Stage 5 Yes/No copy-source green | Replaced the stub with a production-compiled component-local immutable source and made the existing view use it. On 2026-12-19, the targeted test passed: 1 passed, 193 filtered out; component tests passed: 2 passed, 192 filtered out; binary tests passed: 194 passed. Formatting and diff whitespace checks passed. Exact commands and evidence limitations are in [test-first.md](./test-first.md). The source diff preserves the two inline widgets, their order, size, color and surrounding spacing; no rendered-view test or manual native/browser verification was performed. | **green** — copy preparation only; no UI migration |
+| Stage 6 Yes/No copy review | The code-reviewer reviewed commit `4d0db51` against its parent and reran `cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order`: 1 passed. No correctness findings; copy, widget order and styling match the prior source, and validation, events and Tasks were unchanged. Native/browser rendered behavior was not verified. | pass — bounded copy-preparation review only |
 
-**Next Gate**: Review the bounded Yes/No copy-preparation step (Stage 6).
-No help text was migrated, and no icon, mutable help state, routing/effect
-behavior or feedback decision was added. The source test does not establish
-rendered behavior; native and browser visual verification remains
-outstanding. This step does not create a plan or tasks.
+**Next Gate**: Define the next focused test-first implementation boundary
+within the approved architecture. No help text was migrated, and no icon,
+mutable help state, routing/effect behavior or feedback decision was added.
+The source test does not establish rendered behavior; native and browser
+visual verification remains outstanding. This step does not create a plan
+or tasks.
 
 User-visible UI integration remains gated: neither showing nor omitting
 unavailable-help feedback is approved, safe-fit geometry and usable-panel
