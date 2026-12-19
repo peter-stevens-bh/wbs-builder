@@ -108,6 +108,55 @@ while retaining the existing inline text-widget construction.
   migrated, and no icon, help UI, event/routing change, fit geometry or
   feedback decision was added.
 
+## T-01 production-route request/close — observed red, implementation pending
+
+- **Location/test:** `src/app/tests.rs`,
+  `boolean_help_request_and_close_route_without_changing_invalid_child_state`.
+  The test sends the production Boolean `Event::Help(Request/Close)` using
+  `App::update(Message::View(ViewEvent::Definition(...)))`, through
+  `view::route_event`, workspace modal dispatch, definitions editor, and the
+  active Boolean settings owner.
+- **Precondition and observations:** the test opens the Yes/No child, sets
+  `"not a Yes/No value"`, blurs it, and attempts Save to establish a touched
+  invalid draft and its two existing error observations. It snapshots the
+  default string, dialog error, touched flag and field error through the
+  production `boolean_help_state` query intended for viewport-level shell
+  composition. After Request it asserts that those values are unchanged and
+  the attributes modal remains open, then expects `Checking`. It subsequently
+  sends Close and expects `Closed`, unchanged invalid state and the active
+  Boolean child retained. The project definition's default remains empty.
+- **Minimal red seam:** added production `HelpEvent`, `HelpPhase`, and the
+  shell-facing state query, initialized to `Closed`. The current Boolean
+  update recognizes the event without changing its state; this preserves
+  existing draft/validation behavior but deliberately does not implement the
+  transition. No `?` widget, external panel, fit classifier/result, or
+  test-only event/rendering path was added.
+- **Observed red (2026-12-19):** exact command:
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder boolean_help_request_and_close_route_without_changing_invalid_child_state`
+  compiled and ran 1 test; result: 0 passed, 1 failed, 194 filtered out,
+  exit 101. The draft/error preservation assertions after Request completed;
+  the intended failure was `left: Closed`, `right: Checking` at
+  `src/app/tests.rs:613`. The test stopped there, so its Close/invalidation
+  assertions have **not** yet run. This is red evidence for the missing
+  production transition, not a feature pass.
+- **Formatting and diff checks:** after applying rustfmt's suggested wrapping,
+  `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed, exit 0.
+  `git diff --check` passed, exit 0.
+- **Limitations:** no focused runtime focus operation is emitted by this
+  pending-state stub. The test verifies that the active child/modal remains
+  present, but does not claim native widget focus, panel visibility, layout
+  fit, request invalidation after a successful pending transition, resize,
+  keyboard/pointer behavior, or accessibility. The panel's closed-while-
+  checking rendering assertion belongs with T-02, when a real panel query and
+  production composition exist; asserting the current absent panel here
+  would only test unchanged UI.
+
+**Next step:** hand the red test to T-02 implementation. Implement the actual
+Boolean owner transition and close invalidation, then run this same exact
+targeted test before adding the current-layout fit decision and external
+viewport panel. Do not mark T-01 green until request and Close assertions both
+pass through the production route.
+
 ## Later focused test map
 
 These are test intents and ownership boundaries, not a task list or approval

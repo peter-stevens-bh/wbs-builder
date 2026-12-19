@@ -8,6 +8,28 @@ use iced::{Element, Task, color};
 
 pub(crate) const DEFAULT_INPUT_ID: &str = "boolean-settings-default";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HelpPhase {
+    Closed,
+    Checking,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HelpEvent {
+    Request,
+    Close,
+}
+
+/// Exposes the active dialog state needed by the viewport-level help layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HelpState<'a> {
+    pub(crate) phase: HelpPhase,
+    pub(crate) default_value: &'a str,
+    pub(crate) error: Option<&'a str>,
+    pub(crate) touched: bool,
+    pub(crate) field_error: Option<&'a str>,
+}
+
 fn instructional_copy() -> [&'static str; 2] {
     [
         "Use Yes, No, true, false, 1, or 0; leave empty for no default.",
@@ -17,6 +39,7 @@ fn instructional_copy() -> [&'static str; 2] {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Help(HelpEvent),
     Default(String),
     Blur,
     MoveFocus(bool),
@@ -30,6 +53,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: bool,
     field_error: Option<String>,
+    help_phase: HelpPhase,
 }
 
 pub(crate) enum Outcome {
@@ -47,12 +71,28 @@ impl State {
             error: None,
             touched: false,
             field_error: None,
+            help_phase: HelpPhase::Closed,
+        }
+    }
+
+    /// Returns the active help phase and dialog state used by the shell.
+    pub(crate) fn help_state(&self) -> HelpState<'_> {
+        HelpState {
+            phase: self.help_phase,
+            default_value: &self.draft.default_value,
+            error: self.error.as_deref(),
+            touched: self.touched,
+            field_error: self.field_error.as_deref(),
         }
     }
 
     /// Updates the draft and returns a validated save or cancellation outcome.
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
+            Event::Help(event) => {
+                let _ = event;
+                return Outcome::None;
+            }
             Event::Default(value) => self.draft.default_value = value,
             Event::Blur => {
                 self.touched = true;

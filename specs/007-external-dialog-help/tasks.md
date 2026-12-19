@@ -1,14 +1,14 @@
 # Implementation tasks — external dialog help
 
-**Status:** Planned, not started. Task order is dependency order. A checked
-task means its implementation and verification are actually complete; none
-are checked here.
+**Status:** T-01 production-route test is red; implementation is pending.
+Task order is dependency order. A checked task means its implementation and
+verification are actually complete; none are checked here.
 
 ## Task index
 
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| T-01 | Test-driven development | Add first production-route Yes/No help regression test (red) | AC-2, AC-5, draft preservation | Not started |
+| T-01 | Test-driven development | Add first production-route Yes/No help regression test (red) | AC-2, AC-5, draft preservation | Red observed; implementation pending |
 | T-02 | Software engineering | Wire Yes/No request/close and render the external panel using actual current-layout fit | AC-1, AC-2, AC-4, AC-5, FR-006 | Not started |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and unsafe-resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Tasks, modal and stale-result handling | AC-3–AC-6, staged save/cancel | Not started |
@@ -49,10 +49,20 @@ preclassified fit flags. The UI source can initially include only enough
 event/state declaration for the app test to compile; it must not be reported
 green until the actual owner handles the event.
 
-**Required red evidence:** run the exact targeted test and record the
-observable failure (the owner does not enter the pending or closed transition
-while the existing draft-preservation assertion remains valid). No red result
-is claimed yet.
+**Observed red:** the exact targeted test compiled and ran on 2026-12-19:
+`$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder boolean_help_request_and_close_route_without_changing_invalid_child_state`.
+Result: 0 passed, 1 failed, 194 filtered out, exit 101. The invalid draft and
+both validation observations remained unchanged after Request; the intended
+failure was `Closed` instead of `Checking`. The test stopped before Close, so
+request invalidation/closure is not yet demonstrated. Full evidence and
+limitations are recorded in [test-first.md](./test-first.md).
+
+**Boundary:** T-01 adds only the production local event, initial phase and
+shell-facing state query needed for the app-level regression test. The owner
+does not transition; there is no visible `?`, external panel, or fake fit
+event/result. Panel invisibility while checking must be asserted with the
+actual panel/query and production shell composition in T-02, not against
+today's unrelated absent UI.
 
 **Pass condition:** this establishes the actual local-to-workspace production
 ingress and the state ownership seam for the pilot. It does not fake a
@@ -107,7 +117,8 @@ tree.
    the existing validation focus path.
 
 **Verification:** T-01 passes; add a focused component/view test for hidden
-initial state, dialog-specific content, external panel ownership and Close.
+initial state, dialog-specific content, external panel ownership, no visible
+panel while a real layout decision is pending, and Close.
 Run focused Boolean and definitions-editor tests. Manual verification checks
 pointer and keyboard request, visible focus, Close, scroll and no change to
 parent/draft.
