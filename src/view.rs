@@ -19,6 +19,8 @@ use iced::widget::{
 };
 use iced::{Border, Color, Element, Fill, color};
 
+pub(crate) const ADD_ATTRIBUTE_BUTTON_ID: &str = "add-attribute";
+
 pub(crate) mod org_chart;
 
 #[derive(Debug, Clone)]
@@ -319,6 +321,15 @@ fn resize_edges() -> Element<'static, Event> {
 }
 
 fn welcome_content(import_error: Option<String>) -> Element<'static, Event> {
+    let add_attribute = stdwidget_dialog::focusable_control_with_id(
+        button(text("Add attribute").size(15))
+            .padding([8, 12])
+            .style(|_, status| control_style(status, false, true))
+            .on_press(Event::OpenAddAttribute)
+            .into(),
+        Event::OpenAddAttribute,
+        Some(iced::widget::Id::new(ADD_ATTRIBUTE_BUTTON_ID)),
+    );
     let mut content = column![
         container(text("YOUR PLANNING WORKSPACE").size(12).color(ACCENT)).padding([0, 0]),
         text("A clear start for complex work.").size(30).color(INK),
@@ -326,10 +337,7 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Event> {
         text("Import an .xls work breakdown to begin.")
             .size(15)
             .color(MUTED),
-        button(text("Add attribute").size(15))
-            .padding([8, 12])
-            .style(|_, status| control_style(status, false, true))
-            .on_press(Event::OpenAddAttribute),
+        add_attribute,
     ]
     .spacing(16)
     .align_x(iced::Center);
@@ -359,6 +367,15 @@ fn workspace_content(
     if add_attribute_enabled {
         add_attribute = add_attribute.on_press(Event::OpenAddAttribute);
     }
+    let add_attribute: Element<'static, Event> = if add_attribute_enabled {
+        stdwidget_dialog::focusable_control_with_id(
+            add_attribute.into(),
+            Event::OpenAddAttribute,
+            Some(iced::widget::Id::new(ADD_ATTRIBUTE_BUTTON_ID)),
+        )
+    } else {
+        add_attribute.into()
+    };
     let mut content = column![
         row![
             text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),

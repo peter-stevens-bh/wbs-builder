@@ -15,6 +15,343 @@ use iced::{Point, keyboard, mouse};
 mod date;
 
 #[test]
+fn empty_definitions_open_on_both_routes_as_one_unpersisted_draft() {
+    for menu_route in [false, true] {
+        let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+        let task = if menu_route {
+            let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+                MenuId::Edit,
+            ))));
+            app.update(Message::View(ViewEvent::Action(Action::Execute(
+                CommandId::Attributes,
+            ))))
+        } else {
+            app.update(crate::view::route_event(ViewEvent::OpenAddAttribute))
+        };
+
+        assert_eq!(task.units(), 1);
+        assert!(matches!(
+            crate::view::route_event(ViewEvent::OpenAddAttribute),
+            Message::Workspace(workspace::Message::OpenAddAttribute)
+        ));
+        assert!(app.workspace.shell.attributes_open);
+        let draft = app.workspace.definitions_draft.as_ref().unwrap();
+        assert_eq!(draft.row_count(), 1);
+        assert_eq!(draft.initial_focus_index(), Some(0));
+        assert!(app.workspace.project.definitions.as_slice().is_empty());
+        assert_eq!(
+            app.workspace.definition_opener,
+            Some(if menu_route {
+                workspace::DefinitionOpener::EditMenu
+            } else {
+                workspace::DefinitionOpener::AddAttribute
+            })
+        );
+        let close = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::Cancel,
+        )));
+        assert_eq!(close.units(), 1);
+        assert_eq!(app.workspace.definition_opener, None);
+    }
+}
+
+#[test]
+fn empty_draft_validation_save_cancel_escape_and_reopen_are_atomic() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+
+    let invalid = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert_eq!(invalid.units(), 2);
+    assert!(app.workspace.shell.attributes_open);
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .row_count(),
+        1
+    );
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
+
+    let cancel = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Cancel,
+    )));
+    assert_eq!(cancel.units(), 1);
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(app.workspace.definitions_draft.is_none());
+    assert_eq!(
+        app.workspace.shell.menu.focused_target,
+        Some(FocusTarget::AddAttribute)
+    );
+    assert_eq!(
+        app.workspace.dialog_feedback,
+        Some("Attribute changes cancelled.")
+    );
+
+    let reopen = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(reopen.units(), 1);
+    assert!(app.workspace.shell.attributes_open);
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .row_count(),
+        1
+    );
+    let escape = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(escape.units(), 1);
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
+
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Name(0, "Description".into()),
+    )));
+    let save = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert_eq!(save.units(), 1);
+    assert!(!app.workspace.shell.attributes_open);
+    assert_eq!(app.workspace.project.definitions.as_slice().len(), 1);
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].name,
+        "Description"
+    );
+    assert!(matches!(
+        app.workspace.project.definitions.as_slice()[0].kind,
+        crate::model::AttributeType::Text { .. }
+    ));
+}
+
+#[test]
+fn saved_definitions_open_without_an_extra_draft_row() {
+    for menu_route in [false, true] {
+        let mut project = project::ProjectState::default();
+        project.definitions.insert_text(0, "Existing").unwrap();
+        let mut app = App::new(|| {}, |_| {}, project);
+
+        let task = if menu_route {
+            let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+                MenuId::Edit,
+            ))));
+            app.update(Message::View(ViewEvent::Action(Action::Execute(
+                CommandId::Attributes,
+            ))))
+        } else {
+            app.update(crate::view::route_event(ViewEvent::OpenAddAttribute))
+        };
+
+        assert!(task.units() > 1);
+        assert_eq!(
+            app.workspace
+                .definitions_draft
+                .as_ref()
+                .unwrap()
+                .row_count(),
+            1
+        );
+        assert_eq!(
+            app.workspace
+                .definitions_draft
+                .as_ref()
+                .unwrap()
+                .initial_focus_index(),
+            None
+        );
+    }
+}
+
+#[test]
+fn child_settings_escape_does_not_cancel_the_attributes_draft() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::YesNo),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+
+    let escape = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+
+    assert_eq!(escape.units(), 2);
+    assert!(app.workspace.shell.attributes_open);
+    assert!(app.workspace.definitions_draft.is_some());
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .row_count(),
+        1
+    );
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
+}
+
+#[test]
+fn captured_child_settings_escape_reaches_editor_without_closing_parent() {
+    use iced::event::Status;
+
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::YesNo),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    let escape = keyboard::Key::Named(keyboard::key::Named::Escape);
+    let event = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: escape.clone(),
+        modified_key: escape,
+        physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    });
+    let message = forward_editor_escape(event, Status::Captured, window::Id::unique())
+        .expect("captured Escape is forwarded");
+
+    assert_eq!(app.update(message).units(), 2);
+    assert!(app.workspace.shell.attributes_open);
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .row_count(),
+        1
+    );
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
+}
+
+#[test]
+fn every_close_restores_logical_focus_and_reopens_from_its_opener() {
+    #[derive(Clone, Copy)]
+    enum Close {
+        Save,
+        Cancel,
+        Escape,
+    }
+
+    for menu_route in [false, true] {
+        for close in [Close::Save, Close::Cancel, Close::Escape] {
+            let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+            let _ = if menu_route {
+                let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+                    MenuId::Edit,
+                ))));
+                app.update(Message::View(ViewEvent::Action(Action::Execute(
+                    CommandId::Attributes,
+                ))))
+            } else {
+                app.update(crate::view::route_event(ViewEvent::OpenAddAttribute))
+            };
+            if matches!(close, Close::Save) {
+                let _ = app.update(Message::View(ViewEvent::Definition(
+                    definitions_editor::Event::Name(0, "Description".into()),
+                )));
+            }
+
+            let task = match close {
+                Close::Save => app.update(Message::View(ViewEvent::Definition(
+                    definitions_editor::Event::Save,
+                ))),
+                Close::Cancel => app.update(Message::View(ViewEvent::Definition(
+                    definitions_editor::Event::Cancel,
+                ))),
+                Close::Escape => app.handle_key(
+                    keyboard::Key::Named(keyboard::key::Named::Escape),
+                    keyboard::Modifiers::empty(),
+                ),
+            };
+
+            assert_eq!(task.units(), 1);
+            assert!(!app.workspace.shell.attributes_open);
+            assert_eq!(
+                app.workspace.definition_opener.as_ref(),
+                None,
+                "close must clear opener identity"
+            );
+            let expected = if menu_route {
+                FocusTarget::Menu(MenuId::Edit)
+            } else {
+                FocusTarget::AddAttribute
+            };
+            assert_eq!(app.workspace.shell.menu.focused_target, Some(expected));
+
+            let enter = app.handle_key(
+                keyboard::Key::Named(keyboard::key::Named::Enter),
+                keyboard::Modifiers::empty(),
+            );
+            if menu_route {
+                assert_eq!(app.workspace.shell.menu.open_menu, Some(MenuId::Edit));
+                assert!(!app.workspace.shell.attributes_open);
+                assert_eq!(enter.units(), 0);
+            } else {
+                assert!(app.workspace.shell.attributes_open);
+                assert_eq!(
+                    enter.units(),
+                    if matches!(close, Close::Save) { 3 } else { 1 }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn menu_open_chains_inline_commit_before_saved_definition_focus() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let package = package_id(&app, &code);
+    let attribute = attribute_id(&app, "Abstract");
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package,
+        attribute_id: attribute,
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("Committed before opening".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+        MenuId::Edit,
+    ))));
+
+    let open = app.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Attributes,
+    ))));
+
+    assert_eq!(open.units(), 4);
+    assert!(app.workspace.shell.attributes_open);
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Abstract"),
+        Some("Committed before opening")
+    );
+    assert_eq!(
+        app.workspace.definition_opener,
+        Some(workspace::DefinitionOpener::EditMenu)
+    );
+}
+
+#[test]
 fn application_uses_injected_project_definitions() {
     let mut project = project::ProjectState::default();
     project.definitions.insert_text(0, "Injected").unwrap();
@@ -442,7 +779,7 @@ fn workspace_messages_respect_definition_modal_and_restore_focus() {
     assert!(app.workspace.definitions_draft.is_none());
     assert_eq!(
         app.workspace.shell.menu.focused_target,
-        Some(FocusTarget::Menu(MenuId::Edit))
+        Some(FocusTarget::AddAttribute)
     );
 }
 
@@ -2093,7 +2430,7 @@ fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
                 .definitions_draft
                 .as_ref()
                 .unwrap()
-                .error
+                .name_error(2)
                 .is_some()
         );
         assert!(app.workspace.shell.attributes_open);
@@ -2191,9 +2528,6 @@ fn cancelling_attribute_edits_does_not_change_data() {
 fn attribute_definitions_can_be_saved_without_a_workbook() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
-    let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Insert,
-    )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Owner".to_owned()),
     )));
@@ -2382,7 +2716,7 @@ fn removing_definition_is_staged_and_preserves_other_values_links_and_undo() {
             .definitions_draft
             .as_ref()
             .unwrap()
-            .error
+            .name_error(0)
             .is_some()
     );
     let _ = app.update(Message::View(ViewEvent::Definition(
@@ -2468,9 +2802,6 @@ fn removing_last_definition_discards_its_history_and_works_without_a_workbook() 
 
     let mut empty_app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = empty_app.update(Message::View(ViewEvent::OpenAddAttribute));
-    let _ = empty_app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Insert,
-    )));
     let _ = empty_app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Owner".into()),
     )));
@@ -3457,9 +3788,6 @@ fn rejected_definition_save_keeps_draft_until_cancelled() {
 fn workbook_import_reconciles_preexisting_definitions_and_reuses_ids() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
-    let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Insert,
-    )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Name(0, "Description".into()),
     )));

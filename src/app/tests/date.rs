@@ -138,7 +138,6 @@ fn date_definition_can_be_created_without_a_work_breakdown() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     for event in [
-        definitions_editor::Event::Insert,
         definitions_editor::Event::Name(0, "Due".into()),
         definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Date),
         definitions_editor::Event::Save,

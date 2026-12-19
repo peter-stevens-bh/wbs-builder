@@ -11,6 +11,7 @@ pub(crate) use update::reduce;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use update::tab_exits;
 pub(crate) use update::{KeyAction, MenuBar};
+pub(crate) use view::EDIT_MENU_ID;
 #[cfg(test)]
 pub(crate) use view::{CHECKMARK, command_status};
 

@@ -12,6 +12,7 @@ use iced::{Color, color};
 
 const BRAND_WIDTH: f32 = 196.0;
 pub(crate) const CHECKMARK: &str = "\u{f00c}";
+pub(crate) const EDIT_MENU_ID: &str = "edit-menu";
 
 /// Builds the menu bar from its state and layout dimensions.
 pub(crate) fn menu_bar(
@@ -61,13 +62,21 @@ fn menu_buttons(state: ViewState, menu_width: f32) -> iced::widget::Row<'static,
         .fold(row![].spacing(4), |bar, menu| {
             let focused = state.menu.focused_target == Some(FocusTarget::Menu(menu));
             let open = state.menu.open_menu == Some(menu);
-            bar.push(
-                button(text(menu.label()).size(15))
-                    .width(menu_width)
-                    .padding([9, 12])
-                    .style(move |_, status| menu_bar_style(status, focused, open))
-                    .on_press(Event::Action(Action::Toggle(menu))),
-            )
+            let button = button(text(menu.label()).size(15))
+                .width(menu_width)
+                .padding([9, 12])
+                .style(move |_, status| menu_bar_style(status, focused, open))
+                .on_press(Event::Action(Action::Toggle(menu)));
+            let button = if menu == MenuId::Edit {
+                crate::ui::components::stdwidget_dialog::focusable_control_with_id(
+                    button.into(),
+                    Event::Action(Action::Toggle(menu)),
+                    Some(iced::widget::Id::new(EDIT_MENU_ID)),
+                )
+            } else {
+                button.into()
+            };
+            bar.push(button)
         })
 }
 

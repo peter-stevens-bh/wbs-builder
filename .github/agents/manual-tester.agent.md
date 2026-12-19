@@ -3,7 +3,7 @@ name: manual-tester
 description: Performs and documents manual native and browser verification for Iced dialogs, keyboard navigation, focus, validation, responsiveness, and accessibility.
 argument-hint: Describe the Iced UI behavior or dialog that needs manual verification
 target: vscode
-tools: ['search', 'read', 'edit', 'browser', 'execute/getTerminalOutput', 'execute/createAndRunTask', 'execute/runInTerminal', 'vscode/askQuestions', 'agent']
+tools: ['search', 'read', 'edit', 'browser', 'computer-use/*', 'execute/getTerminalOutput', 'execute/createAndRunTask', 'execute/runInTerminal', 'vscode/askQuestions', 'agent']
 agents: ['ux-designer', 'test-driven-development', 'integration-tester', 'software-engineer', 'product-owner']
 handoffs:
   - label: Clarify UX
@@ -194,11 +194,18 @@ it blocked or untested rather than passing.
 
 ## Native and browser procedure
 
-Use an approved computer-use tool for native UI observation and interaction
-only when it is available to this agent. Terminal access permits builds, not
-proof of native UI behavior. If desktop interaction or screen-reader access is
-unavailable, mark the affected scenarios blocked and request user assistance;
-do not substitute shell-driven UI automation or claim a pass.
+Use the `computer-use/exec_js` tool for native UI observation and interaction
+when any UI scenario is in scope. On the first call, follow the tool's returned
+documentation before acting. Use `computer-use/exec_js_reset` only when a reset
+is required. Operate the native window or browser through computer use; do not
+attempt shell or window-manager workarounds for launching, focusing, clicking,
+typing, or screenshots.
+
+Terminal access permits builds and repository-supported startup commands, but
+does not prove native UI behavior. If the Computer Use tool reports that
+desktop interaction or screen-reader access is unavailable, mark the affected
+scenarios blocked and request user assistance; do not substitute shell-driven
+UI automation or claim a pass.
 
 For native:
 

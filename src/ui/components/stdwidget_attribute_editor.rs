@@ -55,6 +55,32 @@ struct DraftRow {
     kind: DraftKind,
 }
 
+impl DraftRow {
+    fn empty_text() -> Self {
+        Self {
+            id: None,
+            name_key: AttributeId::new(),
+            name: String::new(),
+            name_touched: false,
+            name_error: None,
+            visible: true,
+            min_length: String::new(),
+            max_length: String::new(),
+            integer_min: String::new(),
+            integer_max: String::new(),
+            number_min: String::new(),
+            number_max: String::new(),
+            precision: "2".to_owned(),
+            currency: CurrencyChoice(iso_currency::Currency::USD),
+            currency_format: CurrencyFormatChoice::Symbol,
+            choices: String::new(),
+            default_value: String::new(),
+            date_settings: DateSettings::default(),
+            kind: DraftKind::Text,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DraftKind {
     Text,
@@ -227,7 +253,7 @@ impl State {
                 value.to_owned()
             }
         };
-        let rows = definitions
+        let mut rows = definitions
             .as_slice()
             .iter()
             .map(|definition| {
@@ -333,11 +359,17 @@ impl State {
                     kind,
                 }
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let selected = if rows.is_empty() {
+            rows.push(DraftRow::empty_text());
+            Some(0)
+        } else {
+            None
+        };
         Self {
             original: definitions.clone(),
             rows,
-            selected: None,
+            selected,
             menu: None,
             confirming_removal: None,
             integer_settings: None,
@@ -350,6 +382,21 @@ impl State {
             notice: None,
             error: locale_error,
         }
+    }
+
+    /// Returns the row that should receive focus immediately after opening.
+    pub(crate) fn initial_focus_index(&self) -> Option<usize> {
+        (self.original.as_slice().is_empty() && !self.rows.is_empty()).then_some(0)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn name_error(&self, index: usize) -> Option<&str> {
+        self.rows.get(index)?.name_error.as_deref()
     }
 
     #[cfg(test)]
@@ -665,30 +712,7 @@ impl DefinitionsEditor for State {
             }
             Event::Insert => {
                 let index = self.selected.map_or(self.rows.len(), |index| index + 1);
-                self.rows.insert(
-                    index,
-                    DraftRow {
-                        id: None,
-                        name_key: AttributeId::new(),
-                        name: String::new(),
-                        name_touched: false,
-                        name_error: None,
-                        visible: true,
-                        min_length: String::new(),
-                        max_length: String::new(),
-                        integer_min: String::new(),
-                        integer_max: String::new(),
-                        number_min: String::new(),
-                        number_max: String::new(),
-                        precision: "2".to_owned(),
-                        currency: CurrencyChoice(iso_currency::Currency::USD),
-                        currency_format: CurrencyFormatChoice::Symbol,
-                        choices: String::new(),
-                        default_value: String::new(),
-                        date_settings: DateSettings::default(),
-                        kind: DraftKind::Text,
-                    },
-                );
+                self.rows.insert(index, DraftRow::empty_text());
                 self.selected = Some(index);
                 self.menu = None;
                 self.error = None;
@@ -874,6 +898,9 @@ impl DefinitionsEditor for State {
                     row.name_touched = true;
                 }
                 self.refresh_name_errors();
+                if let Some(index) = self.rows.iter().position(|row| row.name_error.is_some()) {
+                    return Outcome::FocusName(index);
+                }
                 let mut definitions = self.original.clone();
                 let mut removed = Vec::new();
                 for index in (0..definitions.as_slice().len()).rev() {
@@ -1551,6 +1578,103 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_definitions_create_one_untouched_text_draft_focused_at_zero() {
+        let definitions = AttributeDefinitions::default();
+        let state = State::with_locale(&definitions, NumberLocale::new("en-US"));
+
+        assert_eq!(state.rows.len(), 1);
+        assert_eq!(state.selected, Some(0));
+        let row = &state.rows[0];
+        assert_eq!(row.id, None);
+        assert_eq!(row.name, "");
+        assert!(!row.name_touched);
+        assert_eq!(row.name_error, None);
+        assert!(row.visible);
+        assert_eq!(row.kind, DraftKind::Text);
+        assert_eq!(row.precision, "2");
+        assert_eq!(row.currency, CurrencyChoice(iso_currency::Currency::USD));
+        assert_eq!(row.currency_format, CurrencyFormatChoice::Symbol);
+        assert_eq!(state.initial_focus_index(), Some(0));
+        assert!(definitions.as_slice().is_empty());
+    }
+
+    #[test]
+    fn saved_definitions_create_only_saved_rows_without_initial_focus() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "First").unwrap();
+        definitions.insert_text(1, "Second").unwrap();
+
+        let state = State::new(&definitions);
+
+        assert_eq!(state.rows.len(), 2);
+        assert_eq!(state.selected, None);
+        assert_eq!(state.initial_focus_index(), None);
+        assert!(state.rows.iter().all(|row| row.id.is_some()));
+    }
+
+    #[test]
+    fn empty_draft_save_validates_blur_and_save_without_mutating_originals() {
+        let definitions = AttributeDefinitions::default();
+        let mut state = State::new(&definitions);
+
+        let key = state.rows[0].name_key;
+        state.update(Event::NameBlur(key));
+        assert_eq!(
+            state.rows[0].name_error.as_deref(),
+            Some("Attribute name cannot be empty.")
+        );
+        assert!(matches!(state.update(Event::Save), Outcome::FocusName(0)));
+        assert_eq!(state.rows.len(), 1);
+        assert!(definitions.as_slice().is_empty());
+
+        state.update(Event::Name(0, "Description".into()));
+        assert_eq!(state.rows[0].name_error, None);
+        let Outcome::Save(saved, removed) = state.update(Event::Save) else {
+            panic!("named Text draft should save");
+        };
+        assert!(removed.is_empty());
+        assert_eq!(saved.as_slice().len(), 1);
+        assert_eq!(saved.as_slice()[0].name, "Description");
+        assert!(matches!(
+            saved.as_slice()[0].kind,
+            AttributeType::Text { .. }
+        ));
+        assert!(matches!(state.update(Event::Cancel), Outcome::Cancel));
+        assert!(definitions.as_slice().is_empty());
+    }
+
+    #[test]
+    fn normal_insert_reuses_empty_text_defaults_and_creates_one_row() {
+        let definitions = AttributeDefinitions::default();
+        let mut state = State::new(&definitions);
+        let inserted = state.rows.len();
+
+        assert!(matches!(state.update(Event::Insert), Outcome::FocusName(1)));
+        assert_eq!(state.rows.len(), inserted + 1);
+        let row = &state.rows[1];
+        assert_eq!(row.id, None);
+        assert_eq!(row.name, "");
+        assert!(!row.name_touched);
+        assert!(row.visible);
+        assert_eq!(row.kind, DraftKind::Text);
+        assert_eq!(row.precision, "2");
+        assert_eq!(row.default_value, "");
+    }
+
+    #[test]
+    fn reopening_empty_definitions_creates_a_fresh_draft_key() {
+        let definitions = AttributeDefinitions::default();
+        let first = State::new(&definitions);
+        let first_key = first.rows[0].name_key;
+        let second = State::new(&definitions);
+
+        assert_ne!(first_key, second.rows[0].name_key);
+        assert_eq!(second.rows.len(), 1);
+        assert_eq!(second.rows[0].name, "");
+        assert!(!second.rows[0].name_touched);
+    }
+
+    #[test]
     fn name_blur_revalidates_duplicates_and_follows_rows_when_reordered() {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "First").unwrap();
@@ -1586,7 +1710,7 @@ mod tests {
         let mut state = State::new(&definitions);
         state.update(Event::Insert);
         assert!(state.rows[1].name_error.is_none());
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(state.update(Event::Save), Outcome::FocusName(1)));
         assert!(state.rows[1].name_error.is_some());
         assert!(matches!(state.update(Event::Cancel), Outcome::Cancel));
         assert_eq!(definitions.as_slice().len(), 1);
@@ -2497,10 +2621,10 @@ mod tests {
         let mut draft = State::new(&original);
         draft.update(Event::Select(0));
         assert!(matches!(draft.update(Event::Insert), Outcome::FocusName(1)));
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        assert!(draft.error.is_some());
+        assert!(matches!(draft.update(Event::Save), Outcome::FocusName(1)));
+        assert!(draft.rows[1].name_error.is_some());
         draft.update(Event::Name(1, "First".into()));
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(matches!(draft.update(Event::Save), Outcome::FocusName(0)));
         draft.update(Event::Name(1, "Middle".into()));
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid draft should save")
@@ -2527,11 +2651,11 @@ mod tests {
         let last = original.insert_text(1, "Last").unwrap();
         let mut draft = State::new(&original);
         draft.update(Event::Name(0, " ".into()));
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        assert!(draft.error.is_some());
+        assert!(matches!(draft.update(Event::Save), Outcome::FocusName(0)));
+        assert!(draft.rows[0].name_error.is_some());
         draft.update(Event::Name(0, "Last".into()));
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        assert!(draft.error.is_some());
+        assert!(matches!(draft.update(Event::Save), Outcome::FocusName(0)));
+        assert!(draft.rows[0].name_error.is_some());
         draft.update(Event::Name(1, " First ".into()));
         draft.update(Event::Select(0));
         draft.update(Event::Insert);

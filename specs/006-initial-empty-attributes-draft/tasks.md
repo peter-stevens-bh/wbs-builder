@@ -45,29 +45,29 @@ No separate foundational tasks are required. The existing definitions component,
 
 ### Tests for User Story 1 (write and run failing tests first) ⚠️
 
-- [ ] T001 [P] [US1] Add component tests for empty construction producing exactly one selected, unsaved Text draft row with an empty name, untouched validation, existing Text defaults, and focus at index 0 in `src\ui\components\stdwidget_attribute_editor.rs`.
-- [ ] T002 [P] [US1] Add component application-path tests covering both menu and direct Add Attribute opening routes, one-row draft installation, no pre-Save persistence, and the returned initial-focus Task in `src\app\tests.rs`.
-- [ ] T003 [US1] Add component tests for untouched invalid Save, empty-name blur feedback, valid named Save as Text, Cancel without mutating originals, and fresh-row reopening in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
-- [ ] T004 [US1] Add a component regression test proving normal `Event::Insert` still adds exactly one row with the same empty Text defaults in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
-- [ ] T005 [US1] Extend component tests to verify a non-empty saved definition snapshot produces exactly its saved row count and no automatic row in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
-- [ ] T006 [US1] Add application tests for invalid Save retention, valid Save persistence, Cancel and Escape draft disposal, cancellation feedback, and fresh reopening from an empty project in `src\app\tests.rs` (depends on T002).
-- [ ] T007 [US1] Add application tests for actual task-unit preservation, focus/blur ordering, root `Message::Workspace` mapping, opener focus restoration, modal blocking, and child-dialog Escape isolation in `src\app\tests.rs` (depends on T002 and T006).
+- [X] T001 [P] [US1] Add component tests for empty construction producing exactly one selected, unsaved Text draft row with an empty name, untouched validation, existing Text defaults, and focus at index 0 in `src\ui\components\stdwidget_attribute_editor.rs`.
+- [X] T002 [P] [US1] Add component application-path tests covering both menu and direct Add Attribute opening routes, one-row draft installation, no pre-Save persistence, and the returned initial-focus Task in `src\app\tests.rs`.
+- [X] T003 [US1] Add component tests for untouched invalid Save, empty-name blur feedback, valid named Save as Text, Cancel without mutating originals, and fresh-row reopening in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
+- [X] T004 [US1] Add a component regression test proving normal `Event::Insert` still adds exactly one row with the same empty Text defaults in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
+- [X] T005 [US1] Extend component tests to verify a non-empty saved definition snapshot produces exactly its saved row count and no automatic row in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
+- [X] T006 [US1] Add application tests for invalid Save retention, valid Save persistence, Cancel and Escape draft disposal, cancellation feedback, and fresh reopening from an empty project in `src\app\tests.rs` (depends on T002).
+- [X] T007 [US1] Add application tests for actual task-unit preservation, focus/blur ordering, root `Message::Workspace` mapping, opener focus restoration, modal blocking, and child-dialog Escape isolation in `src\app\tests.rs` (depends on T002 and T006).
 
 ### Implementation for User Story 1
 
-- [ ] T008 [US1] Factor the existing inserted `DraftRow` initialization into a private `new empty Text` constructor in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001-T005).
-- [ ] T009 [US1] Replace the `Event::Insert` row literal with the shared empty-row constructor while preserving selected index and `Outcome::FocusName` behavior in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T008).
-- [ ] T010 [US1] Update `State::with_locale` so an empty saved snapshot appends exactly one constructor-created row and selects index 0, without mutating its original snapshot in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T008).
-- [ ] T011 [US1] Add a read-only initial-focus query that returns the automatic row index without exposing private rows to workspace orchestration in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T010).
-- [ ] T012 [US1] Change invalid-name Save handling to retain the draft, refresh all inline name errors, and return `Outcome::FocusName` for the first invalid row before any other draft validation failure in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T003 and T010).
-- [ ] T013 [P] [US1] Update the menu-open path to select direct `definition_input_id(0)` focus for the automatic row and preserve the existing `focus_first(DEFINITIONS_SCOPE)` path for saved definitions in `src\app\workspace.rs` (depends on T011).
-- [ ] T014 [P] [US1] Update the direct Add Attribute path to use the same direct-or-generic opening-focus decision after installing the draft in `src\app\workspace\definitions_editor.rs` (depends on T011).
-- [ ] T015 [US1] Preserve and chain any pending pre-open Task with the selected definitions-opening focus Task rather than replacing either unit in `src\app\workspace.rs` (depends on T013).
-- [ ] T016 [P] [US1] Add a stable Iced ID to the Edit menu entry control for actual focus restoration in `src\ui\components\stdwidget_menu_bar\view.rs` (depends on T007).
-- [ ] T017 [P] [US1] Add stable Iced IDs to the supported Add Attribute entry controls for actual focus restoration in `src\view.rs` (depends on T007).
-- [ ] T018 [US1] Track the minimal opener/focus-return identity while opening either route, without changing shell or view-model ownership, in `src\app\workspace.rs` (depends on T016 and T017).
-- [ ] T019 [US1] Return a deliberate Iced focus Task to the recorded opener after Save, Cancel, and parent Escape close and remove the draft in `src\app\workspace\definitions_editor.rs` (depends on T018).
-- [ ] T020 [US1] Revalidate and preserve child-dialog Escape consumption, parent modal blocking, draft disposal, cancellation/success feedback, and the no-extra-row behavior for existing definitions through the final routed paths in `src\app\workspace\definitions_editor.rs` (depends on T012-T019).
+- [X] T008 [US1] Factor the existing inserted `DraftRow` initialization into a private `new empty Text` constructor in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001-T005).
+- [X] T009 [US1] Replace the `Event::Insert` row literal with the shared empty-row constructor while preserving selected index and `Outcome::FocusName` behavior in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T008).
+- [X] T010 [US1] Update `State::with_locale` so an empty saved snapshot appends exactly one constructor-created row and selects index 0, without mutating its original snapshot in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T008).
+- [X] T011 [US1] Add a read-only initial-focus query that returns the automatic row index without exposing private rows to workspace orchestration in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T010).
+- [X] T012 [US1] Change invalid-name Save handling to retain the draft, refresh all inline name errors, and return `Outcome::FocusName` for the first invalid row before any other draft validation failure in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T003 and T010).
+- [X] T013 [P] [US1] Update the menu-open path to select direct `definition_input_id(0)` focus for the automatic row and preserve the existing `focus_first(DEFINITIONS_SCOPE)` path for saved definitions in `src\app\workspace.rs` (depends on T011).
+- [X] T014 [P] [US1] Update the direct Add Attribute path to use the same direct-or-generic opening-focus decision after installing the draft in `src\app\workspace\definitions_editor.rs` (depends on T011).
+- [X] T015 [US1] Preserve and chain any pending pre-open Task with the selected definitions-opening focus Task rather than replacing either unit in `src\app\workspace.rs` (depends on T013).
+- [X] T016 [P] [US1] Add a stable Iced ID to the Edit menu entry control for actual focus restoration in `src\ui\components\stdwidget_menu_bar\view.rs` (depends on T007).
+- [X] T017 [P] [US1] Add stable Iced IDs to the supported Add Attribute entry controls for actual focus restoration in `src\view.rs` (depends on T007).
+- [X] T018 [US1] Track the minimal opener/focus-return identity while opening either route, without changing shell or view-model ownership, in `src\app\workspace.rs` (depends on T016 and T017).
+- [X] T019 [US1] Return a deliberate Iced focus Task to the recorded opener after Save, Cancel, and parent Escape close and remove the draft in `src\app\workspace\definitions_editor.rs` (depends on T018).
+- [X] T020 [US1] Revalidate and preserve child-dialog Escape consumption, parent modal blocking, draft disposal, cancellation/success feedback, and the no-extra-row behavior for existing definitions through the final routed paths in `src\app\workspace\definitions_editor.rs` (depends on T012-T019).
 
 **Checkpoint**: User Story 1 is complete only when the initial row is visible and focused, remains unsaved until valid Save, is discarded on Cancel/Escape, and existing saved projects receive no extra row.
 
@@ -77,11 +77,11 @@ No separate foundational tasks are required. The existing definitions component,
 
 **Purpose**: Verify the complete P1 slice across automated checks and supported platforms without broad refactoring.
 
-- [ ] T021 Run the focused component and application tests added in `src\ui\components\stdwidget_attribute_editor.rs` and `src\app\tests.rs`, confirming all failure-first cases pass after implementation (depends on T020).
-- [ ] T022 Run `cargo fmt --check` and `cargo check` for the workspace defined by `Cargo.toml` (depends on T020).
-- [ ] T023 Run the full `cargo test` suite for `Cargo.toml` and resolve regressions caused by the feature's change to empty-draft row counts (depends on T021 and T022).
-- [ ] T024 Run supported native and WebAssembly checks using `Cargo.toml` and `Trunk.toml`, including the repository's target/build commands for browser compatibility (depends on T022).
-- [ ] T025 Perform the native, browser, keyboard-only, scrolling/resizing, and supported screen-reader scenarios documented in `specs\006-initial-empty-attributes-draft\ux.md`; record any unmet accessibility or platform verification explicitly (depends on T023 and T024).
+- [X] T021 Run the focused component and application tests added in `src\ui\components\stdwidget_attribute_editor.rs` and `src\app\tests.rs`, confirming all failure-first cases pass after implementation (depends on T020).
+- [X] T022 Run `cargo fmt --check` and `cargo check` for the workspace defined by `Cargo.toml` (depends on T020).
+- [X] T023 Run the full `cargo test` suite for `Cargo.toml` and resolve regressions caused by the feature's change to empty-draft row counts (depends on T021 and T022).
+- [X] T024 Run supported native and WebAssembly checks using `Cargo.toml` and `Trunk.toml`, including the repository's target/build commands for browser compatibility (depends on T022).
+- [X] T025 Perform the native, browser, keyboard-only, scrolling/resizing, and supported screen-reader scenarios documented in `specs\006-initial-empty-attributes-draft\ux.md`; record any unmet accessibility or platform verification explicitly (depends on T023 and T024). **User verification 2026-12-19: previously blocked native, browser, keyboard-only, resize/zoom, existing-definition, pointer/parity, and screen-reader scenarios pass. Touch behavior remains untested; no product defect was observed.**
 
 ---
 

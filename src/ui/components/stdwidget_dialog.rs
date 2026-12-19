@@ -400,6 +400,7 @@ impl operation::Focusable for ActionFocus {
 struct FocusableAction<'a, Message, Renderer: TextRenderer> {
     content: Element<'a, Message, Theme, Renderer>,
     on_press: Message,
+    id: Option<widget::Id>,
 }
 
 impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
@@ -444,7 +445,7 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
         operation: &mut dyn Operation,
     ) {
         operation.focusable(
-            None,
+            self.id.as_ref(),
             layout.bounds(),
             tree.state.downcast_mut::<ActionFocus>(),
         );
@@ -575,9 +576,21 @@ pub(crate) fn focusable_control<Message: Clone + 'static, Renderer: TextRenderer
     content: Element<'static, Message, Theme, Renderer>,
     message: Message,
 ) -> Element<'static, Message, Theme, Renderer> {
+    focusable_control_with_id(content, message, None)
+}
+
+pub(crate) fn focusable_control_with_id<
+    Message: Clone + 'static,
+    Renderer: TextRenderer + 'static,
+>(
+    content: Element<'static, Message, Theme, Renderer>,
+    message: Message,
+    id: Option<widget::Id>,
+) -> Element<'static, Message, Theme, Renderer> {
     Element::new(FocusableAction {
         content,
         on_press: message,
+        id,
     })
 }
 
@@ -832,6 +845,42 @@ mod tests {
             &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
         );
         assert_eq!(node.size(), Size::new(480.0, 154.0));
+    }
+
+    #[test]
+    fn identified_focusable_control_accepts_direct_focus_operations() {
+        const ID: &str = "identified-action";
+        let mut control: Element<'_, &str, Theme, ()> = focusable_control_with_id(
+            button(text("Open")).on_press("open").into(),
+            "open",
+            Some(widget::Id::new(ID)),
+        );
+        let mut tree = Tree::new(&control);
+        let node = control.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        let mut focus = operation::focusable::focus::<()>(widget::Id::new(ID));
+        control.as_widget_mut().operate(
+            &mut tree,
+            Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut focus),
+        );
+        assert!(tree.state.downcast_ref::<ActionFocus>().focused);
+        let mut count = operation::focusable::count();
+        control.as_widget_mut().operate(
+            &mut tree,
+            Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut count),
+        );
+        let operation::Outcome::Some(count) = count.finish() else {
+            panic!("focus count was not returned");
+        };
+        assert_eq!(count.total, 1);
+        assert_eq!(count.focused, Some(0));
     }
 
     #[test]

@@ -122,6 +122,10 @@ fn reduce_state(state: &mut State, context: &mut Context<'_>, action: Action) {
             Some(FocusTarget::Command(command)) => {
                 reduce_state(state, context, Action::Execute(command))
             }
+            Some(FocusTarget::AddAttribute) => {
+                *context.attributes_open = true;
+                state.focused_target = Some(FocusTarget::AttributesClose);
+            }
             _ => {}
         },
         Action::Execute(command) => execute_command(state, context, command),

@@ -1,7 +1,7 @@
 //! Coordinates the definitions editor with workspace state and focus.
 
 use super::import::ImportStatus;
-use super::{Message, Workspace, WorkspaceState};
+use super::{DefinitionOpener, Message, Workspace, WorkspaceState};
 use crate::ui::components::stdwidget_attribute_editor as definitions_editor;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
@@ -21,20 +21,30 @@ impl WorkspaceState {
         self.shell.menu.open_menu = None;
         self.shell.attributes_open = true;
         self.shell.menu.focused_target = Some(FocusTarget::AttributesClose);
-        self.open_definitions_draft();
+        self.definition_opener = Some(DefinitionOpener::AddAttribute);
         (self.sync_focus)(self.shell);
-        crate::ui::components::stdwidget_dialog::focus_first(
-            crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
-        )
+        self.open_definitions_draft()
     }
 
     /// Creates a definitions draft and prepares the workspace for modal editing.
-    pub(in crate::app) fn open_definitions_draft(&mut self) {
+    pub(in crate::app) fn open_definitions_draft(&mut self) -> Task<Message> {
         self.dialog_feedback = None;
         self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
         self.table.stop_resize();
         self.table.context_menu = None;
         crate::startup::sync_attribute_editor(true);
+        match self
+            .definitions_draft
+            .as_ref()
+            .and_then(definitions_editor::State::initial_focus_index)
+        {
+            Some(index) => {
+                iced::widget::operation::focus(definitions_editor::definition_input_id(index))
+            }
+            None => crate::ui::components::stdwidget_dialog::focus_first(
+                crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+            ),
+        }
     }
 
     /// Delegates an editor event and coordinates its save, cancel, or focus outcome.
@@ -129,7 +139,25 @@ impl WorkspaceState {
             self.definitions_draft = None;
             crate::startup::sync_attribute_editor(false);
         }
+        let task = if self.shell.attributes_open {
+            Task::none()
+        } else {
+            match self.definition_opener.take() {
+                Some(DefinitionOpener::EditMenu) => {
+                    self.shell.menu.focused_target =
+                        Some(FocusTarget::Menu(crate::ui::MenuId::Edit));
+                    iced::widget::operation::focus(
+                        crate::ui::components::stdwidget_menu_bar::EDIT_MENU_ID,
+                    )
+                }
+                Some(DefinitionOpener::AddAttribute) => {
+                    self.shell.menu.focused_target = Some(FocusTarget::AddAttribute);
+                    iced::widget::operation::focus(crate::view::ADD_ATTRIBUTE_BUTTON_ID)
+                }
+                None => Task::none(),
+            }
+        };
         (self.sync_focus)(self.shell);
-        Task::none()
+        task
     }
 }

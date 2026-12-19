@@ -96,6 +96,7 @@ pub(crate) enum FocusTarget {
     Command(CommandId),
     AboutClose,
     AttributesClose,
+    AddAttribute,
     #[cfg(target_os = "windows")]
     Window(WindowControl),
 }

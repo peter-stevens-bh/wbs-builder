@@ -46,11 +46,18 @@ pub(super) enum ActionOutcome {
     DragWindow,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DefinitionOpener {
+    EditMenu,
+    AddAttribute,
+}
+
 pub(crate) struct WorkspaceState {
     pub(crate) shell: ShellState,
     pub(super) sync_focus: fn(ShellState),
     pub(crate) project: ProjectState,
     pub(crate) definitions_draft: Option<stdwidget_attribute_editor::State>,
+    pub(super) definition_opener: Option<DefinitionOpener>,
     pub(crate) import: ImportState,
     pub(crate) value_editor: stdwidget_value_editor::State,
     pub(crate) attribute_error: Option<String>,
@@ -97,6 +104,7 @@ impl WorkspaceState {
             sync_focus,
             project,
             definitions_draft: None,
+            definition_opener: None,
             import: ImportState::default(),
             value_editor: stdwidget_value_editor::State::default(),
             attribute_error: None,
@@ -228,16 +236,20 @@ impl WorkspaceState {
             return ActionOutcome::ToggleExpanded;
         }
         let was_about_open = self.shell.about_open;
+        let opening_from_add_attribute = action == Action::Activate
+            && self.shell.menu.focused_target == Some(FocusTarget::AddAttribute);
         self.shell.apply_menu_action(action);
         if self.shell.about_open && !was_about_open {
             self.table.stop_resize();
             self.table.context_menu = None;
         }
         if self.shell.attributes_open {
-            self.open_definitions_draft();
-            pending = pending.chain(crate::ui::components::stdwidget_dialog::focus_first(
-                crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
-            ));
+            self.definition_opener = Some(if opening_from_add_attribute {
+                DefinitionOpener::AddAttribute
+            } else {
+                DefinitionOpener::EditMenu
+            });
+            pending = pending.chain(self.open_definitions_draft());
         }
         if self.shell.view_mode != ViewMode::Grid {
             self.table.stop_resize();
