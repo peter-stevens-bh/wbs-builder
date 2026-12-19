@@ -218,6 +218,11 @@ Check if `.specify/extensions.yml` exists in the project root.
 ## Completion Report
 
 Report final status with summary of completed work.
+Update the feature `abstract.md`:
+- Check `Implementation completed` only when all tasks are completed and required implementation validation passes.
+- Check `Integration verified` only when the integration verification evidence passes.
+- Do not check `Manual verification completed` unless a manual-tester report records a pass.
+- Set `**Status**: Implemented` after implementation and automated integration validation pass; use `Blocked` or leave it at `In Progress` if work remains incomplete.
 
 ## Done When
 

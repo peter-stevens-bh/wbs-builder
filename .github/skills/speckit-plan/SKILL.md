@@ -105,6 +105,10 @@ Check if `.specify/extensions.yml` exists in the project root.
 ## Completion Report
 
 Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated artifacts.
+Update the feature `abstract.md`:
+- Set `**Status**: Planned`
+- Check `Plan created`
+- Keep the feature number and branch unchanged
 
 ## Phases
 

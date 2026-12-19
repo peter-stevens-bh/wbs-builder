@@ -220,9 +220,9 @@ to follow the keyboard highlight, and focused table cells may need manual
 scrolling into view.
 Number, Integer, Yes/No, and Choice settings validate fields when they lose
 focus and show errors beside the field; dependent bounds and defaults are
-rechecked when edited. Attribute names and work-package values are checked on
-focus loss and Save. Other definition fields and Date settings still validate
-on Save.
+rechecked when edited. Attribute names, work-package values, and Date settings
+are checked on focus loss and Save. Date pattern, bounds, and default errors
+appear beside their fields. Other definition fields still validate on Save.
 Integer attributes accept signed 64-bit whole numbers and optional inclusive
 minimum and maximum values. Empty values are allowed. Choose **Edit...** in
 the Integer row's Settings column, click one of its parameter cells, or select

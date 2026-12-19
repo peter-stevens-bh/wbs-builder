@@ -126,6 +126,7 @@ Check if `.specify/extensions.yml` exists in the project root.
 ## Completion Report
 
 Output path to generated tasks.md and summary:
+- Update the feature `abstract.md`: set `**Status**: Ready for Implementation`, check `Tasks created`, and keep the feature number and branch unchanged.
 - Total task count
 - Task count per user story
 - Parallel opportunities identified

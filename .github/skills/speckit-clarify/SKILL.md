@@ -275,6 +275,12 @@ Check if `.specify/extensions.yml` exists in the project root.
 
 ## Completion Report
 
+Update the feature `abstract.md` in `FEATURE_DIR`:
+- Set `**Status**: Clarified` after all approved clarifications are integrated.
+- Check `Specification clarified`.
+- Preserve the feature number and branch fields.
+- Update `Acceptance Criteria Summary` or `Notes` if clarifications change scope.
+
 Report completion (after questioning loop ends or early termination):
 - Number of questions asked & answered.
 - Path to updated spec.

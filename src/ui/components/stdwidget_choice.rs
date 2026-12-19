@@ -396,6 +396,21 @@ where
     focusable_with_invalid(options, selected, on_select, id, false)
 }
 
+pub(crate) fn focusable_invalid<T, Message, Renderer>(
+    options: Vec<T>,
+    selected: Option<T>,
+    on_select: impl Fn(T) -> Message + 'static,
+    id: Option<&'static str>,
+    invalid: bool,
+) -> Element<'static, Message, Theme, Renderer>
+where
+    T: Clone + PartialEq + ToString + 'static,
+    Message: Clone + 'static,
+    Renderer: TextRenderer + 'static,
+{
+    focusable_with_invalid(options, selected, on_select, id, invalid)
+}
+
 fn focusable_with_invalid<T, Message, Renderer>(
     options: Vec<T>,
     selected: Option<T>,

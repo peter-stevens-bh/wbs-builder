@@ -19,6 +19,18 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Pre-Execution Checks
 
+**Repository initialization gate**:
+- Before generating a feature name or creating any files, run:
+  - `git branch --show-current`
+  - `git status --porcelain`
+- The current branch MUST be exactly `master`.
+- The worktree MUST have no pending changes, including staged changes, unstaged changes, and untracked files.
+- If either check fails, stop before the Outline and report:
+  - the current branch and required branch, or
+  - the pending paths reported by `git status --porcelain`
+- Do not commit, stash, switch branches, or delete pending work automatically.
+- Continue only when the repository is on `master` and `git status --porcelain` is empty.
+
 **Check for extension hooks (before specification)**:
 - Check if `.specify/extensions.yml` exists in the project root.
 - If it exists, read it and look for entries under the `hooks.before_specify` key
@@ -71,11 +83,24 @@ Given that feature description, do this:
      - "Create a dashboard for analytics" → "analytics-dashboard"
      - "Fix payment processing timeout bug" → "fix-payment-timeout"
 
-2. **Branch creation** (optional, via hook):
+2. **Feature number and branch creation**:
 
-   If a `before_specify` hook ran successfully in the Pre-Execution Checks above, it will have created/switched to a git branch and output JSON containing `BRANCH_NAME` and `FEATURE_NUM`. Note these values for reference, but the branch name does **not** dictate the spec directory name.
+   Determine `FEATURE_NUM` and `BRANCH_SUFFIX` from the short name and sequential numbering.
+   The feature directory and branch must use the same resolved feature name:
+   `NNN-short-name`, unless the project explicitly uses timestamp numbering.
 
-   If the user explicitly provided `GIT_BRANCH_NAME`, pass it through to the hook so the branch script uses the exact value as the branch name (bypassing all prefix/suffix generation).
+   If a `before_specify` hook ran successfully in the Pre-Execution Checks above,
+   it may create/switch to a branch and return `BRANCH_NAME` and `FEATURE_NUM`.
+   Verify the returned branch matches the resolved feature directory name.
+   If the hook did not create the branch, or no before-specify hook is registered,
+   create and check out the branch with Git after the repository gate passes:
+   `git switch -c <resolved-feature-name>`.
+   If an explicit `GIT_BRANCH_NAME` is provided, use it only as a branch override;
+   keep the spec directory independently numbered.
+
+   If branch creation fails because the branch already exists or the checkout
+   cannot be completed, stop and report the Git error. Do not create the spec
+   directory or abstract as a partially initialized feature.
 
 3. **Create the spec feature directory**:
 
@@ -96,6 +121,46 @@ Given that feature description, do this:
    - `mkdir -p SPECIFY_FEATURE_DIRECTORY`
    - Write `TEMPLATE_CONTENT` to `SPECIFY_FEATURE_DIRECTORY/spec.md` as the starting point. Do not copy a template file from disk instead: when a preset composes `spec-template`, no single file holds the full template.
    - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md`
+   - Create `SPECIFY_FEATURE_DIRECTORY/abstract.md` as the feature tracking
+     record. Use `.specify/templates/abstract-template.md` as the structure,
+     replace placeholders, and keep it synchronized with feature progress:
+
+     ```markdown
+     # Feature Abstract: [FEATURE NAME]
+
+     **Feature Number**: [NNN or timestamp]
+     **Short Name**: [short-name]
+     **Feature Branch**: `[resolved-feature-name]`
+     **Status**: Specifying
+     **Spec**: [spec.md](./spec.md)
+
+     ## Abstract
+
+     [One concise paragraph describing the user outcome and scope.]
+
+     ## Progress
+
+     - [ ] Requirements agreed
+     - [ ] Specification clarified
+     - [ ] Plan created
+     - [ ] Tasks created
+     - [ ] Implementation completed
+     - [ ] Integration verified
+     - [ ] Manual verification completed
+
+     ## Acceptance Criteria Summary
+
+     - [One concise, testable acceptance outcome]
+     - [One concise, testable acceptance outcome]
+
+     ## Notes
+
+     [Assumptions, deferred work, and unresolved blockers.]
+     ```
+
+     Initialize the abstract from the feature description and draft spec.
+     Update the status and checkboxes at each downstream Speckit stage; do not
+     mark implementation or verification complete without evidence.
    - Persist the resolved path to `.specify/feature.json`:
      ```json
      {
@@ -107,7 +172,8 @@ Given that feature description, do this:
 
    **IMPORTANT**:
    - You must only create one feature per `/speckit-specify` invocation
-   - The spec directory name and the git branch name are independent — they may be the same but that is the user's choice
+   - By default, the spec directory and git branch share the resolved
+     `NNN-short-name`; an explicit `GIT_BRANCH_NAME` overrides only the branch
    - The spec directory and file are always created by this command, never by the hook
 
 4. Use `TEMPLATE_CONTENT` to understand required sections.
@@ -273,6 +339,9 @@ Check if `.specify/extensions.yml` exists in the project root.
 Report completion to the user with:
 - `SPECIFY_FEATURE_DIRECTORY` — the feature directory path
 - `SPEC_FILE` — the spec file path
+- `ABSTRACT_FILE` — the feature abstract path
+- `FEATURE_NUM` — the assigned feature number
+- `BRANCH_NAME` — the checked-out feature branch
 - Checklist results summary
 - Readiness for the next phase (`/speckit-clarify` or `/speckit-plan`)
 

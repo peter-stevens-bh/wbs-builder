@@ -191,7 +191,9 @@ revalidated when either name changes and all names checked on Save. The
 work-package editor validates touched values on blur and all values on Save,
 using the same localized parsing and type rules as the commit path. Its draft
 remains atomic and stale blur events cannot affect a newly opened editor.
-Other definitions-table fields and Date settings have not yet been migrated
+Date settings validate custom patterns, localized minimum/maximum/default
+dates, and inclusive ranges on blur and Save. Corrections revalidate touched
+dependent fields. Other definitions-table fields have not yet been migrated
 to field-level validation.
 The definitions table's Type, Currency, and Format selectors, settings
 buttons, visibility checkboxes, and enabled row actions now participate in
