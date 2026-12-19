@@ -1,24 +1,24 @@
 # Implementation tasks — external dialog help
 
 **Status:** T-01's Boolean Request/Close tests and P2 invalid-Save closure
-regression pass; the fix passed review. T-02's first measured-layout slice is
-implemented and tested, but remains unwired and is not visible help or feature
-completion. Viewport composition, event routing, and user-facing behavior
-remain pending. Task order is dependency order.
-The next T-02 widget-routing step has two compiled, intentionally failing
-tests over real production Elements and Shell events; no implementation
-change or application wiring accompanies this red-only step.
+regression pass; the fix passed review. T-02's measured layout/draw and
+bounded real-widget event-delegation slices are green but remain unwired;
+they are not visible help or feature completion. Live viewport composition,
+complete interaction semantics and user-facing behavior remain pending.
+Task order is dependency order.
 
 The code-reviewer found no correctness findings in the measured layout/draw
-slice and reran its six focused tests. This review does not cover the
-unimplemented integration or interaction routing.
+slice and reran its six focused tests. A subsequent scoped review of the
+event-delegation code found no high-confidence correctness bugs before the
+final supplemental tests, clipped-press focus fix and documentation; final
+diff review is the next gate, not permission to start the next stage.
 
 ## Task index
 
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Request/Close and invalid-Save closure green; P2 fix reviewed; UI/layout absent |
-| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Layout/draw green; real Close and child/modal widget-routing tests red; unwired; viewport/operation/overlay/Task integration pending |
+| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Layout/draw and bounded real-widget delegation green; unwired; final review, viewport/operation/overlay/Task and dismissal integration pending |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |
@@ -120,15 +120,15 @@ not reachable with this centered parent/child fixture because its side
 spaces are symmetric; the production candidate loop still checks left
 second. Test commands and results are in [test-first.md](./test-first.md).
 
-**Next software-engineering scope:** Lift the real active Boolean settings
+**Future software-engineering scope, after review:** Lift the real active Boolean settings
 Element out of the definitions stack and wire the composite at the
 viewport-level modal seam, preserving the existing barriers and typed route.
 Complete update, operation, overlay and event/task delegation before exposing
 the component to the app. Do not add a visible `?` or remove inline
-instructions until the panel is fully usable. The current component has no
-input, focus, async, overlay, or root resize routing; its layout and draw tests
-are not visible-feature, interaction, resize-event, or accessibility
-completion.
+instructions until the panel is fully usable. The current component has
+bounded widget `update` delegation but no operation, overlay, focus/Task,
+outside-click dismissal, or root resize routing; its tests are not
+visible-feature, complete interaction, resize-event, or accessibility completion.
 
 **Immediate red-only prerequisite (2026-12-19):** Three tests were added
 beside the existing composite tests, without changing production code:
@@ -158,12 +158,15 @@ layout/draw tests pass. Exact evidence is in [test-first.md](./test-first.md).
 The full binary suite ran 204 passed and only these 2 intended failures.
 Formatting and diff whitespace checks passed; no editor errors were reported.
 
-**Smallest next fix, not implemented here:** delegate `update` to visible
-help and the active child using matching Tree/Layout nodes; retain capture
-and single message delivery; consume lower parent pointer input at the
-viewport modal boundary; skip suppressed help. Re-run these tests before
-operation/overlay/Task routing and live viewport recomposition. Do not expose
-a `?`, remove inline instructions, or mark T-02 complete from widget tests.
+**Bounded fix implemented:** `update` delegates visible help first, then the
+active child, using matching Tree/Layout nodes and stopping on capture. The
+viewport modal barrier captures pointer input below them without dispatching
+to the underlying Attributes panel; suppressed help receives no update.
+Clipped pointers cannot activate a widget, and releases still clear pressed
+state. The focused real-widget suite now passes 14 tests, including touch,
+offset coordinates and clipping. See [test-first.md](./test-first.md) for
+exact commands, review and limitations. The next gate is final diff review;
+do not expose a `?`, remove inline instructions, or mark T-02 complete.
 
 The concrete **design** blocker is resolved and this bounded layout slice is
 implemented, but T-02 remains in progress. T-01's Request/Close and

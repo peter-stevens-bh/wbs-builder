@@ -8,8 +8,8 @@ Boolean request/close lifecycle and invalid-Save regression are green, with
 the review fix reviewed without further findings; the lifecycle remains unwired to visible help.
 The former gate language below is superseded by the approved
 implementation direction and production-connected plan in [plan.md](./plan.md).
-Current T-02 interaction-routing work is **red only**, recorded below; no
-production implementation or application composition changed in this step.
+The T-02 interaction-routing reds recorded below are now green for a bounded,
+unwired production `update` slice; no live application composition changed.
 
 ## Scope and evidence boundary
 
@@ -294,7 +294,7 @@ Left-only placement and all user-facing interaction remain unverified.
   `?` or removing inline copy. Resize behavior, platform/accessibility
   support, and the visible feature remain separate unverified gates.
 
-## T-02 real interaction routing — red only (2026-12-19)
+## T-02 real interaction routing — historical red (2026-12-19)
 
 **Starting point:** branch `007-external-dialog-help`, HEAD `9ad147c`, clean
 worktree. Read the approved abstract, architecture, plan, T-02 tasks and UX,
@@ -388,6 +388,48 @@ Yes/No composition. No new fit threshold or status decision is needed.
 Native/browser interaction, keyboard dismissal/navigation, focus/scroll and
 screen-reader behavior still need separate verification. No manual session,
 implementation or commit was performed.
+
+## T-02 bounded event-delegation green (2026-12-19)
+
+The production composite now sends events to visible help and then the active
+child with their corresponding Tree and absolute Layout, stopping after Iced
+captures an event. The nested viewport barrier captures mouse/touch input
+inside the composite's clipped viewport before it can reach the lower
+Attributes panel; it never dispatches that panel. Suppressed help receives no
+updates. Clipped pointer presses cannot activate descendants; releases still
+reach them with an unavailable cursor to clear pressed state. Touch hit tests
+use the event position rather than a stale available mouse position.
+
+The two historical red tests now pass. Additional real-widget tests cover
+touch Close and blocked Attributes Save at an offset layout with stale cursor
+coordinates, touch focus of the child input, touch move/lost clearing a pressed
+Close, clipped and suppressed touch, a clipped mouse release clearing a press
+without activation, and a clipped press preserving child input focus. The six
+existing layout/draw tests remain intact.
+This tests only widget delegation; Close emission is not help dismissal, and
+the focused input test does not establish focus operations or keyboard policy.
+
+Actual PowerShell commands, each with `CARGO_INCREMENTAL=0`:
+
+```text
+cargo test --bin wbs-builder measured_composite  # 14 passed, 197 filtered
+cargo test --bin wbs-builder modal               # 12 passed, 199 filtered
+cargo test --bin wbs-builder boolean_settings    # 7 passed, 204 filtered
+cargo test --bin wbs-builder                     # 211 passed
+cargo check                                     # passed
+cargo fmt --check                               # passed
+git --no-pager diff --check                     # passed
+```
+
+The editor reported no Rust errors. A scoped code reviewer found no
+high-confidence routing defects on the initial green code and 12-test diff;
+the TDD review suggested touch-position, lost and child-input cases, which
+were subsequently added. A later clipped-press focus fix was not part of that
+review. Final diff review remains the next gate. No native
+or browser manual interaction was performed. The component remains unwired;
+outside-click dismissal, keyboard exceptions, focus/Task mapping, operations,
+overlays, live viewport composition, resize ingress and accessibility remain
+unimplemented or unverified. No `?` or inline-copy removal was introduced.
 
 ## Later focused test map
 

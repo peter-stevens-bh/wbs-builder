@@ -1,6 +1,6 @@
 use iced::advanced::text::Renderer as TextRenderer;
-use iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
-use iced::{Element, Length, Rectangle, Size, Theme, mouse};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, widget::Tree};
+use iced::{Element, Event, Length, Rectangle, Size, Theme, mouse, touch};
 
 use crate::ui::style::{DIALOG_SECTION_SPACING, DIALOG_SETTINGS_HEIGHT};
 
@@ -15,8 +15,8 @@ pub(crate) enum Placement {
 #[allow(dead_code)] // Used by the not-yet-wired composite layout.
 const HELP_PANEL_WIDTH: f32 = 320.0;
 
-/// Layout-only T-02 seam. Keep unwired until the component also owns the
-/// complete modal event, operation, and overlay delegation path.
+/// Unwired T-02 seam. Operation, overlay and help dismissal integration remain
+/// necessary before this composite can be exposed to the application.
 #[allow(dead_code)]
 pub(crate) struct MeasuredComposite<Message, Renderer: TextRenderer> {
     parent: Element<'static, Message, Theme, Renderer>,
@@ -25,7 +25,7 @@ pub(crate) struct MeasuredComposite<Message, Renderer: TextRenderer> {
 }
 
 // The composite is intentionally not exposed to the application yet. Its
-// layout is independently tested before event routing is implemented.
+// layout and bounded event delegation are independently tested.
 #[allow(dead_code)]
 impl<Message, Renderer: TextRenderer> MeasuredComposite<Message, Renderer> {
     pub(crate) fn new(
@@ -116,6 +116,94 @@ where
             .unwrap_or_else(|| layout::Node::new(Size::ZERO));
 
         layout::Node::with_children(size, vec![parent, child, help])
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let visible = layout.bounds().intersection(viewport);
+        let touch_position = match event {
+            Event::Touch(
+                touch::Event::FingerPressed { position, .. }
+                | touch::Event::FingerMoved { position, .. }
+                | touch::Event::FingerLifted { position, .. }
+                | touch::Event::FingerLost { position, .. },
+            ) => Some(*position),
+            _ => None,
+        };
+        let pointer_inside = visible.is_some_and(|bounds| {
+            touch_position.map_or_else(|| cursor.is_over(bounds), |point| bounds.contains(point))
+        });
+        // A clipped pointer must not activate a descendant. Still send
+        // releases and other events so widgets can clear their interaction
+        // state, just as a release outside a button clears its pressed state.
+        let cursor = match (event, touch_position, cursor) {
+            (Event::Mouse(_) | Event::Touch(_), _, _) if !pointer_inside => {
+                mouse::Cursor::Unavailable
+            }
+            (Event::Touch(_), Some(position), mouse::Cursor::Available(_)) => {
+                mouse::Cursor::Available(position)
+            }
+            _ => cursor,
+        };
+        // Do not start a clipped gesture or blur focused descendants. Touch
+        // widgets may also inspect the event position directly.
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+                | Event::Touch(touch::Event::FingerPressed { .. })
+        ) && !pointer_inside
+        {
+            return;
+        }
+
+        let mut layouts = layout.children();
+        let (Some(_parent), Some(child), Some(help)) =
+            (layouts.next(), layouts.next(), layouts.next())
+        else {
+            return;
+        };
+        if has_area(help.bounds()) {
+            self.help.as_widget_mut().update(
+                &mut tree.children[2],
+                event,
+                help,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            if shell.is_event_captured() {
+                return;
+            }
+        }
+        self.child.as_widget_mut().update(
+            &mut tree.children[1],
+            event,
+            child,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        if !shell.is_event_captured()
+            && pointer_inside
+            && matches!(event, Event::Mouse(_) | Event::Touch(_))
+        {
+            // The nested modal barrier sits below the active child and help,
+            // but above the Attributes panel.
+            shell.capture_event();
+        }
     }
 
     fn draw(
@@ -541,6 +629,26 @@ mod tests {
         cursor: mouse::Cursor,
         messages: &mut Vec<Interaction>,
     ) -> bool {
+        send_interaction_in(
+            composite,
+            tree,
+            node,
+            event,
+            cursor,
+            messages,
+            &Rectangle::with_size(node.size()),
+        )
+    }
+
+    fn send_interaction_in(
+        composite: &mut InteractionElement,
+        tree: &mut Tree,
+        node: &layout::Node,
+        event: iced::Event,
+        cursor: mouse::Cursor,
+        messages: &mut Vec<Interaction>,
+        viewport: &Rectangle,
+    ) -> bool {
         let mut shell = iced::advanced::Shell::new(messages);
         composite.as_widget_mut().update(
             tree,
@@ -550,7 +658,7 @@ mod tests {
             &(),
             &mut iced::advanced::clipboard::Null,
             &mut shell,
-            &Rectangle::with_size(node.size()),
+            viewport,
         );
         shell.is_event_captured()
     }
@@ -703,6 +811,271 @@ mod tests {
             messages.is_empty(),
             "suppressed help must not emit Close or leak a dialog action"
         );
+    }
+
+    #[test]
+    fn measured_composite_touch_close_and_parent_barrier_use_absolute_positions() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let node = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0))
+            .move_to(iced::Point::new(73.0, 41.0));
+        let mut layouts = Layout::new(&node).children();
+        let parent_save = help_controls(layouts.next().unwrap()).2.center();
+        let child = layouts.next().unwrap().bounds();
+        let close = help_controls(layouts.next().unwrap()).2.center();
+        assert!(!child.contains(parent_save));
+        let viewport = node.bounds();
+        let mut messages = Vec::new();
+        for (id, point) in [(0, close), (1, parent_save)] {
+            for event in [
+                touch::Event::FingerPressed {
+                    id: touch::Finger(id),
+                    position: point,
+                },
+                touch::Event::FingerLifted {
+                    id: touch::Finger(id),
+                    position: point,
+                },
+            ] {
+                assert!(send_interaction_in(
+                    &mut composite,
+                    &mut tree,
+                    &node,
+                    Event::Touch(event),
+                    // A stale mouse position must not redirect touch.
+                    mouse::Cursor::Available(if id == 0 { parent_save } else { close }),
+                    &mut messages,
+                    &viewport,
+                ));
+            }
+        }
+        assert_eq!(messages, [Interaction::HelpClose]);
+    }
+
+    #[test]
+    fn measured_composite_clipped_click_does_not_activate_and_release_clears_press() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let node = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0))
+            .move_to(iced::Point::new(73.0, 41.0));
+        let close = help_controls(Layout::new(&node).children().nth(2).unwrap())
+            .2
+            .center();
+        let viewport = node.bounds();
+        let clipped = Rectangle::new(
+            viewport.position(),
+            Size::new(close.x - viewport.x - 1.0, viewport.height),
+        );
+        let mut messages = Vec::new();
+        for button in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            assert!(!send_interaction_in(
+                &mut composite,
+                &mut tree,
+                &node,
+                Event::Mouse(button),
+                mouse::Cursor::Available(close),
+                &mut messages,
+                &clipped,
+            ));
+        }
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        assert!(send_interaction_in(
+            &mut composite,
+            &mut tree,
+            &node,
+            press,
+            mouse::Cursor::Available(close),
+            &mut messages,
+            &viewport,
+        ));
+        assert!(send_interaction_in(
+            &mut composite,
+            &mut tree,
+            &node,
+            release.clone(),
+            mouse::Cursor::Available(close),
+            &mut messages,
+            &clipped,
+        ));
+        send_interaction_in(
+            &mut composite,
+            &mut tree,
+            &node,
+            release,
+            mouse::Cursor::Available(close),
+            &mut messages,
+            &viewport,
+        );
+        assert!(messages.is_empty());
+    }
+
+    #[test]
+    fn measured_composite_clipped_and_suppressed_touch_do_not_activate_help() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let wide = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0));
+        let close = help_controls(Layout::new(&wide).children().nth(2).unwrap())
+            .2
+            .center();
+        let clipped = Rectangle::new(iced::Point::ORIGIN, Size::new(close.x - 1.0, 900.0));
+        let mut messages = Vec::new();
+        let touch = |position| {
+            [
+                touch::Event::FingerPressed {
+                    id: touch::Finger(0),
+                    position,
+                },
+                touch::Event::FingerLifted {
+                    id: touch::Finger(0),
+                    position,
+                },
+            ]
+        };
+        for event in touch(close) {
+            assert!(!send_interaction_in(
+                &mut composite,
+                &mut tree,
+                &wide,
+                Event::Touch(event),
+                mouse::Cursor::Available(close),
+                &mut messages,
+                &clipped,
+            ));
+        }
+        let narrow = interaction_node(&mut composite, &mut tree, Size::new(600.0, 240.0));
+        assert_eq!(narrow.children()[2].size(), Size::ZERO);
+        for event in touch(iced::Point::new(1.0, 1.0)) {
+            assert!(send_interaction(
+                &mut composite,
+                &mut tree,
+                &narrow,
+                Event::Touch(event),
+                mouse::Cursor::Available(iced::Point::new(1.0, 1.0)),
+                &mut messages,
+            ));
+        }
+        assert!(messages.is_empty());
+    }
+
+    #[test]
+    fn measured_composite_touch_lost_clears_close_press_without_activation() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let node = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0));
+        let close = help_controls(Layout::new(&node).children().nth(2).unwrap())
+            .2
+            .center();
+        let id = touch::Finger(0);
+        let mut messages = Vec::new();
+        for event in [
+            touch::Event::FingerPressed {
+                id,
+                position: close,
+            },
+            touch::Event::FingerMoved {
+                id,
+                position: close,
+            },
+            touch::Event::FingerLost {
+                id,
+                position: close,
+            },
+            touch::Event::FingerLifted {
+                id,
+                position: close,
+            },
+        ] {
+            assert!(send_interaction(
+                &mut composite,
+                &mut tree,
+                &node,
+                Event::Touch(event),
+                mouse::Cursor::Available(close),
+                &mut messages,
+            ));
+        }
+        assert!(messages.is_empty());
+    }
+
+    #[test]
+    fn measured_composite_touch_focuses_real_child_input() {
+        let mut composite = interaction_composite();
+        let mut tree = Tree::new(&composite);
+        let node = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0));
+        let input = Layout::new(&node)
+            .children()
+            .nth(1)
+            .unwrap()
+            .children()
+            .next()
+            .unwrap()
+            .children()
+            .next()
+            .unwrap()
+            .children()
+            .next()
+            .unwrap()
+            .children()
+            .next()
+            .unwrap()
+            .children()
+            .nth(1)
+            .unwrap()
+            .bounds()
+            .center();
+        let id = touch::Finger(0);
+        let mut messages = Vec::new();
+        for event in [
+            touch::Event::FingerPressed {
+                id,
+                position: input,
+            },
+            touch::Event::FingerLifted {
+                id,
+                position: input,
+            },
+        ] {
+            assert!(send_interaction(
+                &mut composite,
+                &mut tree,
+                &node,
+                Event::Touch(event),
+                mouse::Cursor::Available(input),
+                &mut messages,
+            ));
+        }
+        let clipped = Rectangle::new(iced::Point::ORIGIN, Size::new(input.x - 1.0, 900.0));
+        assert!(!send_interaction_in(
+            &mut composite,
+            &mut tree,
+            &node,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            mouse::Cursor::Available(input),
+            &mut messages,
+            &clipped,
+        ));
+        let key = iced::keyboard::Key::Character("Y".into());
+        assert!(send_interaction(
+            &mut composite,
+            &mut tree,
+            &node,
+            Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyY),
+                location: iced::keyboard::Location::Standard,
+                modifiers: iced::keyboard::Modifiers::empty(),
+                text: Some("Y".into()),
+                repeat: false,
+            }),
+            mouse::Cursor::Available(input),
+            &mut messages,
+        ));
+        assert_eq!(messages, [Interaction::ChildEdit("Y".into())]);
     }
 
     #[test]
