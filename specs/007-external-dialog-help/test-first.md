@@ -230,6 +230,12 @@ or fit.
 
 ## T-02 measured-composite red-to-green (2026-12-19)
 
+**Review:** The code-reviewer reviewed `9d15d5d^..bdd05b9` and found no
+high-confidence correctness findings. With `CARGO_INCREMENTAL=0`,
+`cargo test --bin wbs-builder measured_composite` passed 6 tests;
+`cargo fmt --check` and `git diff --check 9d15d5d^..bdd05b9` passed.
+Left-only placement and all user-facing interaction remain unverified.
+
 - **Location:** `src/ui/components/stdwidget_dialog_help.rs`, production
   `MeasuredComposite` layout seam and its adjacent tests.
 - **Behavior under test:** Actual production `stdwidget_dialog::panel`

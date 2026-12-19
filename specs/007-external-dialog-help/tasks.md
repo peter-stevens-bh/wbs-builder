@@ -6,6 +6,10 @@ implemented and tested, but remains unwired and is not visible help or feature
 completion. Viewport composition, event routing, and user-facing behavior
 remain pending. Task order is dependency order.
 
+The code-reviewer found no correctness findings in the measured layout/draw
+slice and reran its six focused tests. This review does not cover the
+unimplemented integration or interaction routing.
+
 ## Task index
 
 | ID | Owner | Scope | Acceptance | Status |

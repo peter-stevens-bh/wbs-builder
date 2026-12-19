@@ -114,6 +114,11 @@ viewport sibling and does not establish a visible feature. Exact commands,
 results, limitations, and the next integration gate are in
 [test-first.md](./test-first.md) and [tasks.md](./tasks.md).
 
+**Review:** The code-reviewer found no correctness findings in the measured
+layout/draw slice (`9d15d5d^..bdd05b9`). The six focused composite tests,
+formatting, and diff checks passed. Left-only placement, event routing,
+integration, and manual verification remain unverified.
+
 ## Acceptance Criteria Summary
 
 - Dialogs with help content show no visible inline help and instead have a
