@@ -1,6 +1,7 @@
 # UX Proposal: external-dialog-help
 
-**Status:** UX proposal as discussed approved; small-viewport fallback unresolved; architecture blocked
+**Status:** Stage 2 UX proposal updated for approved placement/unsafe-fit behavior;
+unavailable-help feedback remains unapproved; architecture blocked
 
 **Feature:** [spec.md](./spec.md) · **Illustration:** [help-proposal.svg](./help-proposal.svg)
 
@@ -15,25 +16,29 @@ button. Preserve the dialog's validation and initial focus.
 The user explicitly approved the UX proposal as discussed on **2026-12-19**,
 including the clarifications above. The detailed key classification, event
 handling, focus destinations, pointer behavior and accessibility treatment
-below elaborate that direction; their feasibility remains unverified. The
-newly proposed fallback was not approved by that statement and needs a
-separate decision. The illustration is not a screenshot or evidence of an
-implemented UI.
+below elaborate that direction; their feasibility remains unverified.
+
+The subsequent scope refinement approved right placement, then left placement,
+then a separate stacked-below fallback if neither side fits. Help is required
+to stay closed if even that fallback cannot fit without hiding visible
+validation or if the viewport is too small. The illustration is not a
+screenshot or evidence of an implemented UI.
 
 ## UX Outcome
 
 Dialogs with existing help show a top-right `?` instead of visible inline help;
-others have no icon. Help starts hidden and opens outside the dialog, with its
-existing wording unchanged. The parent stays modal, its draft and validation
-remain intact, and long help can be read with keyboard or pointer.
+others have no icon. Help starts hidden and, when a safe layout fits, opens
+outside the dialog with its existing wording unchanged. The parent stays
+modal, its draft and validation remain intact, and long help can be read with
+keyboard or pointer.
 
 ## Entry and Exit
 
 - **Entry:** Open the parent dialog with its existing initial focus and
   behavior; do not focus `?` on parent opening.
-- **Help entry:** Activate `?` by pointer, Enter or Space. Show the separate
-  panel and move focus to its named scrollable help region, even if the
-  content currently fits.
+- **Help entry:** Activate `?` by pointer, Enter or Space. If a safe layout
+  fits, show the separate panel and move focus to its named scrollable help
+  region, even if the content currently fits. Otherwise leave help closed.
 - **Help dismissal:** A qualifying key, Close, or an outside click closes
   help without independently saving or cancelling the draft. Focus and event
   handling are specified below.
@@ -130,7 +135,7 @@ clarification; it does not assert verified Iced or browser event support.
 | Invalid | Existing field border and actionable error text remain visible and outside help. Blur and dependent validation remain unchanged; invalid Save closes help, retains all edits and uses existing validation focus. |
 | Saving | Save remains left of Cancel. Help does not save or stage. Parent Save behavior and feedback are unchanged. |
 | Cancelling / parent close | Help closes with parent; existing cancel/close semantics, feedback and focus restoration apply. Help dismissal alone never discards edits. |
-| Space unavailable | Proposed fallback and its unresolved requirement conflict are described below; do not silently cover errors or claim universal fit. |
+| Help unavailable | Help stays closed. The dialog, draft and visible validation remain unchanged; preserve normal focus behavior. No panel, resize or focus move may conceal validation or alter parent contents. |
 
 ## Control Behavior
 
@@ -153,25 +158,33 @@ clarification; it does not assert verified Iced or browser event support.
   independently, with the title and Close button remaining visible. Keep
   focused controls and visible errors in view; never overlay the parent,
   validation or actions. Avoid horizontal page overflow.
-- **Recommended, unapproved fallback if neither side fits:** arrange the
-  parent above a separate help panel, shifting the parent upward within the
-  viewport and temporarily reducing its content viewport if necessary.
-  Keep the original parent width, pinned actions, currently visible validation
-  errors and a usable help text viewport plus Close visible; the two content
-  areas scroll independently. Restore the original parent layout on dismissal.
-  This sacrifices stationary placement and visible content area but retains
-  separation and keyboard access. It is a proposal, not an approved exception.
-- If even this arrangement cannot show those essentials, do not overlap or
-  hide validation: recommend leaving help closed and, where space permits,
-  showing an actionable non-obscuring “Enlarge the window to show help”
-  message. This is a genuine
-  limitation: help would not open on request at that size, so it does **not**
-  fully satisfy AC-2/FR-003. Product approval of a minimum supported viewport
-  or a different exception is required; no arbitrary-viewport guarantee is
-  made. Exact dimensions and native/browser feasibility are unverified.
-- Re-evaluate placement when the viewport changes; if the safe arrangement
-  becomes impossible, close help, retain the draft and validation, and offer
-  the same message. Preserve the parent modal barrier and appropriate focus.
+- **Approved stacked-below fallback:** if neither right nor left fits, place
+  a separate help panel below the dialog, not over it. The parent may remain
+  in its existing top/central position and independently scroll only if needed;
+  the fallback may also reduce or scroll parent content, but it must not hide
+  currently visible validation or the pinned actions. The help region remains
+  independently scrollable and Close remains visible. Restore the normal layout
+  when help closes.
+- The help area is also unusable if the viewport is too small. If the
+  stacked-below layout cannot provide a usable, dismissible panel without
+  hiding visible validation, leave help closed.
+- Re-evaluate placement when the viewport changes. If an open panel becomes
+  unsafe, close it, retain the parent, draft and visible validation, and
+  restore focus to `?` when available, otherwise the parent's safe target.
+- **Strictly unapproved product/UX recommendation:** if activation is blocked
+  and enough existing application-level space exists, present the concise text
+  **“Help unavailable. Enlarge the window to show help.”** in a non-modal,
+  non-obscuring live status area; do not move it into the dialog, change
+  dialog contents or create an overlay. Do not move focus to this feedback.
+  Announce the same text once through the existing live feedback mechanism
+  where supported. Because no feedback choice or minimum viewport is approved,
+  this is a recommendation only.
+- If literally no non-obscuring space exists for the message, show no
+  synthesized overlay or dialog addition. Leave help closed and the dialog
+  unchanged; an activation may be silently ineffective except for any
+  supported live-region announcement. It must not be inferred that all
+  viewports provide feedback. Feasibility and the exact live-region behavior
+  remain unverified.
 
 ## Accessibility
 
@@ -188,13 +201,18 @@ clarification; it does not assert verified Iced or browser event support.
   scrolling to assistive technology. Semantics, announcements, focus handling
   and screen-reader access are **unverified** on native and browser targets;
   keyboard testing alone does not establish screen-reader support.
+- The unavailable-help feedback recommendation is a live status, not a dialog
+  control: it should not take focus or alter parent contents. It is
+  unapproved, including the suggested omission of visible feedback if
+  literally no safe space exists. It must not cover validation or actions or
+  become an overlay.
 
 ## Manual Verification
 
 - **Native:** Open dialogs with and without help; check initial focus, right
   and left placement, persistent validation, draft, Save/Cancel and nested
   modal behavior.
-- **Browser and resizing:** Test both side placements, proposed stacked
+- **Browser and resizing:** Test both side placements, approved stacked
   fallback and too-small viewport, including resize while open. Verify
   independent scrolling, pinned actions, visible errors, no page overflow or
   background input. Record the actual tested dimensions and limitations.
@@ -216,17 +234,18 @@ Changing help wording, adding help to dialogs without it, changing parent
 validation or save semantics, implementation, architecture, and unverified
 claims of Iced or screen-reader support.
 
-## Remaining Approval Questions
+## Remaining Approval Question
 
-1. Approve the stacked, non-overlapping fallback and its tradeoff of temporarily
-   moving/resizing the parent content viewport?
-2. What minimum viewport should be supported, or what alternative should apply
-   when even the stacked layout cannot show help without concealing validation?
-   The suggested enlargement message cannot meet AC-2 at those sizes.
+The right/left/stacked-below placement and too-small/unsafe-fit closure are
+approved scope. No unavailable-help feedback format or minimum viewport is
+approved. The only remaining product/UX decision documented here is whether
+the recommendation to expose **“Help unavailable. Enlarge the window to show
+help.”** as a non-modal live status is acceptable, and what to do when literally
+no space exists for that status. There is no approved minimum viewport.
 
-The user approved the proposal as discussed, not the newly recommended fallback.
-Resolve the fallback and its conflict with AC-2 before architecture or
-implementation.
+Do not begin architecture or implementation until this feedback decision is
+resolved. The layout and help behavior must remain independently evaluable
+against AC-2 through AC-6 and AC-3/SC-003.
 
 ## Reused patterns and limits
 
