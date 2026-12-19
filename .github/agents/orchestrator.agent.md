@@ -309,6 +309,24 @@ including stages performed without Spec Kit commands. Preserve feature
 identity. Link acceptance criteria to task IDs, tests, review findings, and
 manual scenario evidence in the existing feature artifacts.
 
+## Commit and feature completion policy
+
+- Commit after each completed action or independently reviewable stage.
+- Stage and commit only the files changed by that action; preserve unrelated
+  worktree changes and do not amend existing commits unless explicitly asked.
+- Include the required `Co-authored-by: Copilot
+  <223556219+Copilot@users.noreply.github.com>` trailer in every commit.
+- Commit only verified artifacts for a stage, unless the stage is preserving
+  work-in-progress and the user has explicitly authorized commits during
+  development.
+- When the feature is Complete, verify that the feature worktree is clean and
+  all scoped acceptance criteria and required verification evidence pass.
+- Switch to `master`, merge the completed feature branch, and verify `master`
+  is clean after the merge.
+- Stop before committing or merging if the worktree contains unrelated changes,
+  the branch mismatch is unresolved, verification is incomplete, or the merge
+  is not safe. Report the exact blocker and do not fabricate completion.
+
 - Check Requirements agreed only with explicit user approval.
 - Check Specification clarified only with no unresolved blocking requirements.
 - Check Plan created and Tasks created only when the required artifacts are
