@@ -11,7 +11,7 @@ implemented. Task order is dependency order.
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Request/Close and invalid-Save closure green; P2 fix reviewed; UI/layout absent |
-| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Design resolved; implementation pending |
+| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Design resolved; first measured-layout red added; implementation pending |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |
@@ -99,6 +99,28 @@ return a zero-sized help node when there is no fit. Preserve the active
 settings panel's dimensions and its existing scrollable validation/actions.
 The installed Iced 0.14 signatures and rendering/event order are recorded in
 the architecture addendum.
+
+**TDD red boundary (2026-12-19):** `stdwidget_dialog_help::MeasuredComposite`
+is a temporary, explicitly unwired fail-closed scaffold in the production
+module, not a feature implementation. The focused real-layout test uses
+production `stdwidget_dialog::panel` Elements, `Tree`, `layout::Limits`, and
+returned child bounds. The measured parent/child sizes are unchanged, but
+right-side help is zero-sized and the test fails at the visible help-node
+assertion. The no-fit case passes only because the scaffold hides help
+unconditionally; it does not prove a production fit decision. Exact evidence
+is in [test-first.md](./test-first.md).
+
+**Next software-engineering scope:** Replace the scaffold's unconditional
+zero-sized help child with the measured candidate layout, first making the
+right-side fit test green while retaining the parent/child size assertions;
+then keep the no-fit case zero-sized only when actual right/left/below
+candidate rectangles cannot fit. Use the actual returned help node and
+coordinates (not injected candidate booleans). Once this low-level red
+boundary is green, lift the real active Boolean settings Element out of the
+definitions stack and wire the composite at the viewport-level modal seam,
+preserving barriers and the existing typed route. Do not treat this scaffold
+or its tests as visible feature, interaction, resize, or accessibility
+completion.
 
 This resolves the concrete **design** blocker. The composite has not been
 implemented or verified, so it remains a T-02 engineering task. T-01's

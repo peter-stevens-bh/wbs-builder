@@ -89,6 +89,25 @@ only for its tested Request/Close state-routing boundary (`Closed` → `Checking
 placement with production Elements and layout tests; no async counter is
 needed for synchronous layout.
 
+## T-02 measured-layout TDD red (2026-12-19)
+
+The first measured-composition test now drives an `advanced::Widget` seam with
+real `stdwidget_dialog::panel` Elements and real `Tree`/`layout::Limits`/node
+bounds. It proves the parent and child keep their standalone measured sizes
+in a viewport where a separate right-side panel can fit. Its intended red is
+that the help node is still zero-sized: this deliberately fail-closed layout
+scaffold does not implement placement and is not wired into the application.
+The second case uses actual panel node sizes to establish that neither side
+nor the below candidate fits and observes a zero-sized help node; because the
+scaffold hides help for every layout, that passing assertion is preparatory,
+not proof of the production no-fit decision.
+
+This is only the red boundary for measured geometry. It does not expose the
+real nested Yes/No child as a viewport sibling, render a usable help panel,
+route input, or establish fit behavior. The exact command/result and
+next-engineer scope are recorded in [test-first.md](./test-first.md) and
+[tasks.md](./tasks.md).
+
 ## Acceptance Criteria Summary
 
 - Dialogs with help content show no visible inline help and instead have a

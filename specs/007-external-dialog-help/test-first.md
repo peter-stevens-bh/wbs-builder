@@ -228,6 +228,47 @@ separate measured viewport composition and visible
 Yes/No help slice; the passing Request/Close test does not prove rendering
 or fit.
 
+## T-02 measured-composite test-first red (2026-12-19)
+
+- **Location:** `src/ui/components/stdwidget_dialog_help.rs`, production
+  `MeasuredComposite` layout seam and its adjacent tests.
+- **Behavior under test:** With actual production `stdwidget_dialog::panel`
+  Elements and a viewport whose measured geometry admits the active child
+  plus the help panel on its right, the composite returns a non-zero,
+  non-overlapping help node to the right while keeping the parent and child
+  sizes equal to their standalone `Tree`/`layout::Limits` measurements.
+  A second case measures real parent, child and help nodes in a viewport
+  where side width and stacked-below height do not fit, then expects no help
+  node.
+- **Observed red:** PowerShell command
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder measured_composite`
+  compiled and ran two tests: 1 passed, 1 failed, 198 filtered out, exit 101.
+  The fail-closed scaffold's right-fit test passed the root-size, child-count,
+  and standalone parent/child geometry assertions, then failed at the
+  intended `bounds[2].width > 0.0 && bounds[2].height > 0.0` assertion:
+  `a real help Element must have a visible measured node when right-side
+  space fits`. The no-fit geometry case passed because the scaffold currently
+  suppresses help unconditionally; this is not evidence that production fit
+  selection works. No compiler or fixture failure caused the red.
+- **Scaffold checks:** `$env:CARGO_INCREMENTAL='0'; cargo check --bin
+  wbs-builder`, `cargo fmt --check`, and `git diff --check` passed. The focused
+  test remains intentionally red; the broader suite was not run.
+- **Boundary:** `MeasuredComposite` is explicitly marked as an unwired,
+  fail-closed TDD scaffold. It measures real Elements but returns no help
+  layout node; it draws the parent/child only. It is not integrated into
+  `src/view.rs`, does not expose the real nested Boolean settings Element as
+  a sibling, and has no help event/draw/overlay routing. No visible feature
+  is claimed.
+- **Next engineer scope:** Implement actual candidate measurement/positioning
+  in this composite path so right-side help produces a real in-bounds node
+  without changing parent/child sizes, and the same measured path leaves
+  help zero-sized when right/left/below cannot fit. Keep assertions on actual
+  node bounds, not preclassified booleans. Then connect the actual
+  definitions parent and Boolean child Elements at the viewport modal seam,
+  retaining the nested barrier and typed mappings. That integration and
+  subsequent event, resize, focus, accessibility, and native/browser
+  verification remain separate work.
+
 ## Later focused test map
 
 These are test intents and ownership boundaries, not a task list or approval
