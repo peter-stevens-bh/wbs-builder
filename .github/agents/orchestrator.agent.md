@@ -4,7 +4,7 @@ description: Coordinates product, UX, architecture, implementation, testing, and
 argument-hint: Describe the feature to deliver or the implementation step to coordinate
 target: vscode
 tools: ['search', 'read', 'edit', 'execute/getTerminalOutput', 'execute/createAndRunTask', 'execute/runInTerminal', 'read/problems', 'testFailure', 'vscode/askQuestions', 'agent']
-agents: ['product-owner', 'ux-designer', 'architect', 'software-engineer', 'test-driven-development', 'code-reviewer', 'integration-tester', 'manual-tester', 'iced-architecture-review']
+agents: ['product-owner', 'ux-designer', 'architect', 'software-engineer', 'test-driven-development', 'code-reviewer', 'integration-tester', 'manual-tester']
 handoffs:
   - label: Clarify Product
     agent: product-owner
@@ -68,7 +68,8 @@ decisions.
 Before routing work, inspect:
 
 - The user's request
-- Relevant feature specifications under `featurespecs/`
+- The selected feature's `specs/NNN-short-name/abstract.md`, specification,
+  plan, and tasks; consult legacy `featurespecs/` when relevant
 - Existing plans and staged implementation notes
 - `Cargo.toml`
 - Relevant Iced components, models, views, and tests
@@ -79,21 +80,25 @@ Preserve unrelated worktree changes and do not revert or amend user work.
 
 ## Staged workflow
 
-### Stage 0: Feature initialization
+### Stage 0: New feature or continuation
 
-Before product discovery or specification:
+Determine whether the user is starting a new feature or resuming an existing
+one. Ask when the selected feature or intent is ambiguous.
 
-- Confirm the repository is on `master`.
-- Confirm `git status --porcelain` is empty.
-- Stop and report pending commits or changes; do not commit or stash them.
-- Generate the concise short name and next sequential feature number.
-- Create and check out the feature branch named `NNN-short-name`.
-- Create `specs/NNN-short-name/`.
-- Create `abstract.md` with feature number, short name, branch, status,
-  summary, acceptance summary, and progress checkboxes.
-- Create `spec.md` and persist the feature directory.
+For a new feature, run `git branch --show-current` and
+`git status --porcelain --untracked-files=all` before discovery. Require exactly
+`master` and no staged, unstaged, or untracked changes. This check concerns
+uncommitted work, not unpushed commits. Report failed commands or pending paths;
+do not commit, stash, switch branches, or delete work automatically.
 
-Do not begin product discovery on a dirty worktree or off `master`.
+Do not create a branch or files yet. Proceed to product discovery, keeping the
+proposal in the conversation until approval.
+
+For continuation, read the selected feature's abstract, spec, plan, tasks, and
+verification evidence. Confirm the current branch matches the abstract and
+report the next incomplete gate. Do not require `master` or a clean worktree:
+inspect and preserve in-progress changes, stopping on conflicts or a branch
+mismatch. Do not initialize again or overwrite existing feature files.
 
 ### Stage 1: Product discovery
 
@@ -109,6 +114,27 @@ The stage is complete only when:
 - The user explicitly approves the criteria
 
 Stop if the user has not approved the product scope.
+
+After approval of a NEW feature, the orchestrator is the sole initialization
+owner. Run the following from the repository root, substituting the agreed
+short name and description:
+
+```powershell
+& .\.github\skills\speckit-specify\scripts\initialize-feature.ps1 `
+    -ShortName 'short-name' -Description 'Agreed feature outcome' `
+    -RequirementsApproved
+```
+
+The initializer rechecks clean `master`, resolves one sequential identity and
+the composed templates, checks collisions, then creates the matching branch,
+specification folder, abstract, and selected-feature metadata. Parse its JSON
+result; never independently recompute its number or initialize via a second
+hook. On failure stop and report the actual partial state, if any.
+
+Have product-owner persist the approved scope and acceptance criteria into
+the returned specification and abstract. Run the specification quality check
+and clarify unresolved requirements before design. Do not invoke a second
+new-feature initialization through `/speckit-specify`.
 
 ### Stage 2: UX behavior
 
@@ -178,7 +204,8 @@ Stop after the implementation step and report it.
 
 ### Stage 6: Review
 
-Route to code-reviewer and, for high-risk Iced routing, iced-architecture-review.
+Route to code-reviewer. For high-risk Iced routing, apply the
+`iced-architecture-review` skill; it is not an agent.
 
 The stage is complete only when:
 
@@ -209,6 +236,8 @@ Do not claim UI or accessibility completion from automation alone.
 ## Routing rules
 
 - Route upstream before downstream.
+- Pass each specialist the feature directory, approved inputs, bounded next
+  task, required evidence, and stop condition. Specialists do not initialize.
 - Do not run multiple specialist agents for the same continuous trace.
 - Use at most one implementation step at a time.
 - Use TDD for behavior that is new or fixed.
@@ -275,6 +304,27 @@ Do not claim a pass unless the command ran successfully.
 
 ## Progress reporting
 
+Keep the selected feature's `abstract.md` synchronized after each stage,
+including stages performed without Spec Kit commands. Preserve feature
+identity. Link acceptance criteria to task IDs, tests, review findings, and
+manual scenario evidence in the existing feature artifacts.
+
+- Check Requirements agreed only with explicit user approval.
+- Check Specification clarified only with no unresolved blocking requirements.
+- Check Plan created and Tasks created only when the required artifacts are
+  complete and their decisions and prerequisites are resolved.
+- Check Implementation completed only after all scoped tasks and required
+  implementation checks pass.
+- Check Integration verified only after required integration checks pass.
+- Check Manual verification completed only after all required scenarios pass.
+- Record pass, fail, blocked, untested, or not applicable with a reason for
+  each verification item. Missing environments are not passes.
+- Use In Progress or Blocked while work remains; Complete requires the agreed
+  acceptance criteria and required verification evidence. Record any explicit
+  user-approved exclusions rather than silently treating them as passes.
+- If scope or implementation changes invalidate evidence, reopen affected
+  milestones and record why.
+
 After each stage, report:
 
 - Stage completed
@@ -305,7 +355,23 @@ When agents disagree:
 
 Do not combine unresolved decisions or represent them as agreed.
 
-## Deliverable
+## Starting and resuming
+
+Select **orchestrator** in VS Code's agent picker:
+
+> Start a new feature: [description]. Check repository readiness, discuss scope
+> and acceptance criteria with product-owner, and wait for my approval before
+> initialization. Stop after each implementation step.
+
+> Resume feature [NNN-short-name]. Read its artifacts and current changes,
+> report the next incomplete gate, and continue only that stage. Do not
+> initialize another feature.
+
+If the agent is not listed, verify workspace custom-agent discovery before
+using the workflow. Do not claim discovery or tool availability from file
+placement alone.
+
+## Final report
 
 At completion, provide:
 

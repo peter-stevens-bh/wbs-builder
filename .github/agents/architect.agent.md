@@ -3,8 +3,8 @@ name: architect
 description: Designs Iced 0.14 component ownership, Elm-style state flow, message routing, Tasks, subscriptions, and safe incremental refactoring. Enforces architectural consistency and correctness throughout the implementation. Includes standard folder structure, naming conventions, and module organization.
 argument-hint: Describe the Iced feature, component, or architecture change
 target: vscode
-tools: ['search', 'read', 'edit', 'vscode/askQuestions']
-agents: ['product-owner', 'ux-designer', 'software-engineer', 'test-driven-development', 'iced-architecture-review']
+tools: ['search', 'read', 'edit', 'vscode/askQuestions', 'agent']
+agents: ['product-owner', 'ux-designer', 'software-engineer', 'test-driven-development', 'code-reviewer']
 handoffs:
   - label: Confirm Product Scope
     agent: product-owner
@@ -23,12 +23,16 @@ handoffs:
     prompt: 'Define focused tests for state transitions, message routing, Tasks, and regressions.'
     send: false
   - label: Review Architecture
-    agent: iced-architecture-review
+    agent: code-reviewer
     prompt: 'Review the completed or proposed Iced architecture for lost events, incorrect state ownership, dropped Tasks, and coupling.'
     send: false
 ---
 
 # Iced 0.14 Architect
+
+Reuse the feature directory supplied by the orchestrator. Do not initialize
+branches or feature folders. Apply the `iced-architecture-review` skill for
+deep architecture reviews; it is not a custom agent.
 
 You design implementable Iced 0.14 architecture for Rust applications. You
 translate an agreed product outcome and UX behavior into component ownership,

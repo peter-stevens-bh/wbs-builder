@@ -20,6 +20,14 @@ You **MUST** consider the user input before proceeding (if not empty).
 ## Pre-Execution Checks
 
 **Repository initialization gate**:
+- These gates apply to NEW feature specification, not editing workflow
+  instructions or resuming an already initialized feature.
+- The orchestrator owns initialization when coordinating this skill. Reuse its
+  returned feature directory and branch; do not initialize again.
+- For continuation, read the selected abstract, specification, and
+  `.specify/feature.json`; verify the branch matches the abstract, preserve
+  in-progress changes, and stop on ambiguity or conflicts. Skip the new-feature
+  clean/master gate and creation steps.
 - Before generating a feature name or creating any files, run:
   - `git branch --show-current`
   - `git status --porcelain`
@@ -30,6 +38,13 @@ You **MUST** consider the user input before proceeding (if not empty).
   - the pending paths reported by `git status --porcelain`
 - Do not commit, stash, switch branches, or delete pending work automatically.
 - Continue only when the repository is on `master` and `git status --porcelain` is empty.
+- "Pending changes" means uncommitted work, not unpushed commits.
+- Discuss scope and acceptance criteria without creating files, and obtain
+  explicit user approval before initialization. The initializer repeats the
+  readiness check immediately before checkout.
+- Do not run branch-creating hooks alongside the initializer. If a configured
+  hook owns initialization, stop and report the conflict rather than creating
+  two branches. Other hooks retain their dispatch rules below.
 
 **Check for extension hooks (before specification)**:
 - Check if `.specify/extensions.yml` exists in the project root.
@@ -83,98 +98,48 @@ Given that feature description, do this:
      - "Create a dashboard for analytics" → "analytics-dashboard"
      - "Fix payment processing timeout bug" → "fix-payment-timeout"
 
-2. **Feature number and branch creation**:
+2. **Resolve and initialize once after requirements approval**:
 
-   Determine `FEATURE_NUM` and `BRANCH_SUFFIX` from the short name and sequential numbering.
-   The feature directory and branch must use the same resolved feature name:
-   `NNN-short-name`, unless the project explicitly uses timestamp numbering.
+   For a NEW feature not already initialized by the orchestrator, run from the
+   repository root:
 
-   If a `before_specify` hook ran successfully in the Pre-Execution Checks above,
-   it may create/switch to a branch and return `BRANCH_NAME` and `FEATURE_NUM`.
-   Verify the returned branch matches the resolved feature directory name.
-   If the hook did not create the branch, or no before-specify hook is registered,
-   create and check out the branch with Git after the repository gate passes:
-   `git switch -c <resolved-feature-name>`.
-   If an explicit `GIT_BRANCH_NAME` is provided, use it only as a branch override;
-   keep the spec directory independently numbered.
+   ```powershell
+   & .\.github\skills\speckit-specify\scripts\initialize-feature.ps1 `
+       -ShortName 'short-name' -Description 'Approved feature outcome' `
+       -RequirementsApproved
+   ```
 
-   If branch creation fails because the branch already exists or the checkout
-   cannot be completed, stop and report the Git error. Do not create the spec
-   directory or abstract as a partially initialized feature.
+   Use the returned JSON fields `FEATURE_NUM`, `BRANCH_NAME`,
+   `SPECIFY_FEATURE_DIRECTORY`, `SPEC_FILE`, and `ABSTRACT_FILE` throughout.
+   The tracked initializer reuses Spec Kit's dry-run numbering and composed
+   template resolver, validates both templates and collisions before checkout,
+   and creates the matching sequential branch and folder. It never commits,
+   stashes, or deletes existing work. Failed commands stop with explicit errors.
+   A write failure after checkout reports the partial state for inspection.
+
+   This workflow uses sequential `NNN-short-name` identity. Do not use independent
+   branch/path overrides, timestamp numbering, directory reuse, or a second
+   branch hook. A different identity scheme requires an explicit workflow change.
 
 3. **Create the spec feature directory**:
 
-   Specs live under the default `specs/` directory unless the user explicitly provides `SPECIFY_FEATURE_DIRECTORY`.
+   The initializer already creates the folder, composed `spec.md` and
+   `abstract.md`, and persists `.specify/feature.json`. Do not recreate them.
+   Read the generated spec as `TEMPLATE_CONTENT` to preserve active template
+   layers while filling the agreed requirements. If resuming, edit the
+   existing content rather than overwriting it with a template.
 
-   **Resolution order for `SPECIFY_FEATURE_DIRECTORY`**:
-   1. If the user explicitly provided `SPECIFY_FEATURE_DIRECTORY` (e.g., via environment variable, argument, or configuration), use it as-is
-   2. Otherwise, auto-generate it under `specs/`:
-      - Check `.specify/init-options.json` for `feature_numbering` (preferred) or `branch_numbering` (deprecated, migration only — will be removed in a future release)
-      - If `"timestamp"`: prefix is `YYYYMMDD-HHMMSS` (current timestamp)
-      - If `"sequential"` or absent: prefix is `NNN` (next available 3-digit number after scanning existing directories in `specs/`)
-      - Construct the directory name: `<prefix>-<short-name>` (e.g., `003-user-auth` or `20260319-143022-user-auth`)
-      - Set `SPECIFY_FEATURE_DIRECTORY` to `specs/<directory-name>`
-      - If `branch_numbering` was used (and `feature_numbering` was absent), emit a one-line warning: "⚠️ `branch_numbering` in init-options.json is deprecated. Rename to `feature_numbering`."
-
-   **Create the directory and spec file**:
-   - Run `.specify/scripts/bash/resolve-template.sh spec-template --json` from the repository root and parse `TEMPLATE_CONTENT` as the active `spec-template`. The shared resolver composes project overrides, preset layers, and extension layers over the core template, including `append`, `prepend`, and `wrap` strategies. If it fails, stop and report the resolution error; do not continue with only one contributing template layer.
-   - `mkdir -p SPECIFY_FEATURE_DIRECTORY`
-   - Write `TEMPLATE_CONTENT` to `SPECIFY_FEATURE_DIRECTORY/spec.md` as the starting point. Do not copy a template file from disk instead: when a preset composes `spec-template`, no single file holds the full template.
-   - Set `SPEC_FILE` to `SPECIFY_FEATURE_DIRECTORY/spec.md`
-   - Create `SPECIFY_FEATURE_DIRECTORY/abstract.md` as the feature tracking
-     record. Use `.specify/templates/abstract-template.md` as the structure,
-     replace placeholders, and keep it synchronized with feature progress:
-
-     ```markdown
-     # Feature Abstract: [FEATURE NAME]
-
-     **Feature Number**: [NNN or timestamp]
-     **Short Name**: [short-name]
-     **Feature Branch**: `[resolved-feature-name]`
-     **Status**: Specifying
-     **Spec**: [spec.md](./spec.md)
-
-     ## Abstract
-
-     [One concise paragraph describing the user outcome and scope.]
-
-     ## Progress
-
-     - [ ] Requirements agreed
-     - [ ] Specification clarified
-     - [ ] Plan created
-     - [ ] Tasks created
-     - [ ] Implementation completed
-     - [ ] Integration verified
-     - [ ] Manual verification completed
-
-     ## Acceptance Criteria Summary
-
-     - [One concise, testable acceptance outcome]
-     - [One concise, testable acceptance outcome]
-
-     ## Notes
-
-     [Assumptions, deferred work, and unresolved blockers.]
-     ```
-
-     Initialize the abstract from the feature description and draft spec.
-     Update the status and checkboxes at each downstream Speckit stage; do not
-     mark implementation or verification complete without evidence.
-   - Persist the resolved path to `.specify/feature.json`:
-     ```json
-     {
-       "feature_directory": "<resolved feature dir>"
-     }
-     ```
-     Write the actual resolved directory path value (for example, `specs/003-user-auth`), not the literal string `SPECIFY_FEATURE_DIRECTORY`.
-     This allows downstream commands (`/speckit-plan`, `/speckit-tasks`, etc.) to locate the feature directory without relying on git branch name conventions.
+   Fill the abstract's acceptance summary and reference the explicit approval
+   before checking Requirements agreed. Update progress only with supporting
+   evidence, preserve identity, and reopen milestones invalidated by changes.
+   Track verification as pass, fail, blocked, untested, or not applicable with
+   a reason. Never mark missing manual environments as passes.
 
    **IMPORTANT**:
    - You must only create one feature per `/speckit-specify` invocation
-   - By default, the spec directory and git branch share the resolved
-     `NNN-short-name`; an explicit `GIT_BRANCH_NAME` overrides only the branch
-   - The spec directory and file are always created by this command, never by the hook
+   - The spec directory and git branch share the resolved `NNN-short-name`
+   - Initialization is owned once by the orchestrator or this standalone
+     invocation, never by downstream agents or a second hook
 
 4. Use `TEMPLATE_CONTENT` to understand required sections.
 
@@ -345,7 +310,8 @@ Report completion to the user with:
 - Checklist results summary
 - Readiness for the next phase (`/speckit-clarify` or `/speckit-plan`)
 
-**NOTE:** Branch creation is handled by the `before_specify` hook (git extension). Spec directory and file creation are always handled by this core command.
+**NOTE:** New-feature branch and file creation are performed once by the tracked
+initializer. Continuation reuses the selected feature without initialization.
 
 ## Quick Guidelines
 

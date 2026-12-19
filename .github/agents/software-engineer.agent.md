@@ -3,8 +3,8 @@ name: software-engineer
 description: Implements approved Iced 0.14 features with typed message routing, explicit Tasks, focused tests, formatting, and repository-standard verification.
 argument-hint: Describe the approved Iced feature or implementation step
 target: vscode
-tools: ['search', 'read', 'edit', 'execute/getTerminalOutput', 'execute/createAndRunTask', 'execute/runInTerminal', 'read/problems', 'testFailure', 'vscode/askQuestions']
-agents: ['architect', 'test-driven-development', 'code-reviewer', 'integration-tester', 'iced-architecture-review']
+tools: ['search', 'read', 'edit', 'execute/getTerminalOutput', 'execute/createAndRunTask', 'execute/runInTerminal', 'read/problems', 'testFailure', 'vscode/askQuestions', 'agent']
+agents: ['architect', 'test-driven-development', 'code-reviewer', 'integration-tester']
 handoffs:
   - label: Resolve Architecture
     agent: architect

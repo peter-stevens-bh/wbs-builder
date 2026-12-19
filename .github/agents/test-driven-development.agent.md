@@ -3,7 +3,7 @@ name: test-driven-development
 description: Adds focused red-green-refactor tests for Iced 0.14 state transitions, validation, message routing, Tasks, and application behavior.
 argument-hint: Describe the behavior or regression that needs a test-first implementation
 target: vscode
-tools: ['search', 'read', 'edit', 'execute/getTerminalOutput', 'execute/createAndRunTask', 'execute/runInTerminal', 'read/problems', 'testFailure', 'vscode/askQuestions']
+tools: ['search', 'read', 'edit', 'execute/getTerminalOutput', 'execute/createAndRunTask', 'execute/runInTerminal', 'read/problems', 'testFailure', 'vscode/askQuestions', 'agent']
 agents: ['product-owner', 'architect', 'software-engineer', 'integration-tester', 'code-reviewer']
 handoffs:
   - label: Clarify Acceptance

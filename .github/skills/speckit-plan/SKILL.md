@@ -106,8 +106,9 @@ Check if `.specify/extensions.yml` exists in the project root.
 
 Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated artifacts.
 Update the feature `abstract.md`:
-- Set `**Status**: Planned`
-- Check `Plan created`
+- Set `**Status**: Planned` and check `Plan created` only when required design
+  artifacts are complete and blocking decisions and constitution checks are
+  resolved. Otherwise use In Progress or Blocked and record the next gate.
 - Keep the feature number and branch unchanged
 
 ## Phases

@@ -223,6 +223,11 @@ Update the feature `abstract.md`:
 - Check `Integration verified` only when the integration verification evidence passes.
 - Do not check `Manual verification completed` unless a manual-tester report records a pass.
 - Set `**Status**: Implemented` after implementation and automated integration validation pass; use `Blocked` or leave it at `In Progress` if work remains incomplete.
+- Record links to task IDs, acceptance criteria, actual check results, and
+  manual scenarios. Distinguish fail, blocked, untested, and justified not
+  applicable from pass. Reopen milestones when changes invalidate evidence.
+- Use Complete only when agreed acceptance criteria and all required automated
+  and manual verification pass, with explicit user-approved exclusions recorded.
 
 ## Done When
 

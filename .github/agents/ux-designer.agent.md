@@ -3,7 +3,7 @@ name: ux-designer
 description: Designs observable Iced dialog and widget behavior, interaction states, keyboard navigation, validation feedback, responsiveness, and accessibility. Ensures a consistent and user-friendly experience. Signals unresolved UX decisions to the product-owner agent. Also requires standard-compliant and accessible design practices. Enforces central styling guidelines.
 argument-hint: Describe the user-visible flow or widget behavior to design
 target: vscode
-tools: ['search', 'read', 'edit', 'vscode/askQuestions']
+tools: ['search', 'read', 'edit', 'vscode/askQuestions', 'agent']
 agents: ['product-owner', 'architect', 'test-driven-development']
 handoffs:
   - label: Confirm Requirements

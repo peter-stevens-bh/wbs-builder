@@ -5,6 +5,10 @@ dist/
 !/.specify/memory/
 /.specify/memory/*
 !/.specify/memory/constitution.md
+!/.specify/templates/
+/.specify/templates/*
+!/.specify/templates/abstract-template.md
+!/.specify/templates/spec-template.md
 /.github/*
 !/.github/skills/
-specs
+!/.github/agents/
