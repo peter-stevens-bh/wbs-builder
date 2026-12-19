@@ -1,11 +1,12 @@
 # External dialog help — Stage 3 architecture proposal
 
-**Status: PROPOSAL; not architecture approval or implementation authorization.**
+**Status: Approved by the user on 2026-12-19; implementation gates remain.**
 Inputs: [specification](./spec.md), [UX proposal](./ux-proposal.md), and
 [abstract and gates](./abstract.md). This proposal does not decide whether or
 how unavailable-help feedback is shown, on either activation or resize.
 Neither displaying nor omitting feedback is approved. No minimum viewport is
-assumed. The user authorized this bounded proposal despite that open issue.
+assumed. The user approved this bounded architecture despite that open issue;
+geometry, event and accessibility feasibility remain unverified.
 
 ## Assumptions and repository evidence
 
