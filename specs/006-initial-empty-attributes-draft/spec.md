@@ -8,7 +8,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: Opening Edit > Attributes when no saved attribute definitions exist creates one staged initial attribute and places keyboard focus in its name field.
 
