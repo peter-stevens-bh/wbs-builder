@@ -177,10 +177,29 @@ detailed safe-fit oracle is approved or required.
 | Stage 3 implementation plan and tasks | Added [plan.md](./plan.md) and [tasks.md](./tasks.md), preserving approved architecture and UX while replacing the prior standalone-selector/copy-only next-step with a production-connected Yes/No vertical slice. IDs T-01–T-06 define exact paths, event behavior, Tasks/completion mapping, lifecycle identity, acceptance coverage, and manual scenarios. | plan/tasks actionable; no feature implementation claimed |
 | T-01 production-route red | Added the app-level Yes/No Help Request/Close test through `App::update(Message::View(ViewEvent::Definition(...)))` and the existing view/workspace/definitions/Boolean route. The test establishes touched-invalid input and errors, asserts they remain unchanged after Request, and fails because the production owner remains `Closed` instead of `Checking`. Exact targeted command: `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder boolean_help_request_and_close_route_without_changing_invalid_child_state`; 0 passed, 1 failed, 194 filtered out, exit 101. It stops before Close assertions. Minimal production event/phase/query declarations are present; no widget, panel, geometry or fit result was implemented. See [test-first.md](./test-first.md). | **red** — expected missing transition; implementation incomplete |
 
-**Next Step**: Implement the T-01 red transition and close invalidation in
-the production Boolean owner, then verify the same test green before adding
-the real fit/layout decision and viewport composition. No user-visible help
-behavior is complete yet. Continue using [plan.md](./plan.md) and
+**T-02 feasibility stop (2026-12-19):** No production code was changed.
+The existing shell's `responsive` callback gets available size before the
+nested Boolean panel is laid out. The child is inside the definitions
+dialog's fixed-width stack, and the panel's content-sized height and
+scrollable validation depend on actual layout. Iced 0.14's `Stack` lays
+out its layers independently; the shell cannot use the resulting child
+bounds in its existing view callback. A viewport-only calculation therefore
+cannot establish safe external placement. A measured composite or another
+verified layout mechanism, including resize and event isolation, is needed
+before a usable control can be shipped. This is a technical implementation
+blocker, not a claim that Iced cannot implement the feature.
+
+The original inline instructions and validation remain in place. No fake
+fit, permanently closed panel, or unconnected green transition was added.
+T-01 remains red and T-02 remains incomplete; see [test-first.md](./test-first.md)
+for the rerun and [tasks.md](./tasks.md) for the remaining work. Native,
+browser, focus, task, resize and accessibility behavior have not been
+verified. The historical fit oracle is not approved.
+
+**Next Step**: Implement and verify the actual-layout composition alongside
+the production Boolean request/close route; do not make the red test green
+with a disconnected transition. No user-visible help behavior is complete
+yet. Continue using [plan.md](./plan.md) and
 [tasks.md](./tasks.md) for production-connected, test-first implementation.
 The first useful slice is the Yes/No settings dialog, not another isolated
 selector or copy-source extraction: add the real `?` request and Close path,

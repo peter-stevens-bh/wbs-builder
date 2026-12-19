@@ -9,7 +9,7 @@ verification are actually complete; none are checked here.
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | T-01 | Test-driven development | Add first production-route Yes/No help regression test (red) | AC-2, AC-5, draft preservation | Red observed; implementation pending |
-| T-02 | Software engineering | Wire Yes/No request/close and render the external panel using actual current-layout fit | AC-1, AC-2, AC-4, AC-5, FR-006 | Not started |
+| T-02 | Software engineering | Wire Yes/No request/close and render the external panel using actual current-layout fit | AC-1, AC-2, AC-4, AC-5, FR-006 | Blocked on safe actual-layout composition; no production changes |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and unsafe-resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Tasks, modal and stale-result handling | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |
@@ -71,6 +71,24 @@ or acceptance completion. T-02 connects the pending check to real layout and
 only opens on an actual safe result.
 
 ## T-02 — Green: first useful visible slice
+
+**Feasibility stop, 2026-12-19:** The existing `responsive` callback receives
+viewport size before child layout, while the Boolean child is nested inside a
+fixed-width definitions stack and uses a content-sized, scrollable panel.
+Iced 0.14 `Stack::layout` lays out sibling layers without passing the child
+panel's resulting bounds to the shell callback. Visible validation is also
+subject to scroll clipping and translation. Consequently the existing
+composition cannot certify a separate panel's fit from the viewport or
+declared dimensions alone. A measured composite or equivalent verified
+layout mechanism is needed; its resize, clipping and pointer/focus routing
+must be tested before rendering help. Iced's advanced widget API may support
+such an implementation; it has not been implemented or proven here.
+
+No control or panel was added, no inline instructions were removed, and the
+T-01 test remains red rather than being made green with an unusable state
+transition. T-02 through T-06 remain incomplete. Focus/Task mapping,
+resize closure, native/browser interaction and accessibility still require
+implementation and verification. The old detailed oracle is not approved.
 
 **Paths:** T-01 paths plus `src/view.rs`,
 `src/ui/components/stdwidget_dialog_help.rs`, and, only if required by proven

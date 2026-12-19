@@ -110,6 +110,27 @@ while retaining the existing inline text-widget construction.
 
 ## T-01 production-route request/close — observed red, implementation pending
 
+- **Rerun and T-02 stop (2026-12-19):** With `CARGO_INCREMENTAL=0`, the exact
+  target below still fails with `Closed` versus `Checking`: 0 passed, 1 failed,
+  194 filtered, exit 101. No transition or user-facing help was added solely
+  to make it green. The binary suite has the same single failure: 194 passed,
+  1 failed, exit 101. Focused `stdwidget_boolean_settings::tests` passed
+  2 tests, `boolean_settings_dialog_routes_through_application_and_saves`
+  passed 1, and `stdwidget_attribute_editor::tests` passed 31.
+  `cargo fmt --check` and `git diff --check` passed.
+- **Technical blocker:** `responsive` receives the available size before
+  the independently laid-out `Stack` layers have child bounds; the Boolean
+  child is nested inside a fixed-width stack and its scrollable, content-sized
+  panel can clip validation. A viewport-only check is not proof of safe
+  placement. A measured composite or equivalent needs to establish actual
+  geometry, clipping, event routing and resize behavior before showing help.
+  No such mechanism was implemented or verified in this step. This is not
+  an assertion that Iced's advanced API cannot support it.
+- **Boundary:** Inline copy, existing validation and draft behavior remain
+  unchanged. There is no `?`, external panel, fit decision, focus/Task
+  mapping or resize closure. Native/browser manual and accessibility checks
+  remain outstanding; the historical oracle is not approved.
+
 - **Location/test:** `src/app/tests.rs`,
   `boolean_help_request_and_close_route_without_changing_invalid_child_state`.
   The test sends the production Boolean `Event::Help(Request/Close)` using
@@ -151,11 +172,11 @@ while retaining the existing inline text-widget construction.
   production composition exist; asserting the current absent panel here
   would only test unchanged UI.
 
-**Next step:** hand the red test to T-02 implementation. Implement the actual
-Boolean owner transition and close invalidation, then run this same exact
-targeted test before adding the current-layout fit decision and external
-viewport panel. Do not mark T-01 green until request and Close assertions both
-pass through the production route.
+**Next step:** implement the actual-layout composition together with the
+Boolean owner transition and close invalidation, then rerun the exact target.
+Do not mark T-01 green until request and Close assertions both pass through
+the production route; do not introduce a disconnected transition just to
+make the test pass.
 
 ## Later focused test map
 
