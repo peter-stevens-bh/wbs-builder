@@ -7,7 +7,8 @@
 **Feature Branch**: `007-external-dialog-help`
 
 **Status**: Requirements, inventory classification and core UX direction agreed;
-architecture approved; isolated selector and Yes/No copy-source tests green.
+architecture approved; implementation plan and task list created; isolated
+selector and Yes/No copy-source tests green.
 The former detailed safe-fit oracle is historical, unapproved and not a gate.
 Optional unavailable-help feedback is omitted as an engineering default, not a
 separately user-approved status behavior. Implementation may use the simplest
@@ -38,8 +39,8 @@ detailed safe-fit oracle is approved or required.
 - [x] Specification clarified
 - [x] UX presentation approved for the core approved behavior
 - [x] Architecture approved
-- [ ] Plan created
-- [ ] Tasks created
+- [x] Plan created
+- [x] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -105,14 +106,15 @@ detailed safe-fit oracle is approved or required.
   keeping help closed and preserving validation when it cannot fit. This
   direction removes that edge case from the approval gate; it does not make
   the former detailed oracle approved or introduce a feedback requirement.
-- Follow-up repository review on 2026-12-19 found that this permission is
-  bounded by practical architecture evidence: no existing production help
-  request/completion ingress or dialog-instance identity survives child
-  recreation. A synthetic reducer test would be disconnected from production
-  routing and stale-result ownership. Treat this as an implementation
-  feasibility risk to address in the production routing design, not as a
-  product approval gate; see the lifecycle review in
-  [architecture.md](./architecture.md).
+- Follow-up repository review on 2026-12-19 found no existing production help
+  request/completion ingress or dialog-instance identity that survives child
+  recreation. A synthetic reducer test would therefore be disconnected from
+  production routing and stale-result ownership. The implementation plan now
+  starts with a real Yes/No widget ingress on the existing Boolean →
+  definitions → workspace → app route and assigns identity at the longer-lived
+  definitions owner. This is implementation work, not a product approval gate;
+  see [architecture.md](./architecture.md), [plan.md](./plan.md), and
+  [tasks.md](./tasks.md).
 - Existing help wording and meaning are to be preserved.
 - On 2026-12-19 the user explicitly approved the source-based content
   classification in [help-inventory.md](./help-inventory.md): migrate the
@@ -170,16 +172,21 @@ detailed safe-fit oracle is approved or required.
 | Stage 4 Yes/No copy-source red | On 2026-12-19, the user approved continuation for the bounded test-first step. `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order` compiled and ran: 0 passed, 1 failed, 193 filtered out, exit 101; it failed at the deliberate `Boolean settings instructional copy source is not implemented` panic. The test defines the exact two strings and their order for a planned local source; the assertion has not yet compared them. The test-only stub and unchanged production view do not prove displayed text, view/source linkage, widget order, styling or layout. See [test-first.md](./test-first.md). | **red** — intentional stub; no extraction or rendered-view evidence |
 | Stage 5 Yes/No copy-source green | Replaced the stub with a production-compiled component-local immutable source and made the existing view use it. On 2026-12-19, the targeted test passed: 1 passed, 193 filtered out; component tests passed: 2 passed, 192 filtered out; binary tests passed: 194 passed. Formatting and diff whitespace checks passed. Exact commands and evidence limitations are in [test-first.md](./test-first.md). The source diff preserves the two inline widgets, their order, size, color and surrounding spacing; no rendered-view test or manual native/browser verification was performed. | **green** — copy preparation only; no UI migration |
 | Stage 6 Yes/No copy review | The code-reviewer reviewed commit `4d0db51` against its parent and reran `cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order`: 1 passed. No correctness findings; copy, widget order and styling match the prior source, and validation, events and Tasks were unchanged. Native/browser rendered behavior was not verified. | pass — bounded copy-preparation review only |
-| Lifecycle slice feasibility review | Repository inspection found no existing help request/completion ingress or persistent dialog-instance identity for a lifecycle state test to exercise. Definitions dialogs and nested settings states are recreated, while their current event routes identify only the event/dialog type. See the lifecycle gate review in [architecture.md](./architecture.md). | no production-connected lifecycle slice identified; no controller/test added |
+| Lifecycle slice feasibility review | Repository inspection found no existing help request/completion ingress or persistent dialog-instance identity for a lifecycle state test to exercise. Definitions dialogs and nested settings states are recreated, while their current event routes identify only the event/dialog type. The implementation plan addresses this by creating a real Yes/No request ingress and guarding any delayed result with active instance/generation identity; no synthetic controller/test is proposed. See [architecture.md](./architecture.md). | implementation risk identified and addressed in planned production routing; no controller/test added |
+| Stage 3 implementation plan and tasks | Added [plan.md](./plan.md) and [tasks.md](./tasks.md), preserving approved architecture and UX while replacing the prior standalone-selector/copy-only next-step with a production-connected Yes/No vertical slice. IDs T-01–T-06 define exact paths, event behavior, Tasks/completion mapping, lifecycle identity, acceptance coverage, and manual scenarios. No implementation or verification is claimed. | plan/tasks actionable; implementation not started |
 
-**Next Step**: Implementation planning and test-first execution may proceed.
-Create the implementation plan and tasks, preserving the approved inventory,
-right/left/below placement, no-safe-fit closure, validation, pointer/keyboard
-access and existing behavior. Use reasonable engineering defaults rather than
-the former detailed oracle or optional unavailable-help feedback. No plan or
-tasks have been created or claimed by this documentation update.
+**Next Step**: Use [plan.md](./plan.md) and [tasks.md](./tasks.md) for
+production-connected, test-first implementation. The first useful slice is
+the Yes/No settings dialog, not another isolated selector or copy-source
+extraction: add the real `?` request and Close path, display the existing copy
+outside the dialog, preserve draft/validation/focus/modal behavior, and test
+the typed route through the application. Continue with the remaining five
+approved dialogs only after that slice demonstrates viable layout and event
+routing. Use simple engineering fit behavior grounded in current layout, not
+the historical detailed oracle or an assumed 1280 × 720 fit. Do not invent
+unavailable-help feedback or claim that implementation has started.
 
-Residual engineering gates are real verification gates, not unresolved product
+Residual risks are engineering verification items, not unresolved product
 approvals: prove Iced/event/routing, resize and modal behavior; verify native
 and browser presentation; and run manual/accessibility checks. Record
 limitations rather than claiming unsupported behavior. Feature-specific

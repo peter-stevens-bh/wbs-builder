@@ -1,18 +1,18 @@
 # External dialog help — Stage 3 architecture proposal
 
-**Status: Approved by the user on 2026-12-19; implementation gates remain.**
+**Status: Approved by the user on 2026-12-19; reconciled for implementation planning on 2026-12-19.**
 Inputs: [specification](./spec.md), [UX proposal](./ux-proposal.md), and
-[abstract and gates](./abstract.md). This proposal does not decide whether or
-how unavailable-help feedback is shown, on either activation or resize.
-Neither displaying nor omitting feedback is approved. Constitution v3.2.0,
+[abstract](./abstract.md). Optional unavailable-help feedback is omitted as an
+engineering default, not a separately approved status behavior. The former
+detailed safe-fit oracle remains historical, unapproved and is not a gate.
+Constitution v3.2.0,
 amended in commit `09a3b0e`, requires a minimum physical screen diagonal of
 17 inches and application support at 1280 x 720 logical-pixel viewports and
 larger on both native Windows and browser. These are separate requirements:
 neither establishes that help fits at 1280 x 720 or defines help-fit
 thresholds. Feature-specific verification on both targets has not been
-performed. The user approved this bounded architecture despite the open
-feedback issue; geometry, event and accessibility feasibility remain
-unverified.
+performed. Geometry, event and accessibility feasibility remain engineering
+verification items, not requests for further product decisions.
 
 ## Assumptions and repository evidence
 
@@ -174,7 +174,7 @@ needed for help itself. The existing import request identity pattern in
 `src/app/workspace/import.rs` is a useful precedent, not a guarantee of
 widget-operation ordering.
 
-## Lifecycle slice feasibility gate — repository review
+## Lifecycle ingress review
 
 The previously permitted independent lifecycle/state test was conditional on
 using an actual production ingress and owner. Inspection does not find that
@@ -188,9 +188,10 @@ seam today:
   Boolean widget event -> `stdwidget_attribute_editor::Event::BooleanSettings`
   -> `view::Event::Definition` -> `workspace::Message::Definition` ->
   `WorkspaceState::update_definitions` -> the active Boolean settings
-  `State::update`. But no production widget emits a help event on that route,
-  and adding one solely to exercise a controller would invent the ingress
-  this test gate forbids.
+  `State::update`. No production widget emits a help event on that route yet.
+  The first implementation slice adds the real `?` widget ingress there; the
+  absence of that feature event is an implementation task, not an approval
+  gate.
 - The definitions owner creates a fresh `stdwidget_attribute_editor::State`
   in `WorkspaceState::open_definitions_draft`; `Event::OpenTypeSettings`
   creates a fresh child settings `State`, and child Save/Cancel clears that
@@ -206,28 +207,27 @@ seam today:
   rejects window messages while a modal is open. No current path produces
   externally preclassified help-fit results.
 
-Thus a reducer test fed synthetic Request/Measured events could test an
-abstract state machine without geometry, rendering, or feedback, but it would
-not verify production ingress, parent mapping, active-instance ownership, or
-stale completion rejection after recreation. Do not add that disconnected
-controller/test or a standalone instance counter with no production
-completion guarded by it. The approved safe/unsafe selector remains a
-separate, already-green policy test.
+Do not add a disconnected controller/test or an instance counter that guards
+no production completion. The first implementation slice must introduce the
+real `?` widget event on the Boolean child, carry it through the existing
+typed route, and render the requested help outside the child dialog. The
+workspace allocates monotonically unique dialog identities; pass each child
+identity into the definitions/settings state and retain the child sequence
+across same-parent child reopen. Include the identity plus a layout/request
+generation in any asynchronous geometry result. Workspace
+modal guards must admit only the active help event/completion. A stale
+completion after close/reopen must be ignored. If a checked layout approach
+can evaluate current geometry synchronously, do not add asynchronous
+measurement or completion messages merely to exercise identity; preserve the
+identity guard for any actual delayed effect that is introduced. The already
+green selector remains only a policy over preclassified candidates.
 
-The smallest useful next production-connected slice, **after the applicable
-product/UX/specification gates**, is one nested Yes/No lifecycle integration:
-use the existing Boolean -> definitions -> workspace event path for
-request/result events, allocate a monotonically increasing settings-instance
-identity in the longer-lived workspace/definitions owner when opening that
-child, include it and a request generation in results, and accept a result
-only while that exact child instance and request are active. A focused
-observable test would open Yes/No, request help, close/cancel the child,
-reopen Yes/No, deliver the old safe and unsafe results, and assert the new
-child remains closed while its draft and validation are unchanged; then
-deliver a current preclassified safe result and assert only the current
-instance transitions. This defines neither classification geometry nor view,
-feedback, or a help widget; these events should be wired only along with a
-real approved request ingress, not exposed as an artificial test hook.
+The specific production-connected Yes/No vertical slice and observable
+acceptance checks are in [plan.md](./plan.md) and [tasks.md](./tasks.md).
+The already-approved no-show behavior does not require unavailable-help
+feedback or a numeric fit threshold. Use an actual current layout decision;
+do not treat injected candidate flags or a viewport baseline as proof that
+help fits.
 
 ## Fit, viewport and layout proposal
 
@@ -360,46 +360,41 @@ accessibility support**.
 
 ## Incremental independently verifiable boundaries
 
-These are architectural sequencing boundaries, **not a generated plan or
-task list and not authorization to implement**.
+The already-completed isolated selector and Yes/No copy-source work are
+preparatory evidence only. They are not the first implementation slice and do
+not implement visible help. The actionable plan and task IDs are in
+[plan.md](./plan.md) and [tasks.md](./tasks.md).
 
-1. Implement and test the independently specified pure placement selector
-   over candidates already classified as safe or unsafe: choose right, then
-   left, then below, or none. This selector does not measure/classify fit,
-   render UI, or decide unavailable-help feedback; that unresolved feedback
-   decision does not block this isolated policy step.
-2. Prepare one approved dialog's copy without changing its UI: for Yes/No,
-   add a component-local immutable source for the two existing instructional
-   strings in `stdwidget_boolean_settings.rs::State::view`; keep rendering
-   both strings inline, in their current order and style, from that source.
-   The component module owns this immutable copy; the existing view and
-   eventual help view consume the same source, not duplicates. Test-first
-   contract: assert the source returns those two exact strings in order, and
-   keep the existing view's text-widget order, styling and layout while
-   switching it to consume that source. This adds no mutable state, messages,
-   Tasks, subscriptions or routing boundary. It does not remove visible text,
-   add an icon, or decide unavailable-help feedback. This step is independently
-   useful because it creates an immediately used single source of truth for
-   approved copy without requiring the gated help UI; it does not require a
-   new generic content registry or unverified widget-tree test API.
-3. Separately, after the applicable UX/product gates, agree on safe-fit and
-   usable-panel criteria. Verify unchanged copy, excluded dialogs, validation
-   and focus baseline. Then validate any fit evaluator using agreed measured
-   geometry; prove viewport measurement and prospective layout, including
-   resize and visible validation, on both targets before adopting them.
-4. Verify one nested settings dialog end to end: own controller, rendering,
-   typed mappings, blur/focus task preservation, active-instance guards,
-   modal barrier and invalid Save. Separately exercise event capture and
-   single pointer delivery; return infeasible UX details for decision.
-5. Extend only to the six approved help-bearing dialogs, retaining each
-   existing save/cancel and focus path. Verify the removal confirmation,
-   About, value editors, inline Text/Currency settings and native file-picker
-   remain unchanged and have no help icon. Verify native, wasm/browser and
-   accessibility.
+1. **Complete:** the independently specified pure placement selector chooses
+   right, then left, then below, or none for preclassified candidates. It does
+   not measure/classify fit or render UI.
+2. Implement one production-connected Yes/No slice: actual `?` request and
+   Close events, external help rendered in a viewport-level composition, a
+   simple current-layout right/left/below choice, typed routing, and
+   instance-aware lifecycle. Start with a failing observable test that sends
+   the real local request through the definitions/workspace/root mappings and
+   proves help opens then closes without altering the Boolean draft. Add the
+   stale close/reopen test if geometry work is asynchronous. Include
+   validation preservation and no-fit/resize behavior as tests only when the
+   real layout surface can observe those facts; never substitute injected
+   "safe" booleans for production fit evidence.
+3. Use the same slice to prove dialog and help are separate, the existing
+   validation and parent controls stay visible/reachable, focus Tasks are
+   mapped, background input stays blocked, and the opening/outside gesture is
+   delivered at most once. If ordinary Iced composition cannot establish
+   actual candidate geometry and no unsafe intermediate frame, add only the
+   required composite widget. Test both supported targets for actual resize
+   behavior.
+4. Migrate one remaining dialog at a time, keeping source copy, existing
+   conditions, save/cancel and focus behavior. Date custom-format help remains
+   conditional. Extend the integration tests to each owner and mapping.
+5. Verify the removal confirmation, About, value editors, inline Text/Currency
+   settings and native file picker remain unchanged and have no help icon.
+   Verify all six help dialogs, native, browser and accessibility.
 
 ## Risks and open decisions
 
-- **Blocker — fit/visibility proof:** existing nested stack is fixed width;
+- **High — fit/visibility proof:** existing nested stack is fixed width;
   measurement, prospective layout, clipping and no unsafe intermediate frame
   have not been proven. Fail-safe suppression and close must not be mistaken
   for proof that an actually safe layout opens. Test before implementation.
@@ -414,26 +409,24 @@ task list and not authorization to implement**.
   named, scrollable screen-reader region, accessible `?`, or announcements.
   Validate native and browser assistive technology; escalate unsupported
   approved behavior.
-- **Medium — fit criteria and copy preservation:** exact panel dimensions,
-  usable region and visual treatment remain UX/product decisions. The
-  inventory classification is approved, but migration must preserve its
-  exact copy, exclusions and conditional Date behavior; no arbitrary
-  help-fit threshold, missing wording or extra icon may be assumed.
-- **Open product decision — unavailable-help feedback:** whether/how to
-  present it remains unresolved for both activation and resize closure.
-  This proposal designs no feedback and endorses neither option. Obtain the
-  explicit decision and applicable specification/UX approvals before
-  user-visible help implementation. This does not block the isolated pure
-  selector over already-classified candidates.
+- **Medium — fit implementation and copy preservation:** exact panel
+  dimensions and visual treatment use reasonable engineering defaults based
+  on actual available layout, not the historical oracle or a fixed viewport
+  threshold. The inventory classification is approved, but migration must
+  preserve its exact copy, exclusions and conditional Date behavior.
+- **Low — unavailable-help feedback:** optional feedback is omitted as an
+  engineering default. This is not an approved status design and does not
+  block the approved no-show outcome.
 - **Medium — constitutional target verification:** support at 1280 x 720
   logical-pixel viewports and larger must be verified on native Windows and
   browser, with physical screen diagonal recorded separately against the
   17-inch minimum. This feature-specific verification has not been performed;
   passing viewport support would not prove help safe-fit.
-- **Open UX/engineering verification:** focus order, Tab exits, repeat,
+- **Medium — interaction verification:** focus order, Tab exits, repeat,
   scroll-boundary behavior, pointer handoff, platform reserved keys, and
-  accessible semantics are recommendations requiring proof and, where
-  necessary, UX/product resolution.
+  accessible semantics require implementation and native/browser verification.
+  Return to UX only if a concrete tested implementation cannot meet an
+  approved behavior; do not seek speculative threshold/status decisions.
 
 ## Acceptance-to-test handoff
 
@@ -442,12 +435,12 @@ Tests below are proposed, not executed.
 | Acceptance | Automated evidence to add | Manual target evidence |
 | --- | --- | --- |
 | AC-1 / SC-001 | Inventory-driven view tests: exact confirmed content, conditional help, no `?` for absent help, initially unchanged non-help. | Every help/no-help dialog including nested confirmation and settings. |
-| AC-2, AC-3 / SC-003 | Selector tests use already-classified candidates and assert right, left, below, or none. Separate future fit/layout tests require agreed criteria and cover visible-error clipping, pinned actions, unknown geometry, resize and no transient unsafe draw. | Native and browser: constitutional viewport support at 1280 x 720 logical pixels and larger; record physical diagonal independently. Separately verify measured help placements, stacked, unsafe/too-small cases and resize only after safe-fit criteria are agreed. Viewport support does not establish that help fits. |
+| AC-2, AC-3 / SC-003 | Existing selector test covers only candidate precedence. Production-connected layout tests must exercise the actual current fit decision, visible validation, resize closure, and absence of an unsafe frame; use observed geometry, not injected fit flags. | Native and browser: verify right/left/below and no-fit/resize outcomes on actual layouts. Separately verify constitutional 1280 x 720 logical viewport support and record physical diagonal; neither establishes help fit. |
 | AC-4–AC-5 | Widget/event and routing tests for pointer, Enter, Space, repeat/release, exceptions, Close, Escape, opening gesture, outside click exactly once, parent actions and background isolation; ensure help starts closed per instance. | Keyboard, pointer, touch, scroll boundaries and browser shortcuts as enumerated in UX proposal. |
 | AC-3, AC-6 | State/renderer tests for validation visibility before/after request, blur/dependent revalidation, invalid Save, draft preservation, child transitions and stale completion/teardown. Test `collect_blurs` with child-local event type and mapped Tasks. | Visible errors and actions stay in view; draft retained; focus restoration or parent focus takes precedence; screen-reader access recorded separately. |
 | All / regression | Existing `stdwidget_dialog.rs` layout/focus/blur tests, `stdwidget_attribute_editor.rs` modal/staging tests, and `src/app/tests.rs` modal, mapped-task and stale-import tests; add direct root-dispatch and stale-instance tests. | Native and browser screen readers: names, discovery, reading order, scrolling, focus, error access and limitations; no accessibility pass from keyboard tests alone. |
 
-Once implementation is authorized, suggested checks are `cargo fmt --check`,
+Suggested checks are `cargo fmt --check`,
 `cargo check`, targeted dialog/editor/routing tests, `cargo test`, and
 `cargo check --target wasm32-unknown-unknown` when the target is installed,
 plus documented native/browser/manual accessibility sessions. None was run
@@ -458,8 +451,8 @@ measurements, help-fit results, or accessibility pass are claimed here.
 ## Decision and alternatives
 
 Recommend the smallest **reusable per-dialog controller with a viewport-level
-modal surface**, conditional on proving measurement, event and accessibility
-feasibility and receiving the remaining approvals. Preserve current domain
+modal surface**, implemented first as a production-connected Yes/No vertical
+slice. Preserve current domain
 and validation ownership. The pure candidate-order selector is independently
 specified and does not expand this architecture into fit classification.
 No new meaningful architecture decision is currently required: the amended

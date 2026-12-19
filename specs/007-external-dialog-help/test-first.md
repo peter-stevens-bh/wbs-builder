@@ -2,12 +2,12 @@
 
 **Feature:** [external-dialog-help](./spec.md)
 **Branch:** `007-external-dialog-help`
-**Status:** Stage 5 Yes/No copy-source test green after the Stage 4 red stub.
-The earlier Stage 5 isolated selector remains green and is not wired to a
-dialog; no user-visible help behavior is implemented. Open product, UX, and
-specification gates remain.
+**Status:** Historical test-first record. Stage 5 Yes/No copy-source test and
+the isolated selector are green; neither implements user-visible help. The
+former gate language below is superseded by the approved implementation
+direction and production-connected plan in [plan.md](./plan.md).
 
-## Scope and gate
+## Scope and evidence boundary
 
 This definition follows the user-approved Stage 3 architecture
 ([architecture.md](./architecture.md), approved 2026-12-19). It preserves the
@@ -15,15 +15,14 @@ accepted right, left, then separate stacked-below placement order, the
 no-safe-fit and unsafe-resize outcomes, and the requirement to preserve visible
 validation and the draft.
 
-Whether to show unavailable-help feedback remains an unresolved product/UX
-decision. This document neither selects a message nor approves omitting one.
-The first proposed test checks only the placement-policy result for inputs
-already classified as safe; it makes no assertion about feedback or a rendered
-unavailable state.
+Optional unavailable-help feedback is omitted as an engineering default, not
+a separately approved status design. The isolated placement-policy test below
+checks only candidate precedence; it does not establish actual safe fit or
+rendered unavailable behavior.
 
-## Smallest independently testable first step
+## Historical isolated selector step (completed)
 
-Start with the **pure placement-selection policy**, before a dialog is
+The Stage 4 proposal started with the **pure placement-selection policy**, before a dialog is
 migrated, a help panel is rendered, or viewport geometry is measured. Given
 candidate results already classified by a separate fit evaluation as safe or
 unsafe, select the first safe candidate in the approved order: right, left,
@@ -31,13 +30,12 @@ below. If none is safe, return no placement. The test must not define how
 “usable,” “safe,” or “fits” is measured, set dimensions or viewport minima,
 or claim that real geometry has been validated.
 
-This seam is independent of the help-content inventory and
-unavailable-feedback choice. It does **not** prove the fit evaluator, dialog
-view, accessibility, or runtime layout. The inventory classification is now
-approved; end-to-end tests for actual dialogs remain blocked by applicable
-UX/specification gates. Actual safe-fit geometry also needs UX/product-agreed
-usable-panel and visibility criteria; do not invent those criteria to make a
-test pass.
+This seam is independent of the help-content inventory. It does **not** prove
+the fit evaluator, dialog view, accessibility, or runtime layout. The
+inventory and core UX are approved; actual dialog tests are the next
+production-connected implementation work. Use a simple reasonable fit check
+grounded in current layout and preserve visible validation; do not invent
+detailed thresholds or use the historical oracle.
 
 ### First test and observed red/green
 
@@ -120,12 +118,12 @@ geometry from arbitrary constants.
 | Focus | Smallest useful test surface and observable assertions | Acceptance mapping |
 |---|---|---|
 | Placement precedence (first step) | Pure selector with safe-candidate inputs; right, then left, then below, or no placement. No numeric fit threshold. | AC-2, AC-3 |
-| Help/no-help, initial state, inline content | Once the user-visible integration gates are resolved, view tests check approved help is absent inline, `?` appears only where help exists, and help starts hidden. Preserve non-help text and conditional wording. | AC-1, AC-2, SC-001 |
+| Help/no-help, initial state, inline content | View tests check approved help is absent inline, `?` appears only where help exists, and help starts hidden. Preserve non-help text and conditional wording. | AC-1, AC-2, SC-001 |
 | Request and dismissal | Component/widget tests for pointer and keyboard request, external placement, and Close/dismissal. Assert help visibility changes, non-help dialog contents and draft do not, and the same dialog-specific help is shown. Runtime event capture and single-delivery behavior need supported-target verification. | AC-2, AC-4, AC-5 |
 | Visible validation / untouched invalid | Establish an actual visible error through the existing dialog validation path before requesting help; assert the same error remains visible and unchanged while help opens or is dismissed. Include an untouched required field that becomes invalid on whole-draft Save only where that is the existing contract; do not silently make it “touched.” | AC-3, AC-6 |
 | Correction | With a visible validation error, correct the source field through its normal edit/blur path; assert existing validation clears or updates normally and help neither restores a stale error nor changes the draft. Also verify help does not suppress dependent revalidation. | AC-2, AC-6 |
 | Cancel and staged edits | App-level Save/Cancel test with an unsaved draft and help requested: dismissing help alone does not commit or discard; parent Cancel retains its current semantics and original domain data remains unchanged. Invalid Save closes help only if the approved UX path is implemented, retains draft/errors, and leaves parent focus/error handling in control. | AC-3, AC-5, AC-6 |
-| No safe fit | Once safe-fit inputs and panel usability are product/UX-defined, assert activation leaves help closed and preserves dialog, draft, and visible validation. Make no assertion about whether feedback appears; that choice remains unresolved. | AC-3, AC-6, SC-003 |
+| No safe fit | Use the production fit decision; assert activation leaves help closed and preserves dialog, draft, and visible validation. Make no assertion about optional feedback. | AC-3, AC-6, SC-003 |
 | Stale measurement/result | Controller/component test: request a measurement, invalidate/close or replace the dialog (including a newer generation), then deliver the old success and failure. Assert stale results do not open/close current help, move focus/scroll, alter validation, or mutate the draft; test the current result separately. Do not infer this from task-unit counts. | AC-2, AC-3, AC-6 |
 | Resize while open | Automated controller/routing test for viewport-change invalidation and closure when the current measured candidate set is unsafe; assert parent/draft/errors remain and the stale geometry cannot reopen help. Layout-level tests must additionally prove unsafe help is not drawn during the transition; if current-layout safety cannot be established, escalate feasibility rather than accepting a transient overlap. | AC-3, AC-6, SC-003 |
 | No-help regression and modal isolation | App routing tests assert help-specific messages reach only the active owner; unrelated background/modal messages remain blocked, a child help event is not sent to its parent controller, and no-help dialogs preserve their existing behavior. | AC-1, AC-4, SC-001 |
@@ -164,8 +162,7 @@ verified against either requirement on either target.
 - **Definitions editor component:** `src/ui/components/stdwidget_attribute_editor.rs`
   owns the definitions draft, validation, `Event` dispatch, nested settings
   events, panel construction, and component tests. Its child event/task
-  mappings are a candidate integration surface only after the remaining
-  gates are resolved.
+  mappings are the production integration surface in the approved plan.
 - **Workspace boundary:** `src/app/workspace/definitions_editor.rs` delegates
   definitions and nested child updates, blur collection, and focus tasks.
   `src/app/workspace.rs::WorkspaceState::update` applies modal guards and
@@ -184,16 +181,15 @@ verified against either requirement on either target.
   The bounded copy preparation concerns only the Yes/No source; it does not
   add a help affordance or remove inline text.
 
-## Remaining gate and stop condition
+## Historical stop condition and current next step
 
 The selector red-to-green history is limited to the independently specified
-policy; the unresolved feedback decision did not block it. The Yes/No
-red-to-green extraction is complete within its bounded preparation step.
-Neither step establishes a new event-to-root path or help UI. Do not proceed to
-user-visible help implementation or migration until the feedback decision and
-applicable specification/UX approvals are resolved. Before a full safe-fit
-test, obtain an agreed definition of candidate usability and visibility
-preservation. The content inventory is already approved.
+policy; it does not establish UI fit. The Yes/No red-to-green extraction is
+copy preparation only. Neither step establishes a new event-to-root path or
+help UI. The former instruction to wait for feedback or further detailed
+fit approval is superseded: the user authorized proceeding with engineering
+defaults. Follow [plan.md](./plan.md) and [tasks.md](./tasks.md), beginning
+with the actual Yes/No request ingress and visible external panel.
 
 The selector green result must not be reported as proof of end-to-end
 placement, no-safe-fit UI, feedback behavior, resize safety, or accessibility.
