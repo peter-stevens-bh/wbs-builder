@@ -108,6 +108,7 @@ impl State {
             }
             Event::MoveFocus(reverse) => return Outcome::MoveFocus(reverse),
             Event::Save => {
+                self.help_phase = HelpPhase::Closed;
                 self.touched = true;
                 self.field_error = self.draft.validated().err();
                 match self.draft.validated() {
@@ -255,5 +256,34 @@ mod tests {
         assert_eq!(after.error, before.error);
         assert_eq!(after.field_error, before.field_error);
         assert_eq!(after.phase, HelpPhase::Closed);
+    }
+
+    #[test]
+    fn save_closes_help_for_untouched_invalid_and_corrected_valid_draft() {
+        let mut state = State::new(BooleanSettingsDraft {
+            default_value: "maybe".into(),
+        });
+        state.update(Event::Help(HelpEvent::Request));
+        assert!(matches!(state.update(Event::Save), Outcome::None));
+        let invalid = state.test_snapshot();
+        assert_eq!(invalid.phase, HelpPhase::Closed);
+        assert_eq!(invalid.default_value, "maybe");
+        assert!(invalid.touched);
+        assert_eq!(invalid.error, state.draft.validated().err());
+        assert_eq!(invalid.field_error, invalid.error);
+        assert!(invalid.error.is_some());
+
+        state.update(Event::Default("true".into()));
+        state.update(Event::Help(HelpEvent::Request));
+        let Outcome::Save(settings) = state.update(Event::Save) else {
+            panic!("corrected default should save");
+        };
+        assert_eq!(settings.default_value, "Yes");
+        let valid = state.test_snapshot();
+        assert_eq!(valid.phase, HelpPhase::Closed);
+        assert_eq!(valid.default_value, "true");
+        assert!(valid.touched);
+        assert!(valid.error.is_none());
+        assert!(valid.field_error.is_none());
     }
 }

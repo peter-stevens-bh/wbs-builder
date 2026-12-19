@@ -4,9 +4,9 @@
 **Branch:** `007-external-dialog-help`
 **Status:** Historical test-first record. Stage 5 Yes/No copy-source test and
 the isolated selector are green; neither implements user-visible help. T-01's
-Boolean request/close lifecycle is green for those events but remains unwired
-to visible help; a newly identified invalid-Save regression is red and
-unresolved. The former gate language below is superseded by the approved
+Boolean request/close lifecycle and invalid-Save regression are green, with
+the review fix pending review; the lifecycle remains unwired to visible help.
+The former gate language below is superseded by the approved
 implementation direction and production-connected plan in [plan.md](./plan.md).
 
 ## Scope and evidence boundary
@@ -191,9 +191,9 @@ while retaining the existing inline text-widget construction.
   lifecycle is partial and unwired; T-02 separately proves visible measured
   composition and fit.
 
-## T-01 review finding — invalid Save with requested help (red)
+## T-01 review finding — invalid Save with requested help (fixed pending review)
 
-- **P2:** A Boolean `Help(Request)` followed by invalid `Save` leaves the
+- **P2:** A Boolean `Help(Request)` followed by invalid `Save` left the
   phase `Checking`, contrary to the approved invalid-Save behavior in
   [ux-proposal.md](./ux-proposal.md) and [architecture.md](./architecture.md).
   Existing Request/Close tests do not cover this sequence.
@@ -208,12 +208,18 @@ while retaining the existing inline text-widget construction.
   compiled and ran: 0 passed, 1 failed, 196 filtered out, exit 101.
   The outcome and preservation assertions completed; the phase assertion
   failed with actual `Checking` versus expected `Closed`. No production fix
-  has been made.
-- **Other checks:** `cargo fmt --check` and `git diff --check` passed, exit 0.
-  No broader suite or manual verification was run for this red stage.
+  had been made at that red stage.
+- **Fix and green (2026-12-19):** The Boolean owner sets help to `Closed`
+  before running its existing Save validation. The exact focused command
+  above passed (1 test); the Boolean component suite passed 5 tests, including
+  a new untouched-invalid and corrected-valid Save case. The existing
+  `app::tests::` suite passed 92 tests, and `cargo test --bin wbs-builder`
+  passed 198 tests. Cargo tests used `CARGO_INCREMENTAL=0`.
+  `cargo fmt --check` and `git diff --check` passed. No manual verification
+  was performed.
 
-**Next step:** Resolve the invalid-Save red before treating the lifecycle as
-complete. T-02 remains the separate measured viewport composition and visible
+**Next step:** Review the fix; the lifecycle remains partial. T-02 remains the
+separate measured viewport composition and visible
 Yes/No help slice; the passing Request/Close test does not prove rendering
 or fit.
 
@@ -298,7 +304,7 @@ copy preparation only. Neither step establishes a new event-to-root path or
 help UI. The former instruction to wait for feedback or further detailed
 fit approval is superseded: the user authorized proceeding with engineering
 defaults. Follow [plan.md](./plan.md) and [tasks.md](./tasks.md); the actual
-Yes/No request ingress is partial, invalid-Save closure is red, and the
+Yes/No request ingress is partial, the invalid-Save fix is pending review, and the
 visible external panel remains unimplemented.
 
 The selector green result must not be reported as proof of end-to-end
