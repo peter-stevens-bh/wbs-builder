@@ -6,8 +6,8 @@
 
 **Feature Branch**: `007-external-dialog-help`
 
-**Status**: Stage 2 updated; requirements and fallback are agreed; unavailable-
-help feedback is strictly recommended but not approved; architecture blocked
+**Status**: Approved behavior supports a bounded architecture proposal;
+unavailable-help feedback remains unresolved; implementation not authorized
 
 **Spec**: [spec.md](./spec.md)
 
@@ -63,12 +63,18 @@ validation, or the viewport is too small to show usable help, do not show it.
   decision. Recommend that UX consider a concise, accessible explanation that
   help is unavailable at the current window size; no message is approved.
   No minimum viewport is approved or assumed.
+- On 2026-12-19 the user clarified that architecture may proceed within the
+  approved no-safe-fit behavior without deciding or implementing optional
+  unavailable-help feedback. Neither showing nor omitting feedback is
+  approved. This does not authorize implementation.
 - Existing help wording and meaning are to be preserved.
 - The UX proposal and SVG are design artifacts only, not screenshots or
   implementation evidence. Stage 2 now records the approved fallback and
   too-small/unsafe-fit exception and gives a strictly unapproved
-  unavailable-help feedback recommendation. Architecture, planning and
-  implementation remain blocked until the feedback decision is resolved.
+  unavailable-help feedback recommendation. The UX proposal's architecture
+  block predates the user's 2026-12-19 clarification and needs UX specialist
+  reconciliation. Implementation remains gated on the open feedback decision
+  and applicable specification and UX approvals.
 
 ## Evidence and Next Gate
 
@@ -79,15 +85,14 @@ validation, or the viewport is too small to show usable help, do not show it.
 | User UX approval | User explicitly approved the UX proposal as discussed on 2026-12-19, including the recorded right/left, dismissal, invalid-Save and scrolling clarifications. The stacked-below fallback was not part of that earlier approval and was approved separately in the subsequent scope refinement recorded in [spec.md](./spec.md#approval). | pass — discussed UX only; separate scope refinement recorded |
 | UX proposal and illustration | [ux-proposal.md](./ux-proposal.md) now records right, left, then stacked-below behavior; visible validation and a usable/dismissible panel requirements; too-small and resize closure; and a strictly unapproved concise live-status recommendation. [help-proposal.svg](./help-proposal.svg) is updated to describe the approved placement order and non-overlay/no-safe-fit behavior. | pass for Stage 2 update; blocked for feedback approval |
 | Illustration format | PowerShell XML parsing and SVG root/namespace check passed for the revised illustration. | pass |
+| Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
 
-**Next Gate**: Record an explicit product decision on the unavailable-help
-feedback recommendation. The recommended text is **“Help unavailable. Enlarge
-the window to show help.”**, exposed as a non-modal, non-obscuring live status
-only where enough safe space exists, with no focus movement or dialog-content
-change. If literally no space exists, the feedback is omitted rather than
-overlaid or inserted into the dialog. No minimum viewport is approved or
-assumed. Until this decision is explicit, UX presentation approval and
-architecture remain blocked. Do not begin architecture or implementation
-before it. Approval evidence and the scope refinement are recorded in
-[spec.md](./spec.md#approval); committed product scope evidence is
-7879a42d22892b58bf331859f18b353dbdf71d1a.
+**Next Gate**: A bounded architecture proposal may proceed using the approved
+placement and no-safe-fit behavior. It must leave the feedback decision
+explicitly unresolved and must not decide, implement, or treat any status
+choice as approved. Before implementation, obtain an explicit product
+decision on unavailable-help feedback and satisfy the applicable
+specification and UX approval gates. Specification clarified and UX
+presentation approved remain unchecked; no minimum viewport is approved or
+assumed. Approval evidence is recorded in [spec.md](./spec.md#approval);
+committed product scope evidence is 7879a42d22892b58bf331859f18b353dbdf71d1a.

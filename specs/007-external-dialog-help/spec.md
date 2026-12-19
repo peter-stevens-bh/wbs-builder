@@ -195,6 +195,20 @@ accessible by pointer and keyboard, and dismissible when a safe layout fits.
 The approved no-safe-fit exception and unresolved feedback choice are recorded
 above.
 
+## Bounded architecture gate
+
+On 2026-12-19, the user clarified that a bounded architecture proposal may
+proceed using the approved behavior: do not show help when no safe layout
+fits, and close it if an open panel becomes unsafe after a viewport change.
+No approved behavior is ambiguous enough to block that bounded proposal.
+The proposal must leave unavailable-help feedback as an unresolved product
+decision; it must not decide or implement a status, or imply that either
+showing or omitting feedback is approved.
+
+The feedback decision remains open for implementation, as do the applicable
+specification and UX approval gates. This clarification does not authorize
+implementation or approve a minimum viewport.
+
 ## Assumptions
 
 - “A dialog that has help content” means a dialog whose existing content
@@ -217,3 +231,6 @@ above.
   arrangement fits without hiding visible validation (and not showing it when
   the viewport is too small). The user did not approve any unavailable-help
   feedback message or minimum viewport; those decisions remain open.
+- On 2026-12-19, the user explicitly authorized a bounded architecture
+  proposal despite the open feedback decision, without authorizing
+  implementation or approving any feedback choice.
