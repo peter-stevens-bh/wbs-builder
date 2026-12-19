@@ -15,19 +15,21 @@ pub(crate) enum HelpPhase {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// The measured help view will construct these events in the next slice.
+#[allow(dead_code)]
 pub(crate) enum HelpEvent {
     Request,
     Close,
 }
 
-/// Exposes the active dialog state needed by the viewport-level help layout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct HelpState<'a> {
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TestSnapshot {
     pub(crate) phase: HelpPhase,
-    pub(crate) default_value: &'a str,
-    pub(crate) error: Option<&'a str>,
+    pub(crate) default_value: String,
+    pub(crate) error: Option<String>,
     pub(crate) touched: bool,
-    pub(crate) field_error: Option<&'a str>,
+    pub(crate) field_error: Option<String>,
 }
 
 fn instructional_copy() -> [&'static str; 2] {
@@ -39,6 +41,8 @@ fn instructional_copy() -> [&'static str; 2] {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    // Not emitted by a widget until the measured help view is integrated.
+    #[allow(dead_code)]
     Help(HelpEvent),
     Default(String),
     Blur,
@@ -75,14 +79,14 @@ impl State {
         }
     }
 
-    /// Returns the active help phase and dialog state used by the shell.
-    pub(crate) fn help_state(&self) -> HelpState<'_> {
-        HelpState {
+    #[cfg(test)]
+    pub(crate) fn test_snapshot(&self) -> TestSnapshot {
+        TestSnapshot {
             phase: self.help_phase,
-            default_value: &self.draft.default_value,
-            error: self.error.as_deref(),
+            default_value: self.draft.default_value.clone(),
+            error: self.error.clone(),
             touched: self.touched,
-            field_error: self.field_error.as_deref(),
+            field_error: self.field_error.clone(),
         }
     }
 
@@ -90,7 +94,10 @@ impl State {
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
             Event::Help(event) => {
-                let _ = event;
+                self.help_phase = match event {
+                    HelpEvent::Request => HelpPhase::Checking,
+                    HelpEvent::Close => HelpPhase::Closed,
+                };
                 return Outcome::None;
             }
             Event::Default(value) => self.draft.default_value = value,
@@ -188,5 +195,37 @@ mod tests {
         state.update(Event::Default("invalid".into()));
         assert!(matches!(state.update(Event::Save), Outcome::None));
         assert!(state.field_error.is_some());
+    }
+
+    #[test]
+    fn help_request_and_close_preserve_invalid_dialog_state() {
+        let mut state = State::new(BooleanSettingsDraft {
+            default_value: "not a Yes/No value".into(),
+        });
+        state.update(Event::Blur);
+        state.update(Event::Save);
+
+        let before = state.test_snapshot();
+        assert!(before.touched);
+        assert!(before.error.is_some());
+        assert!(before.field_error.is_some());
+
+        assert!(matches!(
+            state.update(Event::Help(HelpEvent::Request)),
+            Outcome::None
+        ));
+        assert_eq!(state.help_phase, HelpPhase::Checking);
+        let mut checking = before.clone();
+        checking.phase = HelpPhase::Checking;
+        assert_eq!(state.test_snapshot(), checking);
+
+        assert!(matches!(
+            state.update(Event::Help(HelpEvent::Close)),
+            Outcome::None
+        ));
+        assert_eq!(state.help_phase, HelpPhase::Closed);
+        let mut closed = before;
+        closed.phase = HelpPhase::Closed;
+        assert_eq!(state.test_snapshot(), closed);
     }
 }

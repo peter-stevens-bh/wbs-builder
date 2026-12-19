@@ -237,11 +237,11 @@ impl State {
         Self::with_locale(definitions, NumberLocale::system())
     }
 
-    /// Returns the active Boolean help state for viewport-level composition.
-    pub(crate) fn boolean_help_state(&self) -> Option<boolean_settings::HelpState<'_>> {
+    #[cfg(test)]
+    pub(crate) fn boolean_help_snapshot(&self) -> Option<boolean_settings::TestSnapshot> {
         self.boolean_settings
             .as_ref()
-            .map(|(_, editor)| editor.help_state())
+            .map(|(_, editor)| editor.test_snapshot())
     }
 
     fn with_locale(

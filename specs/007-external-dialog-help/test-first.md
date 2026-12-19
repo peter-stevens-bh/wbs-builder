@@ -3,9 +3,10 @@
 **Feature:** [external-dialog-help](./spec.md)
 **Branch:** `007-external-dialog-help`
 **Status:** Historical test-first record. Stage 5 Yes/No copy-source test and
-the isolated selector are green; neither implements user-visible help. The
-former gate language below is superseded by the approved implementation
-direction and production-connected plan in [plan.md](./plan.md).
+the isolated selector are green; neither implements user-visible help. T-01's
+Boolean request/close lifecycle is now green but remains unwired to visible
+help. The former gate language below is superseded by the approved
+implementation direction and production-connected plan in [plan.md](./plan.md).
 
 ## Scope and evidence boundary
 
@@ -108,16 +109,13 @@ while retaining the existing inline text-widget construction.
   migrated, and no icon, help UI, event/routing change, fit geometry or
   feedback decision was added.
 
-## T-01 production-route request/close — observed red, implementation pending
+## T-01 production-route request/close — red to green lifecycle
 
-- **Rerun and T-02 stop (2026-12-19):** With `CARGO_INCREMENTAL=0`, the exact
-  target below still fails with `Closed` versus `Checking`: 0 passed, 1 failed,
-  194 filtered, exit 101. No transition or user-facing help was added solely
-  to make it green. The binary suite has the same single failure: 194 passed,
-  1 failed, exit 101. Focused `stdwidget_boolean_settings::tests` passed
-  2 tests, `boolean_settings_dialog_routes_through_application_and_saves`
-  passed 1, and `stdwidget_attribute_editor::tests` passed 31.
-  `cargo fmt --check` and `git diff --check` passed.
+- **Earlier red (2026-12-19):** With `CARGO_INCREMENTAL=0`, the exact target
+  failed with `Closed` versus `Checking`: 0 passed, 1 failed, 194 filtered,
+  exit 101. The app test had verified draft/error preservation after Request,
+  then stopped before Close. This was the missing production transition,
+  not a current failure.
 - **Technical blocker:** `responsive` receives the available size before
   the independently laid-out `Stack` layers have child bounds; the Boolean
   child is nested inside a fixed-width stack and its scrollable, content-sized
@@ -145,7 +143,7 @@ while retaining the existing inline text-widget construction.
   This resolves the design question but does not prove a composite, tests,
   pointer/focus routing, resize behavior, or target support. The T-01 app
   test is a genuine useful state/routing boundary: its Request/Close
-  assertions can pass by implementing `Closed -> Checking -> Closed` while
+  assertions pass by implementing `Closed -> Checking -> Closed` while
   retaining the invalid draft/errors. `Checking` is a request intent, not an
   async result or visual-fit assertion. T-02 separately proves production
   rendered geometry with real layout tests. No application code or tests
@@ -159,45 +157,43 @@ while retaining the existing inline text-widget construction.
   active Boolean settings owner.
 - **Precondition and observations:** the test opens the Yes/No child, sets
   `"not a Yes/No value"`, blurs it, and attempts Save to establish a touched
-  invalid draft and its two existing error observations. It snapshots the
-  default string, dialog error, touched flag and field error through the
-  production `boolean_help_state` query intended for viewport-level shell
-  composition. After Request it asserts that those values are unchanged and
-  the attributes modal remains open, then expects `Checking`. It subsequently
-  sends Close and expects `Closed`, unchanged invalid state and the active
-  Boolean child retained. The project definition's default remains empty.
-- **Minimal red seam:** added production `HelpEvent`, `HelpPhase`, and the
-  shell-facing state query, initialized to `Closed`. The current Boolean
-  update recognizes the event without changing its state; this preserves
-  existing draft/validation behavior but deliberately does not implement the
-  transition. No `?` widget, external panel, fit classifier/result, or
-  test-only event/rendering path was added.
-- **Observed red (2026-12-19):** exact command:
+  invalid draft and both error observations. A `#[cfg(test)]` snapshot records
+  the private draft/error/touched state; production does not expose it to the
+  shell. After Request the test asserts those fields are unchanged and the
+  attributes modal remains open, then expects `Checking`. It sends Close and
+  expects `Closed`, unchanged invalid state and the active Boolean child
+  retained. The project definition's default remains empty.
+- **Earlier red command (2026-12-19):**
   `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder boolean_help_request_and_close_route_without_changing_invalid_child_state`
   compiled and ran 1 test; result: 0 passed, 1 failed, 194 filtered out,
   exit 101. The draft/error preservation assertions after Request completed;
   the intended failure was `left: Closed`, `right: Checking` at
-  `src/app/tests.rs:613`. The test stopped there, so its Close/invalidation
-  assertions have **not** yet run. This is red evidence for the missing
-  production transition, not a feature pass.
-- **Formatting and diff checks:** after applying rustfmt's suggested wrapping,
-  `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed, exit 0.
-  `git diff --check` passed, exit 0.
-- **Limitations:** no focused runtime focus operation is emitted by this
-  pending-state stub. The test verifies that the active child/modal remains
-  present, but does not claim native widget focus, panel visibility, layout
-  fit, request invalidation after a successful pending transition, resize,
-  keyboard/pointer behavior, or accessibility. The panel's closed-while-
-  checking rendering assertion belongs with T-02, when a real panel query and
-  production composition exist; asserting the current absent panel here
-  would only test unchanged UI.
+  `src/app/tests.rs:613`. This was the intended failure, not a feature pass.
+- **Green verification:** the exact target above passed 1 test, 195 filtered,
+  exit 0. In PowerShell,
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder ui::components::stdwidget_boolean_settings::tests`
+  passed 3 tests;
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder boolean_`
+  passed 7 affected tests; and
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed all 196
+  tests. `cargo fmt --check` and `git diff --check` passed.
+  `cargo check --bin wbs-builder` passed without warnings after narrowly
+  allowing dead code for the help events until a widget emits them.
+- **Focused test review:** the test-driven-development agent found no missing
+  T-01 focused test; the visible layout, resize, focus/Task, interaction and
+  platform checks remain deferred to T-02 and later.
+- **Implementation boundary:** the local event now updates only the owner's
+  help phase and immediately returns `Outcome::None`, before common logic can
+  clear errors. Request means `Checking` request intent; Close means `Closed`.
+  No `?` widget, external panel, fit decision, focus/Task, resize behavior,
+  keyboard/pointer handling or accessibility claim is part of T-01. The
+  lifecycle is partial and unwired; T-02 separately proves visible measured
+  composition and fit.
 
-**Next step:** first implement the Boolean owner transition/close invalidation
-and rerun the exact target; this is a useful production-route state boundary,
-not feature completion. Then implement the measured sibling composition and
-prove it using actual Elements, `Tree`, `layout::Limits` and returned node
-bounds. Do not mark T-02 green on viewport-only fit or a disconnected
-controller.
+**Next step:** T-02 is the next independent implementation step: measured
+viewport composition and the actual Yes/No control/panel. Preserve the
+separate evidence boundary; do not infer rendering or fit from this passing
+state/routing test.
 
 ## Later focused test map
 

@@ -1,24 +1,23 @@
 # Implementation tasks — external dialog help
 
-**Status:** T-01 production-route test is red; implementation is pending.
-The T-02 layout blocker is resolved at design level by the measured
-viewport-composite handoff in [architecture.md](./architecture.md); no
-application code or tests were changed in resolving it. Task order is
-dependency order. A checked task means its implementation and verification
-are actually complete; none are checked here.
+**Status:** T-01's Boolean request/close lifecycle is implemented and its
+focused tests pass. It is a partial, unwired lifecycle, not visible help or
+feature completion. T-02's measured-composite design is resolved in
+[architecture.md](./architecture.md), but no composite or visible UI is
+implemented. Task order is dependency order.
 
 ## Task index
 
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| T-01 | Test-driven development | Add first production-route Yes/No help regression test (red) | AC-2, AC-5, draft preservation | Red observed; implementation pending |
+| T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Green: partial lifecycle; UI/layout absent |
 | T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Design resolved; implementation pending |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |
 | T-06 | Integration/manual verification | Full regressions, native/browser and accessibility verification | SC-001–SC-004 | Not started |
 
-## T-01 — Red: production-connected Yes/No request and close
+## T-01 — Production-connected Yes/No request and close lifecycle
 
 **Paths**
 
@@ -50,29 +49,27 @@ preclassified fit flags. The UI source can initially include only enough
 event/state declaration for the app test to compile; it must not be reported
 green until the actual owner handles the event.
 
-**Observed red:** the exact targeted test compiled and ran on 2026-12-19:
+**Observed red (historical):** the exact targeted test compiled and ran on 2026-12-19:
 `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder boolean_help_request_and_close_route_without_changing_invalid_child_state`.
 Result: 0 passed, 1 failed, 194 filtered out, exit 101. The invalid draft and
 both validation observations remained unchanged after Request; the intended
 failure was `Closed` instead of `Checking`. The test stopped before Close, so
-request invalidation/closure is not yet demonstrated. Full evidence and
-limitations are recorded in [test-first.md](./test-first.md).
+Close was not yet demonstrated. This red was resolved by the implementation
+below; full red/green evidence is in [test-first.md](./test-first.md).
 
-**Boundary:** T-01 already has the production local event, initial phase and
-shell-facing state query. Make the real owner transition
-`Closed -> Checking -> Closed` and rerun the production-route test. This is a
-useful state/routing boundary: it proves the real event reaches the active
-child and preserves its invalid draft/errors. `Checking` means a request
-intent for the measured shell layout, not an async operation or a claim that
-help is visible. There is still no visible `?`, external panel, or fake fit
-event/result in T-01. Actual panel visibility belongs to T-02's measured
-composition.
+**Implemented:** the Boolean owner handles Request → `Checking` and Close →
+`Closed`, returning before common edit/error-clearing logic. The routed test
+and a focused component test confirm the invalid default, both validation
+errors and touched state remain unchanged, and the child stays active.
+Test-only snapshots verify these private details; production does not expose
+draft/validation state to the shell. `Checking` means request intent for a
+future measured layout, not an async operation or a claim that help is visible.
+There is no `?`, external panel, fit decision, focus task, or resize route.
 
-**Pass condition:** the targeted red test passes through the actual
+**Pass condition:** the targeted test passes through the actual
 local-to-workspace route, including Request and Close, without changing the
 invalid draft/errors or replacing the child. This proves neither visual fit
-nor external placement. T-02 renders only the placement chosen by the real
-measured layout.
+nor external placement. T-02 owns visible composition and measured layout.
 
 ## T-02 — First useful visible slice
 
@@ -91,11 +88,10 @@ The installed Iced 0.14 signatures and rendering/event order are recorded in
 the architecture addendum.
 
 This resolves the concrete **design** blocker. The composite has not been
-implemented or verified, so it remains a T-02 engineering task. The current
-T-01 test remains red until its owner transition is implemented; do not make
-it green by adding a panel that uses only viewport dimensions. No application
-code or tests were changed in this architecture task. The historical fit
-oracle remains unapproved.
+implemented or verified, so it remains a T-02 engineering task. T-01's
+lifecycle test is green but does not prove a panel or fit; do not infer either
+from viewport dimensions. No application code or tests were changed in this
+architecture task. The historical fit oracle remains unapproved.
 
 **Paths:** T-01 paths plus `src/view.rs`,
 `src/ui/components/stdwidget_dialog_help.rs`,

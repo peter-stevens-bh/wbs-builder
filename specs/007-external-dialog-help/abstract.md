@@ -8,8 +8,10 @@
 
 **Status**: Requirements, inventory classification and core UX direction agreed;
 architecture approved; implementation plan and task list created; isolated
-selector and Yes/No copy-source tests green. T-01 has a production-route red
-test; its implementation and all user-visible help remain incomplete.
+selector and Yes/No copy-source tests green. The T-01 Boolean request/close
+lifecycle now passes its production-route and component tests. This is a
+partial, unwired lifecycle only: no visible help control, panel, measured fit,
+or user-visible help has been implemented.
 The former detailed safe-fit oracle is historical, unapproved and not a gate.
 Optional unavailable-help feedback is omitted as an engineering default, not a
 separately user-approved status behavior. Implementation may use the simplest
@@ -63,9 +65,8 @@ the current layout.
 The installed Iced 0.14 source paths/signatures, coordinate spaces, renderer
 constraints, render/event order, nested modal barrier, and focus/Task routing
 are recorded in [architecture.md](./architecture.md). This resolves the
-design blocker only. No application code or tests were changed, and the
-composite, interaction behavior, resize delivery, and native/browser checks
-remain unimplemented and unverified. T-01 remains red; it can become green
+design blocker only. The composite, interaction behavior, resize delivery,
+and native/browser checks remain unimplemented and unverified. T-01 is green
 for its real Request/Close state-routing boundary (`Closed` → `Checking` →
 `Closed`) without asserting geometry. T-02 must separately prove actual
 placement with production Elements and layout tests; no async counter is
@@ -198,9 +199,9 @@ needed for synchronous layout.
 | Stage 4 Yes/No copy-source red | On 2026-12-19, the user approved continuation for the bounded test-first step. `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order` compiled and ran: 0 passed, 1 failed, 193 filtered out, exit 101; it failed at the deliberate `Boolean settings instructional copy source is not implemented` panic. The test defines the exact two strings and their order for a planned local source; the assertion has not yet compared them. The test-only stub and unchanged production view do not prove displayed text, view/source linkage, widget order, styling or layout. See [test-first.md](./test-first.md). | **red** — intentional stub; no extraction or rendered-view evidence |
 | Stage 5 Yes/No copy-source green | Replaced the stub with a production-compiled component-local immutable source and made the existing view use it. On 2026-12-19, the targeted test passed: 1 passed, 193 filtered out; component tests passed: 2 passed, 192 filtered out; binary tests passed: 194 passed. Formatting and diff whitespace checks passed. Exact commands and evidence limitations are in [test-first.md](./test-first.md). The source diff preserves the two inline widgets, their order, size, color and surrounding spacing; no rendered-view test or manual native/browser verification was performed. | **green** — copy preparation only; no UI migration |
 | Stage 6 Yes/No copy review | The code-reviewer reviewed commit `4d0db51` against its parent and reran `cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order`: 1 passed. No correctness findings; copy, widget order and styling match the prior source, and validation, events and Tasks were unchanged. Native/browser rendered behavior was not verified. | pass — bounded copy-preparation review only |
-| Lifecycle slice feasibility review | Repository inspection found no existing help request/completion ingress. That concern remains relevant for a production `?` event, which follows the existing Boolean → definitions → workspace → app route. The initial proposed persistent instance/generation guard was a precaution for a hypothetical delayed geometry result; the later measured synchronous-composite resolution does not need it. | route is real; no async identity/counter is planned |
+| Lifecycle slice feasibility review | At plan time, repository inspection found no existing help request/completion ingress. T-01 now adds the local Boolean Help Request/Close events on the existing Boolean → definitions → workspace → app route; no `?` control emits them yet. The initial proposed persistent instance/generation guard was a precaution for a hypothetical delayed geometry result; the measured synchronous-composite resolution does not need it. | local route exists; no UI ingress or async identity/counter |
 | Stage 3 implementation plan and tasks | Added [plan.md](./plan.md) and [tasks.md](./tasks.md), preserving approved architecture and UX while replacing the prior standalone-selector/copy-only next-step with a production-connected Yes/No vertical slice. IDs T-01–T-06 define paths, event behavior, measured layout, Task mapping, acceptance coverage, and manual scenarios. The earlier async completion branch is superseded by synchronous `Widget::layout` measurement. | plan/tasks actionable; no feature implementation claimed |
-| T-01 production-route red | Added the app-level Yes/No Help Request/Close test through `App::update(Message::View(ViewEvent::Definition(...)))` and the existing view/workspace/definitions/Boolean route. The test establishes touched-invalid input and errors, asserts they remain unchanged after Request, and fails because the production owner remains `Closed` instead of `Checking`. Exact targeted command: `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder boolean_help_request_and_close_route_without_changing_invalid_child_state`; 0 passed, 1 failed, 194 filtered out, exit 101. It stops before Close assertions. Minimal production event/phase/query declarations are present; no widget, panel, geometry or fit result was implemented. See [test-first.md](./test-first.md). | **red** — expected missing transition; implementation incomplete |
+| T-01 production-route lifecycle | Implemented Boolean Help Request/Close as `Closed → Checking → Closed`; both events return before common edit/error-clearing logic. The app route test verifies the active child, invalid draft, dialog and field errors, touched state, and unstaged project value remain unchanged. A component test verifies the same state preservation. Draft/validation snapshots are `#[cfg(test)]` only; no shell-facing state query was added. Targeted route test passed (1 test); Boolean component tests passed (3); affected `boolean_` tests passed (7); full `cargo test --bin wbs-builder` passed (196). Exact final checks are in [test-first.md](./test-first.md). No visible control, panel, geometry, fit result, focus task or resize route was implemented. | **green, partial lifecycle only** — no UI/fit evidence |
 
 **Historical T-02 feasibility stop (2026-12-19):** No production code was changed.
 The existing shell's `responsive` callback gets available size before the
@@ -216,29 +217,29 @@ blocker, not a claim that Iced cannot implement the feature.
 
 The original inline instructions and validation remain in place. No fake
 fit, permanently closed panel, or unconnected green transition was added.
-T-01 remains red and T-02 remains incomplete; see [test-first.md](./test-first.md)
-for the rerun and [tasks.md](./tasks.md) for the remaining work. Native,
-browser, focus, task, resize and accessibility behavior have not been
-verified. The historical fit oracle is not approved.
+T-01's request/close lifecycle is now green; T-02 remains incomplete. The
+partial lifecycle does not establish a visible control or help UI. See
+[test-first.md](./test-first.md) and [tasks.md](./tasks.md) for evidence and
+remaining work. Native, browser, focus, task, resize and accessibility
+behavior have not been verified. The historical fit oracle is not approved.
 
 **Resolution (2026-12-19):** The viewport-only fit concern is resolved as a
 specific implementation design in
 [architecture.md](./architecture.md#engineering-resolution-of-the-t-02-layout-blocker-2026-12-19).
 The active nested child becomes a sibling in a measured viewport composite;
 its actual `Node`s are laid out and positioned in the current `Limits`, rather
-than inferred from the responsive callback's size. T-01 can pass as a
+than inferred from the responsive callback's size. T-01 now passes as a
 meaningful production route/state test (`Closed -> Checking -> Closed`) while
 preserving invalid input; T-02 must independently test the real measured
-layout. This design resolution does not claim code, test, native/browser or
+layout. This design resolution does not claim layout, native/browser or
 accessibility verification. No async request counter is needed unless a real
 delayed effect is added later.
 
-**Next Step**: Implement the T-01 owner transition and then the T-02 measured
-viewport composite; keep the two evidence boundaries distinct. Continue with
-the remaining approved dialogs only after the Yes/No slice demonstrates
-viable layout and event routing. Use simple engineering fit behavior grounded
-in current layout, not the historical oracle or a guessed viewport threshold.
-Do not invent unavailable-help feedback or claim feature completion.
+**Next Step**: T-02 is the next implementation slice: measured viewport
+composition and production Yes/No control/panel. Keep the T-01 lifecycle
+evidence distinct from rendering and fit evidence. Do not start another slice
+until the agreed step is authorized; do not infer fit from a viewport threshold
+or claim feature completion.
 
 Residual risks are engineering verification items, not unresolved product
 approvals: prove Iced/event/routing, resize and modal behavior; verify native

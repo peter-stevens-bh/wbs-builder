@@ -574,25 +574,17 @@ fn boolean_help_request_and_close_route_without_changing_invalid_child_state() {
         )));
     }
 
-    let (before_default, before_error, before_touched, before_field_error) = {
-        let before = app
-            .workspace
-            .definitions_draft
-            .as_ref()
-            .and_then(definitions_editor::State::boolean_help_state)
-            .expect("the Boolean settings child remains active");
-        assert_eq!(before.phase, boolean_settings::HelpPhase::Closed);
-        assert_eq!(before.default_value, "not a Yes/No value");
-        assert!(before.touched);
-        assert!(before.error.is_some());
-        assert!(before.field_error.is_some());
-        (
-            before.default_value.to_owned(),
-            before.error.map(str::to_owned),
-            before.touched,
-            before.field_error.map(str::to_owned),
-        )
-    };
+    let before = app
+        .workspace
+        .definitions_draft
+        .as_ref()
+        .and_then(definitions_editor::State::boolean_help_snapshot)
+        .expect("the Boolean settings child remains active");
+    assert_eq!(before.phase, boolean_settings::HelpPhase::Closed);
+    assert_eq!(before.default_value, "not a Yes/No value");
+    assert!(before.touched);
+    assert!(before.error.is_some());
+    assert!(before.field_error.is_some());
 
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::BooleanSettings(boolean_settings::Event::Help(
@@ -604,13 +596,13 @@ fn boolean_help_request_and_close_route_without_changing_invalid_child_state() {
         .workspace
         .definitions_draft
         .as_ref()
-        .and_then(definitions_editor::State::boolean_help_state)
+        .and_then(definitions_editor::State::boolean_help_snapshot)
         .expect("request must retain the active Boolean child");
-    assert_eq!(pending.default_value, before_default);
-    assert_eq!(pending.error, before_error.as_deref());
-    assert_eq!(pending.touched, before_touched);
-    assert_eq!(pending.field_error, before_field_error.as_deref());
     assert_eq!(pending.phase, boolean_settings::HelpPhase::Checking);
+    assert_eq!(pending.default_value, before.default_value);
+    assert_eq!(pending.error, before.error);
+    assert_eq!(pending.touched, before.touched);
+    assert_eq!(pending.field_error, before.field_error);
     assert!(app.workspace.shell.attributes_open);
 
     let _ = app.update(Message::View(ViewEvent::Definition(
@@ -623,13 +615,13 @@ fn boolean_help_request_and_close_route_without_changing_invalid_child_state() {
         .workspace
         .definitions_draft
         .as_ref()
-        .and_then(definitions_editor::State::boolean_help_state)
+        .and_then(definitions_editor::State::boolean_help_snapshot)
         .expect("close must retain the active Boolean child");
     assert_eq!(closed.phase, boolean_settings::HelpPhase::Closed);
-    assert_eq!(closed.default_value, before_default);
-    assert_eq!(closed.error, before_error.as_deref());
-    assert_eq!(closed.touched, before_touched);
-    assert_eq!(closed.field_error, before_field_error.as_deref());
+    assert_eq!(closed.default_value, before.default_value);
+    assert_eq!(closed.error, before.error);
+    assert_eq!(closed.touched, before.touched);
+    assert_eq!(closed.field_error, before.field_error);
     assert!(app.workspace.shell.attributes_open);
     assert!(
         app.workspace.project.definitions.as_slice()[0]
