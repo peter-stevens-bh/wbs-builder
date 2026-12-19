@@ -1,17 +1,20 @@
 # Implementation tasks — external dialog help
 
 **Status:** T-01 production-route test is red; implementation is pending.
-Task order is dependency order. A checked task means its implementation and
-verification are actually complete; none are checked here.
+The T-02 layout blocker is resolved at design level by the measured
+viewport-composite handoff in [architecture.md](./architecture.md); no
+application code or tests were changed in resolving it. Task order is
+dependency order. A checked task means its implementation and verification
+are actually complete; none are checked here.
 
 ## Task index
 
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | T-01 | Test-driven development | Add first production-route Yes/No help regression test (red) | AC-2, AC-5, draft preservation | Red observed; implementation pending |
-| T-02 | Software engineering | Wire Yes/No request/close and render the external panel using actual current-layout fit | AC-1, AC-2, AC-4, AC-5, FR-006 | Blocked on safe actual-layout composition; no production changes |
-| T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and unsafe-resize closure | AC-3, AC-6, SC-003 | Not started |
-| T-04 | Software engineering + TDD | Complete focus, Tasks, modal and stale-result handling | AC-3–AC-6, staged save/cancel | Not started |
+| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Design resolved; implementation pending |
+| T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
+| T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |
 | T-06 | Integration/manual verification | Full regressions, native/browser and accessibility verification | SC-001–SC-004 | Not started |
 
@@ -33,14 +36,12 @@ Yes/No settings child, then send Request and Close using
 `App::update(Message::View(ViewEvent::Definition(
 definitions_editor::Event::BooleanSettings(...))))`. This exercises
 `App::update_view` → `view::route_event` → `Message::Workspace` instead of
-skipping the view mapping. Assert the active Boolean owner records a pending
-layout check after Request and `Closed` after Close, while its default-value
-draft is byte-for-byte unchanged and the child remains active. Assert the
-panel is not rendered while the fit result is pending; on Close, assert the
-pending request is invalidated and the child remains active. Observe this via
-the production state/view query used by the shell, not a `#[cfg(test)]` hook.
+skipping the view mapping. Assert the active Boolean owner records the
+`Checking` request intent after Request and `Closed` after Close, while its
+default-value draft is byte-for-byte unchanged and the child remains active.
 Assert the existing validation result is unchanged when the test starts with
-an invalid/touched value.
+an invalid/touched value. This app test does not assert rendering; T-02 tests
+the actual measured layout.
 
 The local event must be the same `boolean_settings::Event` the `?` widget
 emits; do not introduce a detached test-only controller API. The test should
@@ -57,56 +58,61 @@ failure was `Closed` instead of `Checking`. The test stopped before Close, so
 request invalidation/closure is not yet demonstrated. Full evidence and
 limitations are recorded in [test-first.md](./test-first.md).
 
-**Boundary:** T-01 adds only the production local event, initial phase and
-shell-facing state query needed for the app-level regression test. The owner
-does not transition; there is no visible `?`, external panel, or fake fit
-event/result. Panel invisibility while checking must be asserted with the
-actual panel/query and production shell composition in T-02, not against
-today's unrelated absent UI.
+**Boundary:** T-01 already has the production local event, initial phase and
+shell-facing state query. Make the real owner transition
+`Closed -> Checking -> Closed` and rerun the production-route test. This is a
+useful state/routing boundary: it proves the real event reaches the active
+child and preserves its invalid draft/errors. `Checking` means a request
+intent for the measured shell layout, not an async operation or a claim that
+help is visible. There is still no visible `?`, external panel, or fake fit
+event/result in T-01. Actual panel visibility belongs to T-02's measured
+composition.
 
-**Pass condition:** this establishes the actual local-to-workspace production
-ingress and the state ownership seam for the pilot. It does not fake a
-successful fit or claim external placement, resize, keyboard/pointer behavior
-or acceptance completion. T-02 connects the pending check to real layout and
-only opens on an actual safe result.
+**Pass condition:** the targeted red test passes through the actual
+local-to-workspace route, including Request and Close, without changing the
+invalid draft/errors or replacing the child. This proves neither visual fit
+nor external placement. T-02 renders only the placement chosen by the real
+measured layout.
 
-## T-02 — Green: first useful visible slice
+## T-02 — First useful visible slice
 
-**Feasibility stop, 2026-12-19:** The existing `responsive` callback receives
-viewport size before child layout, while the Boolean child is nested inside a
-fixed-width definitions stack and uses a content-sized, scrollable panel.
-Iced 0.14 `Stack::layout` lays out sibling layers without passing the child
-panel's resulting bounds to the shell callback. Visible validation is also
-subject to scroll clipping and translation. Consequently the existing
-composition cannot certify a separate panel's fit from the viewport or
-declared dimensions alone. A measured composite or equivalent verified
-layout mechanism is needed; its resize, clipping and pointer/focus routing
-must be tested before rendering help. Iced's advanced widget API may support
-such an implementation; it has not been implemented or proven here.
+**Design resolution, 2026-12-19:** Use the renderer-generic viewport-level
+measured composite specified in
+[architecture.md](./architecture.md#engineering-resolution-of-the-t-02-layout-blocker-2026-12-19).
+Do not try to read final nested child bounds from `responsive` or continue
+nesting the active settings panel in the definitions panel's fixed-width
+`Stack`. Recompose the definitions parent, child modal barrier, active child,
+and optional help as sibling layers at the viewport composite. In its
+`Widget::layout`, measure actual child `Node`s with the actual `Limits`,
+evaluate right → left → below, position complete non-overlapping panels, and
+return a zero-sized help node when there is no fit. Preserve the active
+settings panel's dimensions and its existing scrollable validation/actions.
+The installed Iced 0.14 signatures and rendering/event order are recorded in
+the architecture addendum.
 
-No control or panel was added, no inline instructions were removed, and the
-T-01 test remains red rather than being made green with an unusable state
-transition. T-02 through T-06 remain incomplete. Focus/Task mapping,
-resize closure, native/browser interaction and accessibility still require
-implementation and verification. The old detailed oracle is not approved.
+This resolves the concrete **design** blocker. The composite has not been
+implemented or verified, so it remains a T-02 engineering task. The current
+T-01 test remains red until its owner transition is implemented; do not make
+it green by adding a panel that uses only viewport dimensions. No application
+code or tests were changed in this architecture task. The historical fit
+oracle remains unapproved.
 
 **Paths:** T-01 paths plus `src/view.rs`,
-`src/ui/components/stdwidget_dialog_help.rs`, and, only if required by proven
-layout limitations, one narrowly scoped composite widget in the UI component
-tree.
+`src/ui/components/stdwidget_dialog_help.rs`,
+`src/ui/components/stdwidget_attribute_editor.rs`,
+`src/ui/components/stdwidget_boolean_settings.rs`, and
+`src/app/workspace/definitions_editor.rs` for mapped focus Tasks.
 
 **Code change**
 
 1. Add the accessible `?` control and Close action to the Yes/No view. Move
    the two existing strings from inline display to the help body without
    changing their source values or meaning. Help starts closed.
-2. Keep help state in the active Boolean settings state, and give the child a
-   monotonically allocated instance identity from the longer-lived workspace
-   when it opens. The definitions view
-   exposes the active child help layer; `src/view.rs::shell` composes it as a
-   sibling of the existing modal at viewport level, above the modal barrier,
-   not inside `stdwidget_attribute_editor.rs::panel`'s fixed-width nested
-   stack.
+2. Keep help phase in the active Boolean settings state. Do not allocate a
+   dialog/request counter for synchronous layout. The definitions view
+   exposes its parent and active child as separate Elements; the measured
+   viewport composite in `src/view.rs::shell` composes the active child beside
+   the parent at viewport level, with the nested modal barrier retained.
 3. Use the exact typed route:
 
    ```text
@@ -124,22 +130,29 @@ tree.
    Map panel-originated events by the same chain. Workspace modal guards
    accept only active help events; background table/menu messages remain
    blocked.
-4. Evaluate current available layout and actual parent/help candidate layout
-   before displaying the panel. Use right, then left, then separate below;
-   leave help closed when no usable placement preserves visible validation
-   and reachable parent actions. Do not infer fit from a viewport baseline or
-   from the pure selector's injected candidate inputs.
+4. The measured composite lays out the actual parent/child/help Elements
+   using current `layout::Limits`, chooses right, then left, then separate
+   below from their actual nodes, and does not shrink the active settings
+   panel. If no complete in-bounds non-overlapping candidate keeps the help
+   Close/body usable, it returns no visible help node. Start with a
+   320-logical-pixel preferred help width, 16-pixel gap, and 520-pixel maximum
+   help height (capped by the candidate area); these are component layout
+   defaults, not safe-fit thresholds. Verify the actual reading and Close
+   bounds. Do not infer fit from the viewport baseline or the pure selector's
+   injected candidate inputs.
 5. `?` and help dismissal do not commit, stage, or cancel the Boolean draft.
    Existing Boolean Save still stages into the definitions draft and Cancel
    still discards child edits. Invalid Save retains draft/errors and takes
    the existing validation focus path.
 
-**Verification:** T-01 passes; add a focused component/view test for hidden
-initial state, dialog-specific content, external panel ownership, no visible
-panel while a real layout decision is pending, and Close.
-Run focused Boolean and definitions-editor tests. Manual verification checks
-pointer and keyboard request, visible focus, Close, scroll and no change to
-parent/draft.
+**Verification:** T-01 passes. Add focused `Tree`/`layout::Limits` tests over
+the real production composition for right/left/below placement, no-fit
+suppression, non-overlapping actual bounds, unchanged child-panel dimensions,
+the visible validation/action area, help Close reachability, and hidden
+initial state. Check the real typed request/close path and draft preservation.
+Run focused Boolean, definitions-editor and app tests. Manual verification
+checks pointer and keyboard request, visible focus, Close, scroll and no
+change to parent/draft.
 
 **Acceptance:** AC-1, AC-2, AC-4 and AC-5 for the Yes/No pilot, plus the
 no-fit request path implemented fail-closed. AC-3's visible-validation and
@@ -163,22 +176,23 @@ and focused tests in `src/app/tests.rs` and component tests.
   visible validation and reachable actions. A no-fit request stays closed.
   Do not feed injected booleans as a substitute for the production fit
   evaluator.
-- On resize, close help if its current placement becomes unsafe. Preserve
-  dialog, draft, visible validation, and parent focus semantics. No
-  unavailable-help status message is required.
+- Close requested/open help on any window resize (a conservative synchronous
+  policy); the measured composite independently refuses to draw a candidate
+  that does not fit the current layout. Preserve dialog, draft, visible
+  validation, and parent focus semantics. No unavailable-help status message
+  is required.
 
 **Tests:** real layout regression covers right/left/below preference, current
-validation/action visibility, no safe placement stays closed, and an open
-panel closes after resize into an unsafe state. Assert the same invalid draft
-and visible error remain. If existing Iced layout composition cannot
-observe the required geometry or avoid an unsafe frame, test and add the
-smallest necessary composite instead of weakening the assertions.
+validation/action visibility, no safe placement produces no panel, and an
+open/requested panel closes on resize. Assert the same invalid draft and
+visible error remain. Test an unsafe new layout directly before/independent
+of resize-event handling, proving no unsafe frame is drawn.
 
 **Acceptance:** AC-3, AC-6 and SC-003 for the pilot. Record actual
 viewports during manual checks; neither constitutional viewport nor physical
 diagonal is a fit oracle.
 
-## T-04 — Focus, tasks, event isolation and identity
+## T-04 — Focus, tasks and event isolation
 
 **Paths:** `src/ui/components/stdwidget_boolean_settings.rs`,
 `src/ui/components/stdwidget_attribute_editor.rs`,
@@ -186,20 +200,15 @@ diagonal is a fit oracle.
 needed, `src/app/workspace/definitions_editor.rs`, `src/app/workspace.rs`,
 `src/app.rs`, and `src/app/tests.rs`.
 
-**Identity**
+**Identity and effects**
 
-- Allocate monotonically increasing identities in `WorkspaceState` when the
-  definitions parent and each nested settings child open. Pass the child
-  identity through the definitions state to its active child. Never reset or
-  reuse the workspace allocator on same-type child or parent reopen.
-- Increment request/layout generation on request, close, resize, relevant
-  validation/layout change, child replacement and teardown.
-- If geometry is synchronous, assert request/close/resize state transitions
-  are bound to the active child instance and add no unused completion
-  plumbing. If geometry is asynchronous, include window ID, parent instance,
-  child instance, generation and layout revision in both success and failure
-  completion events. Old completion after close/reopen is a no-op; test stale
-  success and stale failure separately.
+- Geometry and placement are synchronous in `Widget::layout`, so do not add
+  an instance allocator, request generation, completion event, or stale-result
+  test. The active child already owns its help phase; child replacement
+  replaces that state.
+- If an implementation later introduces an actual delayed effect, add a
+  monotonic active-child/request identity and stale success/failure tests at
+  that time. Do not prebuild unused async plumbing.
 
 **Task mapping**
 
@@ -226,7 +235,7 @@ needed, `src/app/workspace/definitions_editor.rs`, `src/app/workspace.rs`,
   Parent Save/Cancel and child modal transitions take focus precedence.
 
 **Tests/manual:** exercise focus and blur message ownership, mapped focus
-Tasks, invalid Save, stale completions if present, background modal isolation,
+Tasks, invalid Save, background modal isolation,
 opening key behavior, pointer handoff, scroll boundaries and parent actions.
 Verify keyboard-only on native and browser; separately check screen-reader
 names, reading order, announcements and focus/scroll access.
@@ -276,7 +285,7 @@ Manual scenarios:
    parent, draft and validation remain. Also verify a no-fit request stays
    closed. Do not claim a fit threshold from the tested dimensions.
 5. Verify Cancel, staged child Save, parent Save/Cancel, and same-type child
-   close/reopen; no stale completion affects the new child.
+   close/reopen; the new child starts with help closed.
 6. Confirm no icon/copy migration in removal confirmation, About, value
    editors, Text/Currency, or native file-picker UI.
 7. Repeat native Windows and browser. Record logical viewport and physical

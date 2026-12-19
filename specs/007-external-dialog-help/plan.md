@@ -5,6 +5,24 @@ architecture and UX are retained. The historical detailed fit oracle is not
 an input, and optional unavailable-help feedback is omitted by engineering
 default.
 
+**T-02 layout resolution (2026-12-19):** The old blocker is resolved as an
+implementation design, not as verified code. The viewport `responsive`
+closure is not the measuring surface. Lift the active settings child out of
+the definitions editor's fixed-width nested `Stack` and use a small
+viewport-level `advanced::Widget` composite. Its `Widget::layout` lays out
+the actual parent/child/help Elements with the current `layout::Limits`,
+selects right → left → below from resulting `layout::Node` sizes, positions
+the nodes, and returns them in a shared viewport-local coordinate space.
+Keep the settings panel at its measured size; reject candidates that would
+shrink it, overlap it, clip it, hide its visible validation/actions, or leave
+the help Close/body unusable. A no-fit result returns no visible help node.
+Exact Iced APIs, child coordinate spaces, stacking order, root resize route
+and focus/Task boundary are documented in
+[architecture.md](./architecture.md#engineering-resolution-of-the-t-02-layout-blocker-2026-12-19).
+No application code or tests were changed in this resolution; the composite,
+event routing, resize behavior and target verification remain to be
+implemented and proved.
+
 ## Outcome and boundaries
 
 Implement the approved move of instructional copy for Attributes, Yes/No,
@@ -29,11 +47,11 @@ baseline, physical screen diagonal, or the pre-existing pure selector.
 App
   window/event routing and active-window filtering
   WorkspaceState
-    active definitions draft + monotonically allocated dialog instance
+    active definitions draft
       stdwidget_attribute_editor::State
-        active settings child + child-instance identity
+        active settings child
           stdwidget_boolean_settings::State (pilot)
-            help phase/placement/focus state; immutable existing copy
+            help phase/focus state; immutable existing copy
     viewport-level modal composition
       existing definitions modal and modal barrier
       active child's external help panel (sibling layer, not nested in fixed-width panel)
@@ -42,11 +60,9 @@ App
 | State | Owner and initial state | Mutations and reset |
 | --- | --- | --- |
 | Project definitions and staged draft | Existing `WorkspaceState`/definitions editor | Existing Save commits; Cancel discards. Help never commits or resets either. |
-| Settings-child instance | Allocate in `WorkspaceState` when `OpenTypeSettings` is accepted; pass into the definitions editor and active child | Monotonically unique for every open, including same-type reopen. Invalidate on child Save/Cancel/replacement and parent teardown. |
-| Help phase | Active settings child; `Closed` on every child open | Request → checking/open only after the current fit decision; Close, invalid Save, parent/child transition, and unsafe resize → Closed. Preserve all dialog draft/error state. |
-| Placement and geometry snapshot | Active help controller, unknown/closed initially | Derived from current viewport and actual candidate layout; invalidate on viewport, validation/layout, content or active-child changes. Unknown/stale geometry never counts as a fit. |
-| Request/layout generation | Active settings child, new generation on request and every invalidation | A delayed completion is accepted only for the current dialog/child identity, window, generation, expected phase and current layout revision. Old success and failure are ignored. |
-| Help focus and scroll | Help widget while mounted; stable IDs scoped to the active child instance | Request focuses the named scrollable region; Close/Escape restores `?` if still active; parent actions and child modal transitions take focus precedence. No help state survives child recreation. |
+| Help phase | Active settings child; `Closed` on every child open | Request → `Checking` request intent; the measured viewport layout draws help only for a safe current candidate. Close, invalid Save, parent/child transition and any resize → `Closed`. Preserve all dialog draft/error state. |
+| Placement and geometry | Measured viewport composite; no stored snapshot | Derived synchronously from current `layout::Limits` and actual child `Node`s on every pass; no-fit returns no visible help node. No async generation or completion. |
+| Help focus and scroll | Help widget while mounted; stable widget IDs | Focus and scroll only while the measured help panel is present; Close restores `?` if still active; parent actions and child modal transitions take focus precedence. No help state survives child recreation. |
 
 Use the nearest existing owner; do not add a global help event bus or let
 siblings mutate one another. Keep the existing immutable Yes/No copy source
@@ -84,7 +100,7 @@ viewport-sized shell in `src/view.rs::shell`, not inside the fixed-width
 nested stack. Its local events use the same Boolean → definitions → view →
 workspace mappings. `WorkspaceState::update` continues blocking background
 table/menu/value-editor input while allowing only the active help event and
-the scoped viewport/completion messages needed to maintain the panel.
+the scoped viewport-change message needed to close it on resize.
 
 Resize ingress is explicit as well:
 
@@ -103,7 +119,7 @@ modal guard rejects window messages; both are scoped changes for this path.
 Keep the existing Windows `window::is_maximized` task alive by chaining or
 batching it with the routed help resize message, rather than replacing it.
 
-### Effects and completion
+### Effects
 
 - Prefer a synchronous current-layout fit decision if the view/composite can
   establish it without mutation or an unsafe intermediate frame. Do not add a
@@ -123,32 +139,27 @@ batching it with the routed help resize message, rather than replacing it.
   `src/app/workspace/definitions_editor.rs`; do not drop the task. Parent
   Save/Cancel, invalid-Save validation focus, and child-dialog focus take
   precedence over help restoration.
-- If measuring candidate geometry or querying current window size requires an
-  asynchronous operation, represent success and failure as explicit local
-  completion events. Map the returned `Task<LocalEvent>` through
-  `BooleanSettings` → `Definition` → `workspace::Message::Definition` →
-  `app::Message::Workspace`. Completion handling returns through
-  `App::update` → `WorkspaceState::update` → `update_definitions` →
-  the active definitions/Boolean owner. A completion carries window ID,
-  definitions-dialog instance, settings-child instance, generation and
-  layout revision; accept it only if all still match. A stale completion is a
-  no-op. No timer or help subscription is needed.
+- Geometry is measured synchronously in the composite's `Widget::layout`;
+  do not query `window::size` or add completion messages, generations or
+  stale-result plumbing. If a later implementation adds a genuinely delayed
+  effect, map it through the same typed boundaries and add a real active-child
+  stale-result guard then.
 - Route window resize events on both native and browser targets to the active
   help owner. The current root handles resize only in the Windows branch and
   the workspace modal guard rejects window messages; update both explicitly.
-  A resize invalidates geometry and synchronously closes a panel when current
-  layout is unsafe, or triggers a guarded measurement if the implementation
-  truly needs one. Preserve the existing Windows maximization Task.
+  Close requested/open help on any resize (a conservative policy), and keep
+  the measured layout gate so no unsafe panel is drawn before that update.
+  Preserve the existing Windows maximization Task.
 
 ## Placement and interaction implementation
 
-1. Reuse the current `responsive` shell's actual available logical `Size`.
-   Check actual parent/help candidate layout rather than assuming a fixed
-   viewport is sufficient. The current child settings panel uses fixed
-   dimensions; the help body must be independently scrollable and its Close
-   reachable. Right is selected first, then left, then a separate below
-   stack. A panel must not cover the parent, visible validation, or reachable
-   parent actions.
+1. Use a viewport-level measured composite, not `responsive(Size)`, to lay
+   out the active child and help siblings. The current child settings panel
+   has fixed width and content-sized, scrollable content; retain its actual
+   measured bounds. Layout the help body as independently scrollable with a
+   reachable Close. Select right, then left, then a separate below stack
+   from actual resulting nodes. A panel must not cover or shrink the child,
+   visible validation, or reachable child actions.
 2. Use the smallest fit approach that can prove the chosen candidate and
    current visibility. It may use current panel/layout dimensions and a
    reasonable help width/scroll-area default. Do not hard-code a viewport
@@ -163,21 +174,26 @@ batching it with the routed help resize message, rather than replacing it.
    key dismissal, scrolling/navigation exceptions, and focus restoration.
    Invalid Save closes help and retains the draft/errors. Verify that key and
    pointer handling does not duplicate parent actions or leak text/shortcuts.
-5. On resize, close help if current placement is no longer safe; never hide
+5. On any resize, close help; before the close update is processed, current
+   `Widget::layout` still suppresses an unsafe candidate. Never hide
    validation or alter the draft to make it fit. Do not show status feedback
    for unavailable help.
 
 ## Incremental delivery
 
-1. **TDD pilot (T-01/T-02):** write a failing app-level test using the real
-   Boolean help event through the existing nested route. Implement the
-   production widget ingress, active-child identity, open/close state,
-   viewport-level help panel using existing Yes/No copy, typed mappings, and
-   focused request/close behavior. The initial visible implementation must
-   already use the current-layout fit decision; do not temporarily show an
-   unsafe panel. Test that the Boolean draft and existing validation state
-   are unchanged. Include the real layout decision, not a synthetic
-   controller-only success.
+1. **TDD pilot (T-01/T-02):** first make the existing app-level red test
+   green at its genuine boundary: the real Boolean Help Request/Close route
+   changes only the active child's phase (`Closed` → `Checking` → `Closed`),
+   retains its invalid draft/errors, and leaves that child active. `Checking`
+   means “requested; the viewport layout decides whether it is rendered,”
+   not an async measurement or proof of visibility. Then implement the
+   production `?`/Close controls and measured viewport composite using the
+   existing Yes/No copy. Add an actual `Tree`/`layout::Limits` regression for
+   the real composed Elements: right/left/below node placement, no-fit
+   suppression, unchanged child-panel bounds and reachable help Close. Do
+   not use synthetic candidate booleans or claim the T-01 app test proves
+   visual fit. No async generation is needed for synchronous layout; do not
+   add one unless a real delayed effect is introduced.
 2. **Pilot resize and interaction (T-03/T-04):** verify unsafe/no-fit and
    resize closure using actual layout behavior; verify errors/actions remain
    available, modal isolation, focus/blur Task mapping and single-delivery
@@ -197,8 +213,8 @@ batching it with the routed help resize message, rather than replacing it.
 | Acceptance | Automated evidence | Manual evidence |
 | --- | --- | --- |
 | AC-1 / FR-001, FR-002, FR-006 | Per-dialog view/content tests: icon only on six approved dialogs, exact copy, hidden inline copy, Date custom content conditional, validation and excluded content retained. | Visit all six help dialogs plus confirmation, About, value editors, Text/Currency, and native picker boundary. |
-| AC-2 / AC-4 / AC-5 | App-level request→open→close test through typed path; help initially closed on each instance; draft unchanged. Assert emitted focus Task messages are mapped/handled by the expected owner where test surface permits. | Pointer and keyboard request, named region, scroll, Close/Escape, focus return, outside click, opening gesture, and no background input. |
-| AC-3 / AC-6 / SC-003 | Actual layout test for right→left→below, no-fit stays closed, visible validation retained, and resize closes unsafe help without draft/error mutation. Async result test delivers stale success and failure after close/reopen and proves neither changes the current instance. | Right/left/below and small/unsafe viewport; resize while open; confirm visible validation and parent controls remain accessible. Record actual viewport, not inferred threshold. |
+| AC-2 / AC-4 / AC-5 | App-level request→open→close test through typed path; help initially closed for each newly opened child; draft unchanged. Assert emitted focus Task messages are mapped/handled by the expected owner where test surface permits. | Pointer and keyboard request, named region, scroll, Close/Escape, focus return, outside click, opening gesture, and no background input. |
+| AC-3 / AC-6 / SC-003 | Actual layout test for right→left→below, no-fit has no help node, unchanged panel bounds preserve visible validation, and resize closes requested/open help without draft/error mutation. | Right/left/below and small/unsafe viewport; resize while open; confirm visible validation and parent controls remain accessible. Record actual viewport, not inferred threshold. |
 | Save/cancel and nested behavior | Invalid Save closes help but preserves the invalid draft/errors and existing validation focus; valid child Save stages in definitions draft; Cancel discards child edits exactly as before. | Exercise invalid/valid Save, child Cancel, parent Cancel, and reopening same child type. |
 | SC-004 / platform and accessibility | `cargo check` plus wasm target check where installed; automated route/layout tests do not establish assistive-tech behavior. | Native Windows and browser at supported logical viewport sizes; separate physical-diagonal evidence. Keyboard-only and screen-reader checks on both targets, with limitations recorded. |
 

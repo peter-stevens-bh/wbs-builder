@@ -122,7 +122,7 @@ while retaining the existing inline text-widget construction.
   the independently laid-out `Stack` layers have child bounds; the Boolean
   child is nested inside a fixed-width stack and its scrollable, content-sized
   panel can clip validation. A viewport-only check is not proof of safe
-  placement. A measured composite or equivalent needs to establish actual
+  placement. A measured composite or equivalent must establish actual
   geometry, clipping, event routing and resize behavior before showing help.
   No such mechanism was implemented or verified in this step. This is not
   an assertion that Iced's advanced API cannot support it.
@@ -130,6 +130,26 @@ while retaining the existing inline text-widget construction.
   unchanged. There is no `?`, external panel, fit decision, focus/Task
   mapping or resize closure. Native/browser manual and accessibility checks
   remain outstanding; the historical oracle is not approved.
+
+- **Architecture follow-up (2026-12-19):** The old nested arrangement is no
+  longer the proposed implementation. The active settings child will be
+  lifted to a sibling in a renderer-generic viewport `advanced::Widget`
+  composite. Its `Widget::layout` measures the real child/help `Node`s with
+  current `layout::Limits`, chooses right/left/below and returns actual
+  positioned nodes; no-fit returns a zero-sized help node. This uses
+  installed Iced 0.14 `Widget::layout`, `Layout::{bounds, children}`,
+  `Node::{with_children, move_to}`, and `Limits::{max, shrink}`; the detailed
+  source paths, coordinate-space explanation, renderer bounds, modal render
+  order, resize route, and Task boundary are in
+  [architecture.md](./architecture.md#engineering-resolution-of-the-t-02-layout-blocker-2026-12-19).
+  This resolves the design question but does not prove a composite, tests,
+  pointer/focus routing, resize behavior, or target support. The T-01 app
+  test is a genuine useful state/routing boundary: its Request/Close
+  assertions can pass by implementing `Closed -> Checking -> Closed` while
+  retaining the invalid draft/errors. `Checking` is a request intent, not an
+  async result or visual-fit assertion. T-02 separately proves production
+  rendered geometry with real layout tests. No application code or tests
+  were changed by this follow-up.
 
 - **Location/test:** `src/app/tests.rs`,
   `boolean_help_request_and_close_route_without_changing_invalid_child_state`.
@@ -172,11 +192,12 @@ while retaining the existing inline text-widget construction.
   production composition exist; asserting the current absent panel here
   would only test unchanged UI.
 
-**Next step:** implement the actual-layout composition together with the
-Boolean owner transition and close invalidation, then rerun the exact target.
-Do not mark T-01 green until request and Close assertions both pass through
-the production route; do not introduce a disconnected transition just to
-make the test pass.
+**Next step:** first implement the Boolean owner transition/close invalidation
+and rerun the exact target; this is a useful production-route state boundary,
+not feature completion. Then implement the measured sibling composition and
+prove it using actual Elements, `Tree`, `layout::Limits` and returned node
+bounds. Do not mark T-02 green on viewport-only fit or a disconnected
+controller.
 
 ## Later focused test map
 
@@ -194,18 +215,18 @@ geometry from arbitrary constants.
 | Correction | With a visible validation error, correct the source field through its normal edit/blur path; assert existing validation clears or updates normally and help neither restores a stale error nor changes the draft. Also verify help does not suppress dependent revalidation. | AC-2, AC-6 |
 | Cancel and staged edits | App-level Save/Cancel test with an unsaved draft and help requested: dismissing help alone does not commit or discard; parent Cancel retains its current semantics and original domain data remains unchanged. Invalid Save closes help only if the approved UX path is implemented, retains draft/errors, and leaves parent focus/error handling in control. | AC-3, AC-5, AC-6 |
 | No safe fit | Use the production fit decision; assert activation leaves help closed and preserves dialog, draft, and visible validation. Make no assertion about optional feedback. | AC-3, AC-6, SC-003 |
-| Stale measurement/result | Controller/component test: request a measurement, invalidate/close or replace the dialog (including a newer generation), then deliver the old success and failure. Assert stale results do not open/close current help, move focus/scroll, alter validation, or mutate the draft; test the current result separately. Do not infer this from task-unit counts. | AC-2, AC-3, AC-6 |
-| Resize while open | Automated controller/routing test for viewport-change invalidation and closure when the current measured candidate set is unsafe; assert parent/draft/errors remain and the stale geometry cannot reopen help. Layout-level tests must additionally prove unsafe help is not drawn during the transition; if current-layout safety cannot be established, escalate feasibility rather than accepting a transient overlap. | AC-3, AC-6, SC-003 |
+| Stale measurement/result | Not applicable to the selected synchronous `Widget::layout` design: it has no completion event or stale result. If a later change introduces delayed work, add success/failure-after-close/reopen tests with a real active-child guard. | AC-2, AC-3, AC-6 |
+| Resize while open | Automated routing test closes requested/open help on the real resize path; actual layout test independently proves an unsafe current candidate draws no panel. Assert parent/draft/errors remain. This is not a stale-geometry completion test. | AC-3, AC-6, SC-003 |
 | No-help regression and modal isolation | App routing tests assert help-specific messages reach only the active owner; unrelated background/modal messages remain blocked, a child help event is not sent to its parent controller, and no-help dialogs preserve their existing behavior. | AC-1, AC-4, SC-001 |
 
 ### Automated versus manual evidence
 
-Automated tests can prove pure placement ordering for injected candidate
-results, component state transitions, typed event/task delegation, active
-instance/generation guards, existing validation/draft preservation, and
-observable widget geometry once a supported layout implementation exists.
-Task counts alone do not prove a task is mapped to or handled by the correct
-owner. Execute emitted messages and verify the delegated update where the test
+Automated tests can prove pure selector ordering for injected candidate
+results, component state transitions, typed event/task delegation, actual
+measured widget geometry, and existing validation/draft preservation. No
+active-instance/generation test is needed for synchronous layout. Task counts
+alone do not prove a task is mapped to or handled by the correct owner.
+Execute emitted messages and verify the delegated update where the test
 surface supports it.
 
 Native and browser manual sessions are still needed for actual viewport
