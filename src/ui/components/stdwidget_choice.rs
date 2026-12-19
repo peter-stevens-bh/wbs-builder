@@ -61,8 +61,8 @@ impl<'a> ChoiceView<'a> {
         self.build(false)
     }
 
-    pub(crate) fn view_focusable(self) -> Element<'static, Event> {
-        self.build_focusable(false, false)
+    pub(crate) fn view_focusable_with_invalid(self, invalid: bool) -> Element<'static, Event> {
+        self.build_focusable(false, invalid)
     }
 
     pub(crate) fn view_valid_options_focusable(self, invalid: bool) -> Element<'static, Event> {

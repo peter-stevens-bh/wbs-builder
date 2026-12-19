@@ -1951,6 +1951,129 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
 }
 
 #[test]
+fn package_validation_routes_blur_and_preserves_atomic_save() {
+    let mut app = attribute_app();
+    let mut definitions = app.workspace.project.definitions.clone();
+    for index in 0..2 {
+        definitions
+            .set_text_settings(index, None, Some(100), String::new())
+            .unwrap();
+    }
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    let code = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    let original = app.workspace.project.wbs.clone();
+    let first = attribute_id_at(&app, 0);
+    let second = attribute_id_at(&app, 1);
+    let open = |app: &mut App| {
+        let _ = app.update(Message::View(ViewEvent::Tree(
+            org_chart::Event::EditPackage(package_id(app, &code)),
+        )));
+    };
+    open(&mut app);
+    let editor_id = app.workspace.value_editor.package_editor_id().unwrap();
+    for attribute_id in [first, second] {
+        let _ = app.update(Message::View(ViewEvent::ValueEditor(
+            ValueEvent::PackageInput {
+                attribute_id,
+                value: "x".repeat(101),
+            },
+        )));
+    }
+    assert!(
+        app.workspace
+            .value_editor
+            .package_field_error(first)
+            .is_none()
+    );
+    assert_eq!(
+        app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Tab),
+            keyboard::Modifiers::empty(),
+        )
+        .units(),
+        2
+    );
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageBlur {
+            editor_id,
+            attribute_id: first,
+        },
+    )));
+    assert!(
+        app.workspace
+            .value_editor
+            .package_field_error(first)
+            .is_some()
+    );
+    assert!(
+        app.workspace
+            .value_editor
+            .package_field_error(second)
+            .is_none()
+    );
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    assert!(
+        app.workspace
+            .value_editor
+            .package_field_error(second)
+            .is_some()
+    );
+    assert!(app.workspace.attribute_error.is_some());
+    assert_eq!(app.workspace.project.wbs, original);
+    for attribute_id in [first, second] {
+        let _ = app.update(Message::View(ViewEvent::ValueEditor(
+            ValueEvent::PackageInput {
+                attribute_id,
+                value: "valid".into(),
+            },
+        )));
+        assert!(
+            app.workspace
+                .value_editor
+                .package_field_error(attribute_id)
+                .is_none()
+        );
+    }
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    assert!(app.workspace.value_editor.draft.is_none());
+    let saved = app.workspace.project.wbs.clone();
+    assert_eq!(
+        saved.as_ref().unwrap().attribute(&code, "Abstract"),
+        Some("valid")
+    );
+    open(&mut app);
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            attribute_id: first,
+            value: "x".repeat(101),
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageBlur {
+            editor_id,
+            attribute_id: first,
+        },
+    )));
+    assert!(
+        app.workspace
+            .value_editor
+            .package_field_error(first)
+            .is_none()
+    );
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
+    assert_eq!(app.workspace.project.wbs, saved);
+}
+
+#[test]
 fn invalid_attribute_names_keep_the_editor_open_and_preserve_data() {
     let mut app = attribute_app();
     let before = app.workspace.project.wbs.clone();

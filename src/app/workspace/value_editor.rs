@@ -176,6 +176,7 @@ impl WorkspaceState {
                 self.attribute_error = None;
                 Task::none()
             }
+            Outcome::ValidationChanged | Outcome::Unchanged => Task::none(),
             Outcome::Save => self.save_attribute(),
             Outcome::Cancel => {
                 if self.modal_editor_open() {
@@ -202,6 +203,13 @@ impl WorkspaceState {
 
     /// Commits and closes the active editor, retaining its draft on error.
     pub(in crate::app) fn commit_attribute(&mut self) -> bool {
+        if let Err(error) = self
+            .value_editor
+            .validate_package(&self.project.definitions)
+        {
+            self.attribute_error = Some(error.to_owned());
+            return false;
+        }
         match Workspace::save_attribute(self) {
             Ok(()) => {
                 if self.modal_editor_open() {
@@ -238,6 +246,7 @@ impl WorkspaceState {
                     crate::ui::components::stdwidget_dialog::PACKAGE_SCOPE,
                     reverse,
                 )
+                .map(Message::ValueEditor)
             }
             None => Task::none(),
         }

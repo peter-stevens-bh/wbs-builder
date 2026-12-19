@@ -202,6 +202,7 @@ fn shell(
                 editor.clone(),
                 workspace.attribute_error.clone(),
                 wbs,
+                &workspace.value_editor,
             )
             .view()
             .map(Event::ValueEditor),

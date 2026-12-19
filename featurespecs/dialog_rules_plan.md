@@ -187,9 +187,12 @@ revalidate touched dependent fields, and show errors beside invalid inputs;
 Save still validates the whole draft. Choice also immediately reports a removed
 default. Headless tests cover pointer and programmatic transitions and nested
 routing. Definition names also validate on blur, with duplicate names
-revalidated when either name changes and all names checked on Save. Other
-definitions-table fields, Date settings, and the work-package editor have
-not yet been migrated to field-level validation.
+revalidated when either name changes and all names checked on Save. The
+work-package editor validates touched values on blur and all values on Save,
+using the same localized parsing and type rules as the commit path. Its draft
+remains atomic and stale blur events cannot affect a newly opened editor.
+Other definitions-table fields and Date settings have not yet been migrated
+to field-level validation.
 The definitions table's Type, Currency, and Format selectors, settings
 buttons, visibility checkboxes, and enabled row actions now participate in
 scoped focus traversal; disabled actions are skipped. Focus restoration and

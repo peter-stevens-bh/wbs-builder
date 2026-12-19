@@ -1,16 +1,18 @@
 //! Implements attribute and package value drafts, events, and editor views.
 
 use crate::model::{
-    AttributeDefinitions, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
+    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, HierarchyCode,
+    WorkBreakdownStructure,
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
-    DIALOG_FIELD_SPACING, DIALOG_SECTION_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH,
-    INK, MUTED, attribute_input_style,
+    DIALOG_FIELD_DETAIL_SPACING, DIALOG_FIELD_SPACING, DIALOG_SECTION_SPACING,
+    DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR, INK, MUTED, attribute_input_style,
 };
-use iced::widget::{checkbox, column, text, text_input};
+use iced::widget::{checkbox, column, container, text, text_input};
 use iced::{Element, color, keyboard};
+use std::collections::HashMap;
 
 const PACKAGE_INPUT_ID_PREFIX: &str = "package-attribute-";
 
@@ -20,6 +22,10 @@ pub(crate) enum Event {
     PackageInput {
         attribute_id: AttributeId,
         value: String,
+    },
+    PackageBlur {
+        editor_id: AttributeId,
+        attribute_id: AttributeId,
     },
     Save,
     Cancel,
@@ -75,13 +81,70 @@ impl AttributeEditor {
 pub(crate) struct State {
     pub(crate) draft: Option<AttributeEditor>,
     draft_undo: Vec<String>,
+    package_validation: Option<PackageValidation>,
+}
+
+struct PackageValidation {
+    editor_id: AttributeId,
+    fields: HashMap<AttributeId, Option<String>>,
 }
 
 pub(crate) enum Outcome {
     Changed,
+    ValidationChanged,
+    Unchanged,
     Save,
     Cancel,
     Error(&'static str),
+}
+
+fn validate_package_value(definition: &AttributeDefinition, value: &str) -> Option<String> {
+    crate::ui::number_locale::parse(&definition.kind, value)
+        .and_then(|canonical| definition.validate_value(&canonical))
+        .err()
+}
+
+impl State {
+    pub(crate) fn package_editor_id(&self) -> Option<AttributeId> {
+        self.package_validation
+            .as_ref()
+            .map(|state| state.editor_id)
+    }
+
+    pub(crate) fn package_field_error(&self, id: AttributeId) -> Option<&str> {
+        self.package_validation
+            .as_ref()?
+            .fields
+            .get(&id)?
+            .as_deref()
+    }
+
+    pub(crate) fn validate_package(
+        &mut self,
+        definitions: &AttributeDefinitions,
+    ) -> Result<(), &'static str> {
+        let Some(AttributeEditor {
+            target: AttributeTarget::Package { values, .. },
+            ..
+        }) = &self.draft
+        else {
+            return Ok(());
+        };
+        if values.len() != definitions.as_slice().len() {
+            return Err("The package attribute fields are no longer available.");
+        }
+        let validation = self
+            .package_validation
+            .as_mut()
+            .expect("package drafts have validation state");
+        validation.fields = definitions
+            .as_slice()
+            .iter()
+            .zip(values)
+            .map(|(definition, value)| (definition.id, validate_package_value(definition, value)))
+            .collect();
+        Ok(())
+    }
 }
 
 pub(crate) enum KeyAction {
@@ -140,14 +203,67 @@ impl ValueEditor for State {
                     target: AttributeTarget::Package { values, .. },
                     ..
                 }) = &mut self.draft
-                    && let Some(index) = index
-                    && let Some(field) = values.get_mut(index)
                 {
+                    if values.len() != definitions.as_slice().len() {
+                        return Outcome::Error(
+                            "The package attribute fields are no longer available.",
+                        );
+                    }
+                    let Some(index) = index else {
+                        return Outcome::Error("The package attribute field is not available.");
+                    };
+                    let Some(field) = values.get_mut(index) else {
+                        return Outcome::Error("The package attribute field is not available.");
+                    };
                     *field = value;
+                    if let Some(validation) = &mut self.package_validation
+                        && validation.fields.contains_key(&attribute_id)
+                    {
+                        let definition = &definitions.as_slice()[index];
+                        validation
+                            .fields
+                            .insert(attribute_id, validate_package_value(definition, field));
+                    }
                     Outcome::Changed
                 } else {
                     Outcome::Error("The package attribute field is not available.")
                 }
+            }
+            Event::PackageBlur {
+                editor_id,
+                attribute_id,
+            } => {
+                let Some(validation) = &mut self.package_validation else {
+                    return Outcome::Unchanged;
+                };
+                if validation.editor_id != editor_id {
+                    return Outcome::Unchanged;
+                }
+                let Some(index) = definitions
+                    .as_slice()
+                    .iter()
+                    .position(|definition| definition.id == attribute_id)
+                else {
+                    return Outcome::Error("The package attribute field is not available.");
+                };
+                let Some(AttributeEditor {
+                    target: AttributeTarget::Package { values, .. },
+                    ..
+                }) = &self.draft
+                else {
+                    return Outcome::Error("The package editor is not available.");
+                };
+                if values.len() != definitions.as_slice().len() {
+                    return Outcome::Error("The package attribute fields are no longer available.");
+                }
+                let Some(value) = values.get(index) else {
+                    return Outcome::Error("The package attribute field is not available.");
+                };
+                validation.fields.insert(
+                    attribute_id,
+                    validate_package_value(&definitions.as_slice()[index], value),
+                );
+                Outcome::ValidationChanged
             }
             Event::Save => Outcome::Save,
             Event::Cancel => Outcome::Cancel,
@@ -171,11 +287,20 @@ impl ValueEditor for State {
 
     fn open(&mut self, draft: AttributeEditor) {
         self.draft_undo.clear();
+        self.package_validation = if matches!(draft.target, AttributeTarget::Package { .. }) {
+            Some(PackageValidation {
+                editor_id: AttributeId::new(),
+                fields: HashMap::new(),
+            })
+        } else {
+            None
+        };
         self.draft = Some(draft);
     }
 
     fn close(&mut self) {
         self.draft = None;
+        self.package_validation = None;
         self.draft_undo.clear();
     }
 
@@ -205,6 +330,7 @@ pub(crate) struct ValueEditorView<'a> {
     editor: AttributeEditor,
     error: Option<String>,
     wbs: Option<&'a WorkBreakdownStructure>,
+    state: &'a State,
 }
 
 impl<'a> ValueEditorView<'a> {
@@ -213,13 +339,24 @@ impl<'a> ValueEditorView<'a> {
         editor: AttributeEditor,
         error: Option<String>,
         wbs: Option<&'a WorkBreakdownStructure>,
+        state: &'a State,
     ) -> Self {
-        Self { editor, error, wbs }
+        Self {
+            editor,
+            error,
+            wbs,
+            state,
+        }
     }
 
     /// Builds the value editor and emits its local events.
     pub(crate) fn view(self) -> Element<'static, Event> {
-        let Self { editor, error, wbs } = self;
+        let Self {
+            editor,
+            error,
+            wbs,
+            state,
+        } = self;
         let title = match &editor.target {
             AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
@@ -231,7 +368,10 @@ impl<'a> ValueEditorView<'a> {
                     .size(14)
                     .color(MUTED),
             );
-            content = content.push(package_editor_fields(wbs, &values));
+            let editor_id = state
+                .package_editor_id()
+                .expect("package drafts have validation state");
+            content = content.push(package_editor_fields(wbs, &values, editor_id, state));
         } else {
             content = content.push(
                 text_input("Attribute value", &editor.value)
@@ -259,6 +399,8 @@ impl<'a> ValueEditorView<'a> {
 fn package_editor_fields(
     wbs: Option<&WorkBreakdownStructure>,
     values: &[String],
+    editor_id: AttributeId,
+    state: &State,
 ) -> Element<'static, Event> {
     let mut fields = column![].spacing(DIALOG_FIELD_SPACING);
     if let Some(wbs) = wbs {
@@ -272,52 +414,83 @@ fn package_editor_fields(
             wbs.definitions().as_slice().iter().zip(values).enumerate()
         {
             let attribute_id = definition.id;
+            let error = state.package_field_error(attribute_id);
             if matches!(definition.kind, AttributeType::Date { .. }) {
                 let display = crate::ui::number_locale::display(&definition.kind, value)
                     .unwrap_or_else(|error| format!("Date display error: {error}"));
-                fields = fields.push(
-                    column![
-                        text(definition.name.clone()).size(14).color(INK),
-                        text(format!("{display} (Date editing is not yet supported)"))
-                            .size(14)
-                            .color(MUTED),
-                    ]
-                    .spacing(4),
-                );
+                let mut field = column![
+                    text(definition.name.clone()).size(14).color(INK),
+                    text(format!("{display} (Date editing is not yet supported)"))
+                        .size(14)
+                        .color(MUTED),
+                ]
+                .spacing(DIALOG_FIELD_DETAIL_SPACING);
+                if let Some(error) = error {
+                    field = field.push(text(error.to_owned()).size(14).color(ERROR));
+                }
+                fields = fields.push(field);
             } else if let AttributeType::Choice { choices } = &definition.kind {
-                fields = fields.push(
-                    column![
-                        text(definition.name.clone()).size(14).color(INK),
-                        stdwidget_choice::ChoiceView::new(choices, value)
-                            .view_focusable()
-                            .map(move |stdwidget_choice::Event::Selected(value)| {
-                                Event::PackageInput {
-                                    attribute_id,
-                                    value,
-                                }
-                            }),
-                    ]
-                    .spacing(4),
-                );
+                let choice = stdwidget_choice::ChoiceView::new(choices, value)
+                    .view_focusable_with_invalid(error.is_some())
+                    .map(
+                        move |stdwidget_choice::Event::Selected(value)| Event::PackageInput {
+                            attribute_id,
+                            value,
+                        },
+                    );
+                let mut field = column![
+                    text(definition.name.clone()).size(14).color(INK),
+                    stdwidget_dialog::observe_blur(
+                        choice,
+                        Event::PackageBlur {
+                            editor_id,
+                            attribute_id
+                        }
+                    ),
+                ]
+                .spacing(DIALOG_FIELD_DETAIL_SPACING);
+                if let Some(error) = error {
+                    field = field.push(text(error.to_owned()).size(14).color(ERROR));
+                }
+                fields = fields.push(field);
             } else if definition.kind == AttributeType::YesNo {
-                fields = fields.push(
-                    column![
-                        text(definition.name.clone()).size(14).color(INK),
-                        stdwidget_dialog::focusable_control(
-                            checkbox(value == "Yes")
-                                .on_toggle(move |checked| Event::PackageInput {
-                                    attribute_id,
-                                    value: if checked { "Yes" } else { "No" }.into(),
-                                })
-                                .into(),
-                            Event::PackageInput {
-                                attribute_id,
-                                value: if value == "Yes" { "No" } else { "Yes" }.into(),
-                            },
-                        ),
-                    ]
-                    .spacing(4),
+                let invalid = error.is_some();
+                let input = stdwidget_dialog::focusable_control(
+                    container(checkbox(value == "Yes").on_toggle(move |checked| {
+                        Event::PackageInput {
+                            attribute_id,
+                            value: if checked { "Yes" } else { "No" }.into(),
+                        }
+                    }))
+                    .style(move |_| container::Style {
+                        border: iced::Border {
+                            color: ERROR,
+                            width: if invalid { 1.0 } else { 0.0 },
+                            ..iced::Border::default()
+                        },
+                        ..container::Style::default()
+                    })
+                    .into(),
+                    Event::PackageInput {
+                        attribute_id,
+                        value: if value == "Yes" { "No" } else { "Yes" }.into(),
+                    },
                 );
+                let mut field = column![
+                    text(definition.name.clone()).size(14).color(INK),
+                    stdwidget_dialog::observe_blur(
+                        input,
+                        Event::PackageBlur {
+                            editor_id,
+                            attribute_id
+                        }
+                    ),
+                ]
+                .spacing(DIALOG_FIELD_DETAIL_SPACING);
+                if let Some(error) = error {
+                    field = field.push(text(error.to_owned()).size(14).color(ERROR));
+                }
+                fields = fields.push(field);
             } else {
                 fields = fields.push(package_attribute_field(
                     index,
@@ -325,6 +498,8 @@ fn package_editor_fields(
                     attribute_id,
                     &definition.name,
                     value,
+                    editor_id,
+                    error,
                 ));
             }
         }
@@ -341,30 +516,164 @@ fn package_attribute_field(
     attribute_id: AttributeId,
     name: &str,
     value: &str,
+    editor_id: AttributeId,
+    error: Option<&str>,
 ) -> Element<'static, Event> {
-    column![
+    let invalid = error.is_some();
+    let input = text_input("Attribute value", value)
+        .id(if first_text {
+            ATTRIBUTE_EDITOR_INPUT_ID.to_owned()
+        } else {
+            format!("{PACKAGE_INPUT_ID_PREFIX}{index}")
+        })
+        .on_input(move |value| Event::PackageInput {
+            attribute_id,
+            value,
+        })
+        .padding(12)
+        .size(16)
+        .style(move |theme, status| {
+            let mut style = attribute_input_style(theme, status);
+            if invalid {
+                style.border.color = ERROR;
+            }
+            style
+        });
+    let mut field = column![
         text(name.to_owned()).size(14).color(INK),
-        text_input("Attribute value", value)
-            .id(if first_text {
-                ATTRIBUTE_EDITOR_INPUT_ID.to_owned()
-            } else {
-                format!("{PACKAGE_INPUT_ID_PREFIX}{index}")
-            })
-            .on_input(move |value| Event::PackageInput {
-                attribute_id,
-                value
-            })
-            .padding(12)
-            .size(16)
-            .style(attribute_input_style),
+        stdwidget_dialog::observe_blur(
+            input,
+            Event::PackageBlur {
+                editor_id,
+                attribute_id
+            }
+        ),
     ]
-    .spacing(4)
-    .into()
+    .spacing(DIALOG_FIELD_DETAIL_SPACING);
+    if let Some(error) = error {
+        field = field.push(text(error.to_owned()).size(14).color(ERROR));
+    }
+    field.into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_numeric_validation_uses_localized_input_and_domain_bounds() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Amount").unwrap();
+        definitions
+            .set_number_settings(0, 2, Some(rust_decimal::Decimal::ONE), None, "1".into())
+            .unwrap();
+        definitions.insert_text(1, "Cost").unwrap();
+        definitions
+            .set_currency_settings(
+                1,
+                iso_currency::Currency::USD,
+                crate::model::CurrencyFormat::Code,
+                2,
+                "0".into(),
+            )
+            .unwrap();
+        for definition in definitions.as_slice() {
+            let value = crate::ui::number_locale::display(&definition.kind, "1.25").unwrap();
+            assert!(validate_package_value(definition, &value).is_none());
+            assert!(validate_package_value(definition, "not a number").is_some());
+        }
+        let amount = &definitions.as_slice()[0];
+        let below_minimum = crate::ui::number_locale::display(&amount.kind, "0.99").unwrap();
+        assert!(validate_package_value(amount, &below_minimum).is_some());
+    }
+
+    #[test]
+    fn package_fields_validate_on_blur_and_save_and_revalidate_after_correction() {
+        let mut definitions = AttributeDefinitions::default();
+        let text_id = definitions.insert_text(0, "Text").unwrap();
+        definitions
+            .set_text_settings(0, None, Some(2), String::new())
+            .unwrap();
+        let integer_id = definitions.insert_text(1, "Count").unwrap();
+        definitions
+            .set_integer_settings(1, Some(1), Some(5), "1".into())
+            .unwrap();
+        let choice_id = definitions.insert_text(2, "Status").unwrap();
+        definitions
+            .set_choice_settings(2, vec!["Open".into(), "Done".into()], "Open".into())
+            .unwrap();
+        let mut editor = State::default();
+        editor.open(AttributeEditor {
+            target: AttributeTarget::Package {
+                code: HierarchyCode::parse("1").unwrap(),
+                values: vec!["ok".into(), "2".into(), "Open".into()],
+            },
+            value: String::new(),
+        });
+        let editor_id = editor.package_editor_id().unwrap();
+        for (attribute_id, value) in [
+            (text_id, "too long"),
+            (integer_id, "6"),
+            (choice_id, "missing"),
+        ] {
+            assert!(matches!(
+                editor.update(
+                    Event::PackageInput {
+                        attribute_id,
+                        value: value.into()
+                    },
+                    &definitions
+                ),
+                Outcome::Changed
+            ));
+            assert!(editor.package_field_error(attribute_id).is_none());
+        }
+        assert!(matches!(
+            editor.update(
+                Event::PackageBlur {
+                    editor_id,
+                    attribute_id: text_id
+                },
+                &definitions
+            ),
+            Outcome::ValidationChanged
+        ));
+        assert!(editor.package_field_error(text_id).is_some());
+        assert!(editor.package_field_error(integer_id).is_none());
+        editor.validate_package(&definitions).unwrap();
+        for attribute_id in [text_id, integer_id, choice_id] {
+            assert!(editor.package_field_error(attribute_id).is_some());
+        }
+        for (attribute_id, value) in [(text_id, "éé"), (integer_id, "5"), (choice_id, "DONE")] {
+            editor.update(
+                Event::PackageInput {
+                    attribute_id,
+                    value: value.into(),
+                },
+                &definitions,
+            );
+            assert!(editor.package_field_error(attribute_id).is_none());
+        }
+        editor.close();
+        editor.open(AttributeEditor {
+            target: AttributeTarget::Package {
+                code: HierarchyCode::parse("1").unwrap(),
+                values: vec!["bad".into(), "2".into(), "Open".into()],
+            },
+            value: String::new(),
+        });
+        assert!(matches!(
+            editor.update(
+                Event::PackageBlur {
+                    editor_id,
+                    attribute_id: text_id
+                },
+                &definitions
+            ),
+            Outcome::Unchanged
+        ));
+        assert!(editor.package_field_error(text_id).is_none());
+    }
 
     #[test]
     fn keyboard_actions_follow_the_active_editor_kind() {
@@ -415,6 +724,7 @@ mod tests {
     fn editor_owns_draft_undo_and_rejects_stale_package_fields() {
         let mut definitions = AttributeDefinitions::default();
         let id = definitions.insert_text(0, "Name").unwrap();
+        let remaining_id = definitions.insert_text(1, "Other").unwrap();
         let code = HierarchyCode::parse("1").unwrap();
         let mut editor = State::default();
         editor.open(AttributeEditor {
@@ -434,11 +744,15 @@ mod tests {
         editor.open(AttributeEditor {
             target: AttributeTarget::Package {
                 code,
-                values: vec!["Original".into()],
+                values: vec!["Original".into(), "Other original".into()],
             },
             value: String::new(),
         });
         definitions.remove(0).unwrap();
+        assert_eq!(
+            editor.validate_package(&definitions),
+            Err("The package attribute fields are no longer available.")
+        );
         assert!(matches!(
             editor.update(
                 Event::PackageInput {
@@ -450,8 +764,28 @@ mod tests {
             Outcome::Error(_)
         ));
         assert!(matches!(
+            editor.update(
+                Event::PackageInput {
+                    attribute_id: remaining_id,
+                    value: "Changed".into()
+                },
+                &definitions
+            ),
+            Outcome::Error(_)
+        ));
+        assert!(matches!(
+            editor.update(
+                Event::PackageBlur {
+                    editor_id: editor.package_editor_id().unwrap(),
+                    attribute_id: remaining_id,
+                },
+                &definitions
+            ),
+            Outcome::Error(_)
+        ));
+        assert!(matches!(
             &editor.draft.as_ref().unwrap().target,
-            AttributeTarget::Package { values, .. } if values == &["Original"]
+            AttributeTarget::Package { values, .. } if values == &["Original", "Other original"]
         ));
         assert!(!editor.can_undo());
     }

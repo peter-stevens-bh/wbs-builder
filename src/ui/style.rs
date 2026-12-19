@@ -27,6 +27,7 @@ pub(crate) const DIALOG_SETTINGS_HEIGHT: f32 = 520.0;
 pub(crate) const DIALOG_DEFINITIONS_HEIGHT: f32 = 620.0;
 pub(crate) const DIALOG_PADDING: u16 = 24;
 pub(crate) const DIALOG_FIELD_SPACING: f32 = 12.0;
+pub(crate) const DIALOG_FIELD_DETAIL_SPACING: f32 = 4.0;
 pub(crate) const DIALOG_SECTION_SPACING: f32 = 16.0;
 pub(crate) const DIALOG_ACTION_SPACING: f32 = 8.0;
 pub(crate) const DIALOG_LABEL_WIDTH: f32 = 100.0;
