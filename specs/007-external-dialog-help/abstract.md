@@ -7,12 +7,13 @@
 **Feature Branch**: `007-external-dialog-help`
 
 **Status**: Requirements, inventory classification and core UX direction agreed;
-architecture approved; implementation plan and task list created; isolated
-selector and Yes/No copy-source tests green. The T-01 Boolean request/close
-lifecycle passes its Request/Close production-route and component tests, but
-the P2 invalid-Save closure fix passed review. This is a
-partial, unwired lifecycle only: no visible help control, panel, measured fit,
-or user-visible help has been implemented.
+architecture approved; implementation in progress. T-01's Boolean
+request/close lifecycle and invalid-Save closure are green. The first bounded
+T-02 measured-layout slice now selects and measures real panel nodes, draws
+the help Element only when its reading area and pinned Close action fit, and
+has layout/draw tests. It remains an unwired layout component: no visible help
+control, production composition, event routing or user-visible help has been
+implemented.
 The former detailed safe-fit oracle is historical, unapproved and not a gate.
 Optional unavailable-help feedback is omitted as an engineering default, not a
 separately user-approved status behavior. Implementation may use the simplest
@@ -89,24 +90,29 @@ only for its tested Request/Close state-routing boundary (`Closed` → `Checking
 placement with production Elements and layout tests; no async counter is
 needed for synchronous layout.
 
-## T-02 measured-layout TDD red (2026-12-19)
+## T-02 measured-layout implementation (2026-12-19)
 
-The first measured-composition test now drives an `advanced::Widget` seam with
-real `stdwidget_dialog::panel` Elements and real `Tree`/`layout::Limits`/node
-bounds. It proves the parent and child keep their standalone measured sizes
-in a viewport where a separate right-side panel can fit. Its intended red is
-that the help node is still zero-sized: this deliberately fail-closed layout
-scaffold does not implement placement and is not wired into the application.
-The second case uses actual panel node sizes to establish that neither side
-nor the below candidate fits and observes a zero-sized help node; because the
-scaffold hides help for every layout, that passing assertion is preparatory,
-not proof of the production no-fit decision.
+The layout seam now measures real `stdwidget_dialog::panel` Elements with
+`Tree`, `layout::Limits`, and returned Iced nodes. It keeps parent and active
+child sizes and the child's complete internal node geometry unchanged, then
+tries right → left → below using actual available rectangles. A candidate is
+returned only when the panel, scrollable reading viewport, and pinned Close
+action are nonzero and in bounds without overlapping either dialog. Otherwise
+the returned help node is zero-sized. Tests pass for right-side placement,
+separate below placement, no-fit suppression, repeated layout across
+wide→unsafe→wide limits (resize-like relayout), and delegated
+drawing/suppression.
 
-This is only the red boundary for measured geometry. It does not expose the
-real nested Yes/No child as a viewport sibling, render a usable help panel,
-route input, or establish fit behavior. The exact command/result and
-next-engineer scope are recorded in [test-first.md](./test-first.md) and
-[tasks.md](./tasks.md).
+The test fixtures use the production shared dialog panel and action helpers;
+they are not the application's live Boolean composition. The parent and
+child are centered, so left-side-only fit is geometrically unreachable in
+this seam (the side spaces are symmetric); the implementation still checks
+left after right for future asymmetric compositions. The composite remains
+unwired and has no update, operation, overlay, pointer/key, focus/Task, or
+resize-message routing. It does not expose the real nested Yes/No child as a
+viewport sibling and does not establish a visible feature. Exact commands,
+results, limitations, and the next integration gate are in
+[test-first.md](./test-first.md) and [tasks.md](./tasks.md).
 
 ## Acceptance Criteria Summary
 

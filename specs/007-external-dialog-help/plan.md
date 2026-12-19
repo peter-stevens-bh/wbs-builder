@@ -1,9 +1,10 @@
 # Implementation plan — external dialog help
 
-**Status:** Actionable plan; implementation not started. The approved
-architecture and UX are retained. The historical detailed fit oracle is not
-an input, and optional unavailable-help feedback is omitted by engineering
-default.
+**Status:** Implementation in progress. T-02 has a tested, unwired measured
+layout/draw slice; viewport composition and event/Task routing remain pending.
+The approved architecture and UX are retained. The historical detailed fit
+oracle is not an input, and optional unavailable-help feedback is omitted by
+engineering default.
 
 **T-02 layout resolution (2026-12-19):** The old blocker is resolved as an
 implementation design, not as verified code. The viewport `responsive`
@@ -19,9 +20,10 @@ the help Close/body unusable. A no-fit result returns no visible help node.
 Exact Iced APIs, child coordinate spaces, stacking order, root resize route
 and focus/Task boundary are documented in
 [architecture.md](./architecture.md#engineering-resolution-of-the-t-02-layout-blocker-2026-12-19).
-No application code or tests were changed in this resolution; the composite,
-event routing, resize behavior and target verification remain to be
-implemented and proved.
+The separate layout slice now measures and positions real panel Elements,
+checks the reading and Close regions, and has actual-node tests for right,
+below and no-fit cases. It is not wired to the application; event routing,
+resize behavior and target verification remain to be implemented and proved.
 
 ## Outcome and boundaries
 

@@ -228,18 +228,18 @@ separate measured viewport composition and visible
 Yes/No help slice; the passing Request/Close test does not prove rendering
 or fit.
 
-## T-02 measured-composite test-first red (2026-12-19)
+## T-02 measured-composite red-to-green (2026-12-19)
 
 - **Location:** `src/ui/components/stdwidget_dialog_help.rs`, production
   `MeasuredComposite` layout seam and its adjacent tests.
-- **Behavior under test:** With actual production `stdwidget_dialog::panel`
-  Elements and a viewport whose measured geometry admits the active child
-  plus the help panel on its right, the composite returns a non-zero,
-  non-overlapping help node to the right while keeping the parent and child
-  sizes equal to their standalone `Tree`/`layout::Limits` measurements.
-  A second case measures real parent, child and help nodes in a viewport
-  where side width and stacked-below height do not fit, then expects no help
-  node.
+- **Behavior under test:** Actual production `stdwidget_dialog::panel`
+  Elements are laid out through the composite with Iced `Tree`,
+  `layout::Limits`, and node bounds. Tests assert right placement, a real
+  below fallback when both sides do not fit, zero-size help when no candidate
+  or an unusable help Element fits, unchanged parent/child dimensions and
+  child subtree geometry, nonzero/in-bounds reading and Close regions,
+  wide→unsafe→wide relayout, and actual help `Widget::draw` delegation only
+  for a nonzero help node.
 - **Observed red:** PowerShell command
   `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder measured_composite`
   compiled and ran two tests: 1 passed, 1 failed, 198 filtered out, exit 101.
@@ -253,21 +253,38 @@ or fit.
 - **Scaffold checks:** `$env:CARGO_INCREMENTAL='0'; cargo check --bin
   wbs-builder`, `cargo fmt --check`, and `git diff --check` passed. The focused
   test remains intentionally red; the broader suite was not run.
-- **Boundary:** `MeasuredComposite` is explicitly marked as an unwired,
-  fail-closed TDD scaffold. It measures real Elements but returns no help
-  layout node; it draws the parent/child only. It is not integrated into
-  `src/view.rs`, does not expose the real nested Boolean settings Element as
-  a sibling, and has no help event/draw/overlay routing. No visible feature
-  is claimed.
-- **Next engineer scope:** Implement actual candidate measurement/positioning
-  in this composite path so right-side help produces a real in-bounds node
-  without changing parent/child sizes, and the same measured path leaves
-  help zero-sized when right/left/below cannot fit. Keep assertions on actual
-  node bounds, not preclassified booleans. Then connect the actual
-  definitions parent and Boolean child Elements at the viewport modal seam,
-  retaining the nested barrier and typed mappings. That integration and
-  subsequent event, resize, focus, accessibility, and native/browser
-  verification remain separate work.
+- **Green implementation:** The composite now uses actual node rectangles to
+  select right → left → below, retaining parent and child node dimensions and
+  the child’s normalized descendant layout. It only returns a help node when
+  the production shared panel has a nonzero reading viewport and pinned
+  action/Close node contained by the panel and viewport; no-fit and
+  unusable-panel cases return a zero-size node. Tests pass for right and
+  separate-below placement, no-fit, unusable help despite side space, repeated
+  layout with wide→unsafe→wide limits, and drawing/suppressing the help child.
+  The centered test parent and child have symmetric side space, so left-only
+  placement cannot be reached by real geometry in this seam; the candidate
+  order still checks left second. No candidate flags are injected.
+- **Observed focused results:** PowerShell
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder ui::components::stdwidget_dialog_help::tests`
+  passed 6 tests. The relevant shared dialog suite passed 10 tests; Boolean
+  settings passed 5; the existing routed Request/Close app regression passed
+  1; and `cargo test --bin wbs-builder` passed 203 tests. `cargo check --bin
+  wbs-builder` and `cargo check --bin wbs-builder --target
+  wasm32-unknown-unknown` passed without warnings after narrowly suppressing
+  dead code from this unwired seam. `cargo fmt --check` and `git diff --check`
+  passed. The focused unusable-help test was added after the initial
+  implementation (no pre-fix red was observed); the final full binary suite
+  includes it.
+- **Boundary and next gate:** The component remains unwired. It has no
+  `update`, `operate`, or `overlay` delegation, input/key/pointer routing,
+  focus/Task mapping, app-level resize route, or active-child viewport
+  composition. It does not expose the live Boolean child as a viewport
+  sibling. The draw test verifies delegation with an instrumented `Widget`;
+  real panel layout tests do not establish native/browser rendering. Next,
+  integrate the real parent/child/barrier at the viewport modal seam and
+  complete event, operation, overlay and Task routing before adding a visible
+  `?` or removing inline copy. Resize behavior, platform/accessibility
+  support, and the visible feature remain separate unverified gates.
 
 ## Later focused test map
 
@@ -278,7 +295,7 @@ geometry from arbitrary constants.
 
 | Focus | Smallest useful test surface and observable assertions | Acceptance mapping |
 |---|---|---|
-| Placement precedence (first step) | Pure selector with safe-candidate inputs; right, then left, then below, or no placement. No numeric fit threshold. | AC-2, AC-3 |
+| Placement precedence (historical selector only) | The old pure selector is not the production fit decision. Current layout coverage exercises real right and below geometry; left-only is symmetric/unreachable while parent and child remain centered. | AC-2, AC-3 |
 | Help/no-help, initial state, inline content | View tests check approved help is absent inline, `?` appears only where help exists, and help starts hidden. Preserve non-help text and conditional wording. | AC-1, AC-2, SC-001 |
 | Request and dismissal | Component/widget tests for pointer and keyboard request, external placement, and Close/dismissal. Assert help visibility changes, non-help dialog contents and draft do not, and the same dialog-specific help is shown. Runtime event capture and single-delivery behavior need supported-target verification. | AC-2, AC-4, AC-5 |
 | Visible validation / untouched invalid | Establish an actual visible error through the existing dialog validation path before requesting help; assert the same error remains visible and unchanged while help opens or is dismissed. Include an untouched required field that becomes invalid on whole-draft Save only where that is the existing contract; do not silently make it “touched.” | AC-3, AC-6 |
