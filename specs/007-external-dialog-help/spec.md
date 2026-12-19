@@ -8,8 +8,9 @@
 
 **Created**: 2026-12-19
 
-**Status**: Requirements and dialog-content classification agreed; unavailable-
-help feedback and safe-fit geometry remain undecided; UI integration gated
+**Status**: Requirements and dialog-content classification agreed; independent
+lifecycle test-first work permitted; unavailable-help feedback and safe-fit
+geometry remain undecided; UI integration gated
 
 **Input**: User request to move help content out of dialogs and expose it through a help icon.
 
@@ -272,6 +273,19 @@ v3.2.0 requires both supported targets to support 1280 x 720 logical-pixel
 viewports and larger, separately from the minimum 17-inch physical screen
 diagonal; neither requirement establishes help safe-fit geometry.
 
+On 2026-12-19, the user reiterated, “if help can not fit: do not show.” This
+reaffirms the already-approved no-safe-fit outcome; it is not a new
+presentation choice and does not resolve unavailable-help feedback or approve
+the draft safe-fit oracle. Separately, the user requested continuation of
+independent test-first work. An internal lifecycle/state test can proceed
+without those unresolved decisions if it accepts only externally supplied,
+preclassified safe/unsafe results and exercises cancellation and rejection of
+stale completions. It must not measure or define geometry, render help or
+feedback, or assert whether unavailable-help status is shown or omitted. This
+bounded test work does not clarify the specification or unblock user-visible
+integration. No application code or tests are part of this documentation
+update.
+
 ## Assumptions
 
 - “A dialog that has help content” means a dialog whose existing content
@@ -308,6 +322,11 @@ diagonal; neither requirement establishes help safe-fit geometry.
   Constitution v3.2.0 separately requires a minimum 17-inch physical screen
   diagonal and native Windows/browser support for 1280 x 720 logical-pixel
   viewports and larger. Neither value is a help safe-fit threshold.
+- On 2026-12-19, the user reiterated, “if help can not fit: do not show.”
+  This confirms the approved no-safe-fit outcome; it is not a new presentation
+  choice and does not approve either unavailable-help feedback option or the
+  draft safe-fit oracle. The 17-inch physical diagonal and 1280 x 720 logical
+  viewport requirements remain distinct; neither establishes that help fits.
 - On 2026-12-19, the user explicitly authorized a bounded architecture
   proposal despite the open feedback decision, without authorizing
   implementation or approving any feedback choice.

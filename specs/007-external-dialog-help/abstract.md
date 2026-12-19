@@ -8,8 +8,9 @@
 
 **Status**: Requirements and inventory classification agreed; architecture
 approved; isolated selector and Yes/No copy-source tests green;
-Stage 2 safe-fit oracle drafted, not approved or verified; unavailable-help
-feedback unresolved; UI integration gated
+independent lifecycle test-first work permitted; Stage 2 safe-fit oracle
+drafted, not approved or verified; unavailable-help feedback unresolved; UI
+integration gated
 
 **Spec**: [spec.md](./spec.md)
 
@@ -89,6 +90,16 @@ undecided.
   unavailable-help feedback. Neither showing nor omitting feedback is
   approved. The user subsequently approved the architecture and requested
   continuation on 2026-12-19.
+- On 2026-12-19 the user reiterated, “if help can not fit: do not show.”
+  This is reaffirmation of the already-approved no-safe-fit outcome, not a new
+  presentation choice. It does not settle unavailable-help feedback or approve
+  the draft safe-fit oracle. The user also requested continuation of
+  independent test-first work. An internal lifecycle/state test can be
+  separated from those open product decisions when it uses externally supplied
+  preclassified safe/unsafe results, tests cancellation and stale-completion
+  rejection, and makes no geometry, rendering, or unavailable-status
+  assertion. This does not clarify the specification or unblock user-visible
+  integration.
 - Existing help wording and meaning are to be preserved.
 - On 2026-12-19 the user explicitly approved the source-based content
   classification in [help-inventory.md](./help-inventory.md): migrate the
@@ -139,6 +150,7 @@ undecided.
 | Illustration format | PowerShell XML parsing and SVG root/namespace check passed for the revised illustration. | pass |
 | Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
 | UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. The isolated pure selector over already-classified candidates (right, left, below, or none) is UX-unambiguous: it does not define geometry, render/change UI, or decide unavailable-help feedback. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | no UX blocker for the isolated selector; user-visible implementation gates remain |
+| User reaffirmation and independent lifecycle-test gate | On 2026-12-19 the user reiterated, “if help can not fit: do not show,” reaffirming the previously approved no-safe-fit outcome. This is not a new presentation choice and does not settle unavailable-help feedback or approve the draft safe-fit oracle. The user requested continuation of independent test-first work. An internal lifecycle/state test using externally supplied safe/unsafe classifications and checking cancellation/stale-completion handling does not require either open decision if it makes no geometry, rendering or status assertion. No code/tests are included in this documentation update. | independent bounded test-first work is not blocked; specification clarification and user-visible integration remain gated |
 | Stage 2 safe-fit clarification | [Draft oracle](./ux-proposal.md#draft-safe-fit-oracle--explicit-approval-required) specifies proposed measurable fit, partial-validation preservation, minimum readable content and resize comparison; records conservative rejection and viewport-only clipping tradeoffs. No feasibility or target verification performed. | **draft; explicit user approval required** — feedback still undecided |
 | Stage 3 architecture approval and maintenance | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. This narrow documentation maintenance preserves that approval and the no-safe-fit behavior, records the amended constitutional verification requirements, and distinguishes the independently specified selector from fit classification. No incompatibility or new meaningful architecture decision has been identified. Feedback remains unresolved; geometry, event, focus and accessibility feasibility remain unverified. | approval preserved; implementation gates and target verification remain |
 | Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
@@ -149,11 +161,14 @@ undecided.
 | Stage 5 Yes/No copy-source green | Replaced the stub with a production-compiled component-local immutable source and made the existing view use it. On 2026-12-19, the targeted test passed: 1 passed, 193 filtered out; component tests passed: 2 passed, 192 filtered out; binary tests passed: 194 passed. Formatting and diff whitespace checks passed. Exact commands and evidence limitations are in [test-first.md](./test-first.md). The source diff preserves the two inline widgets, their order, size, color and surrounding spacing; no rendered-view test or manual native/browser verification was performed. | **green** — copy preparation only; no UI migration |
 | Stage 6 Yes/No copy review | The code-reviewer reviewed commit `4d0db51` against its parent and reran `cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order`: 1 passed. No correctness findings; copy, widget order and styling match the prior source, and validation, events and Tasks were unchanged. Native/browser rendered behavior was not verified. | pass — bounded copy-preparation review only |
 
-**Next Gate**: Obtain an explicit decision on the proposed measurable
-safe-fit oracle and its validation/resize tradeoff; separately resolve
-unavailable-help feedback and the applicable specification and UX gates
-before user-visible integration. No help text was migrated, and no icon,
-mutable help state, routing/effect behavior or feedback decision was added.
+**Next Gate**: Independent internal lifecycle/state test-first work may
+continue using externally supplied safe/unsafe classifications, including
+cancellation and stale-completion checks, without deciding geometry, rendering
+or unavailable-help feedback. For user-visible integration, obtain an explicit
+decision on the proposed measurable safe-fit oracle and its validation/resize
+tradeoff; separately resolve unavailable-help feedback and the applicable
+specification and UX gates. No help text was migrated, and no icon, mutable
+help state, routing/effect behavior or feedback decision was added.
 The source test does not establish rendered behavior; native and browser
 visual verification remains outstanding. This step does not create a plan
 or tasks.
