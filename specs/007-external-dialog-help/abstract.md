@@ -105,13 +105,15 @@ validation, or the viewport is too small to show usable help, do not show it.
 | Stage 3 architecture approval and maintenance | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. This narrow documentation maintenance preserves that approval and the no-safe-fit behavior, records the amended constitutional verification requirements, and distinguishes the independently specified selector from fit classification. No incompatibility or new meaningful architecture decision has been identified. Feedback remains unresolved; geometry, event, focus and accessibility feasibility remain unverified. | approval preserved; implementation gates and target verification remain |
 | Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
 | Stage 5 selector green | Replaced the stub with the production-compiled pure selector, without wiring a dialog. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` passed: 1 passed, 192 filtered out; `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193 passed; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder` passed; `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed after formatting the selector. See [test-first.md](./test-first.md). | **green** — isolated policy only; no help UI or integration evidence |
+| Stage 6 selector review | The code-reviewer reviewed commit `564fc96` against its parent and reran the targeted selector test: 1 passed. No high-confidence correctness findings. Iced routing, Tasks, modal isolation and transactional behavior were not applicable to this isolated unwired selector. | pass — bounded selector review only |
 
-**Next Gate**: Review the isolated selector implementation and its tests
-(Stage 6). It is green and production-compiled but not wired to an event or
-dialog; it does not classify candidates, define safe-fit geometry, render or
-change UI, or decide unavailable-help feedback. Later user-visible help
-behavior remains gated by the unresolved feedback decision
-and applicable specification/UX approvals. Before end-to-end fit tests, agree
+**Next Gate**: Identify the help-content inventory and seek the required
+product decisions for the next implementation boundary. The reviewed selector
+is green and production-compiled but not wired to an event or dialog; it does
+not classify candidates, define safe-fit geometry, render or change UI, or
+decide unavailable-help feedback. Later user-visible help behavior remains
+gated by the unresolved feedback decision and applicable specification/UX
+approvals. Before end-to-end fit tests, agree
 on usable-panel and visible-validation criteria; before view/content tests,
 confirm the help-content inventory and conditional wording. Neither showing
 nor omitting feedback is approved. Specification clarified, UX presentation
