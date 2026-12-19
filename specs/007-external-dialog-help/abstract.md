@@ -6,11 +6,11 @@
 
 **Feature Branch**: `007-external-dialog-help`
 
-**Status**: Requirements and inventory classification agreed; architecture
-approved; isolated selector and Yes/No copy-source tests green; no
-production-connected lifecycle test slice identified; Stage 2 safe-fit oracle
-drafted, not approved or verified; unavailable-help feedback unresolved; UI
-integration gated
+**Status**: Requirements, inventory classification and core UX direction agreed;
+architecture approved; isolated selector and Yes/No copy-source tests green.
+The draft detailed safe-fit oracle is unapproved and is not a gate. Optional
+unavailable-help feedback is omitted; implementation proceeds with the simplest
+reasonable fit decision, preserving right/left/below placement and validation.
 
 **Spec**: [spec.md](./spec.md)
 
@@ -27,14 +27,14 @@ is initially hidden, accessible by pointer and keyboard, dismissible, and
 separate from validation. Place help right when it fits, otherwise left, then
 in a separate stack below. If no safe layout fits, do not show help. This
 classification is approved; it does not claim the content has been moved or
-the icon implemented. Unavailable-help feedback and safe-fit geometry remain
-undecided.
+the icon implemented. Optional unavailable-help feedback is omitted, and no
+detailed safe-fit oracle is approved or required.
 
 ## Progress
 
 - [x] Requirements agreed
-- [ ] Specification clarified
-- [ ] UX presentation approved
+- [x] Specification clarified
+- [x] UX presentation approved for the core approved behavior
 - [x] Architecture approved
 - [ ] Plan created
 - [ ] Tasks created
@@ -77,10 +77,10 @@ undecided.
   neither side fits, and clarified that help must not show if even that layout
   cannot fit without hiding validation. The same safe-fit rule applies if an
   open panel becomes too large after a viewport change.
-- Unavailable-help feedback is still an unresolved material product/UX
-  decision. Neither showing nor omitting feedback is approved, including on
-  resize closure. Help safe-fit geometry remains undecided. Constitution
-  v3.2.0 separately requires a minimum physical screen diagonal of 17 inches
+- As an engineering default, omit optional unavailable-help feedback; this is
+  not a user-approved status or message behavior. The former detailed safe-fit
+  geometry remains unapproved. Constitution v3.2.0 separately requires a
+  minimum physical screen diagonal of 17 inches
   and support for 1280 x 720 logical-pixel viewports and larger on both native
   Windows and browser targets. Physical screen diagonal and logical viewport
   dimensions are distinct, and neither requirement establishes that help
@@ -92,14 +92,15 @@ undecided.
   continuation on 2026-12-19.
 - On 2026-12-19 the user reiterated, “if help can not fit: do not show.”
   This is reaffirmation of the already-approved no-safe-fit outcome, not a new
-  presentation choice. It does not settle unavailable-help feedback or approve
-  the draft safe-fit oracle. The user also requested continuation of
-  independent test-first work. An internal lifecycle/state test can be
-  separated from those open product decisions when it uses externally supplied
-  preclassified safe/unsafe results, tests cancellation and stale-completion
-  rejection, and makes no geometry, rendering, or unavailable-status
-  assertion. This does not clarify the specification or unblock user-visible
-  integration.
+  presentation choice and does not approve the draft safe-fit oracle.
+  The user subsequently explicitly directed, “please do not bother about this
+  edge case,” and required no further questions for detailed fit thresholds,
+  optional unavailable-help status or speculative edge-case approvals.
+- Engineering should omit optional unavailable-help feedback and implement the
+  simplest reasonable fit check consistent with right, then left, then below,
+  keeping help closed and preserving validation when it cannot fit. This
+  direction removes that edge case from the approval gate; it does not make
+  the former detailed oracle approved or introduce a feedback requirement.
 - Follow-up repository review on 2026-12-19 found that this permission is
   conditional: no existing production help request/completion ingress or
   dialog-instance identity survives child recreation. A synthetic reducer test
@@ -118,24 +119,21 @@ undecided.
   errors and About content visible. The Yes/No view uses the prepared local
   copy source; this is not evidence that content moved or icons were
   implemented.
-- That classification approval does not settle unavailable-help feedback:
-  neither showing nor omitting a status is approved. It does not define or
-  approve safe-fit geometry. No 1280 x 720 fit behavior is inferred.
-- A new [draft safe-fit oracle](./ux-proposal.md#draft-safe-fit-oracle--explicit-approval-required)
-  proposes actual-viewport, clipped content-relative validation comparisons,
-  non-overlapping panels, reachable pinned actions, and a focusable scroll
-  region showing at least one complete rendered line of actual help. It also
-  proposes how to compare after scrolling and unavoidable viewport-only
-  clipping after resize. These are recommendations requiring explicit user
-  approval, not established thresholds, approved UX, implementation evidence
-  or a decision on unavailable-help feedback.
+- That classification approval did not settle unavailable-help feedback or
+  approve safe-fit geometry. The subsequent engineering-default direction is
+  recorded above. No 1280 x 720 fit behavior is inferred.
+- The former [draft safe-fit oracle](./ux-proposal.md#draft-safe-fit-oracle--explicit-approval-required)
+  remains unapproved and is not a reusable fragment-level implementation
+  oracle. Detailed viewport thresholds, partial-line validation comparisons,
+  and optional unavailable-help feedback must not be asked for or treated as
+  separately approved requirements.
 - The UX proposal and SVG are design artifacts only, not screenshots or
   implementation evidence. The proposal records the approved fallback and
-  too-small/unsafe-fit exception, leaves feedback undecided, and identifies
-  feasibility and screen-reader risks. User-visible help behavior remains
-  gated on the open feedback decision and applicable specification and UX
-  approvals. The isolated placement selector described below is not blocked
-  by that feedback decision.
+  too-small/unsafe-fit exception and identifies
+  feasibility and screen-reader risks. Core user-visible help behavior has
+  sufficient approval to proceed; detailed mechanics remain implementation
+  verification items. The isolated placement selector described below is
+  independently green and not blocked by optional feedback or the old oracle.
 - Constitution v3.2.0, amended in commit `09a3b0e`, requires a minimum
   physical screen diagonal of 17 inches and support for 1280 x 720
   logical-pixel application viewports and larger on both native Windows and
@@ -149,17 +147,17 @@ undecided.
 
 | Milestone or criterion | Evidence | Outcome |
 |------------------------|----------|---------|
-| Requirements agreed | User explicitly approved the scope and acceptance outcomes on 2026-12-19, including the right/left/stacked-below placement fallback and not showing help when no safe layout fits without hiding validation. Unavailable-help feedback and help safe-fit geometry remain undecided. Constitution v3.2.0, amended in commit `09a3b0e`, separately requires a minimum 17-inch physical screen diagonal and support for 1280 x 720 logical-pixel viewports and larger on both targets; neither defines help fit. See [Approval](./spec.md#approval). | pass — except unresolved feedback decision |
-| Specification consistency review | Updated [spec.md](./spec.md) to state the approved fallback, too-small/validation exception, independent AC-3/SC-003 scenario, unresolved feedback choice, and approval evidence. The feedback recommendation in the specification is not approval. | pass for recorded scope — full clarification and UX/product gates remain |
-| User UX approval | User explicitly approved the UX proposal as discussed on 2026-12-19, including the recorded right/left, dismissal, invalid-Save and scrolling clarifications. The stacked-below fallback was not part of that earlier approval and was approved separately in the subsequent scope refinement recorded in [spec.md](./spec.md#approval). | pass — discussed UX only; separate scope refinement recorded |
-| UX proposal and illustration | [ux-proposal.md](./ux-proposal.md) records right, left, then stacked-below behavior; visible validation and a usable/dismissible panel; too-small and resize closure; and unresolved feedback. [help-proposal.svg](./help-proposal.svg) describes the approved placement order and non-overlay/no-safe-fit behavior. | pass for bounded proposal; feedback and applicable UX approval remain open |
+| Requirements agreed | User explicitly approved the scope and acceptance outcomes on 2026-12-19, including the right/left/stacked-below placement fallback and not showing help when no safe layout fits without hiding validation. Optional unavailable-help feedback is omitted, and no detailed safe-fit oracle is approved. Constitution v3.2.0, amended in commit `09a3b0e`, separately requires a minimum 17-inch physical screen diagonal and support for 1280 x 720 logical-pixel viewports and larger on both targets; neither defines help fit. See [Approval](./spec.md#approval). | pass for core scope; no optional feedback gate |
+| Specification consistency review | Updated [spec.md](./spec.md) to state the approved fallback, too-small/validation exception, independent AC-3/SC-003 scenario, omitted optional feedback, and approval evidence. The former feedback recommendation and detailed oracle are not approval. | pass for recorded scope; engineering verification remains |
+| User UX approval | User explicitly approved the core UX proposal on 2026-12-19, including right/left, dismissal, invalid-Save and scrolling behavior. The stacked-below fallback was approved in the subsequent scope refinement recorded in [spec.md](./spec.md#approval). | pass for core UX; detailed mechanics are implementation verification |
+| UX proposal and illustration | [ux-proposal.md](./ux-proposal.md) records right, left, then stacked-below behavior; visible validation and a usable/dismissible panel; too-small and resize closure; and omitted optional feedback. [help-proposal.svg](./help-proposal.svg) describes the approved placement order and non-overlay/no-safe-fit behavior. | pass for bounded proposal; old draft oracle is not approved |
 | Constitutional target support | Constitution v3.2.0, amended in commit `09a3b0e`, requires a 17-inch minimum physical screen diagonal and 1280 x 720-or-larger logical-pixel viewport support on both native Windows and browser. Feature-specific verification has not been performed on either target; record each target's physical diagonal separately from its logical viewport. Neither requirement establishes help safe-fit. | not tested; verify both targets; no help-fit claim |
 | Illustration format | PowerShell XML parsing and SVG root/namespace check passed for the revised illustration. | pass |
-| Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
-| UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. The isolated pure selector over already-classified candidates (right, left, below, or none) is UX-unambiguous: it does not define geometry, render/change UI, or decide unavailable-help feedback. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | no UX blocker for the isolated selector; user-visible implementation gates remain |
-| User reaffirmation and independent lifecycle-test gate | On 2026-12-19 the user reiterated, “if help can not fit: do not show,” reaffirming the previously approved no-safe-fit outcome. This is not a new presentation choice and does not settle unavailable-help feedback or approve the draft safe-fit oracle. The user requested continuation of independent test-first work. An internal lifecycle/state test using externally supplied safe/unsafe classifications and checking cancellation/stale-completion handling does not require either open decision if it makes no geometry, rendering or status assertion. No code/tests are included in this documentation update. | independent bounded test-first work is not blocked; specification clarification and user-visible integration remain gated |
-| Stage 2 safe-fit clarification | [Draft oracle](./ux-proposal.md#draft-safe-fit-oracle--explicit-approval-required) specifies proposed measurable fit, partial-validation preservation, minimum readable content and resize comparison; records conservative rejection and viewport-only clipping tradeoffs. No feasibility or target verification performed. | **draft; explicit user approval required** — feedback still undecided |
-| Stage 3 architecture approval and maintenance | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. This narrow documentation maintenance preserves that approval and the no-safe-fit behavior, records the amended constitutional verification requirements, and distinguishes the independently specified selector from fit classification. No incompatibility or new meaningful architecture decision has been identified. Feedback remains unresolved; geometry, event, focus and accessibility feasibility remain unverified. | approval preserved; implementation gates and target verification remain |
+| Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior. Optional unavailable-help feedback is now omitted, and the former detailed oracle is not a gate. Presentation feasibility remains for implementation and verification. | bounded architecture approved; implementation proceeds with engineering defaults |
+| UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. The isolated pure selector over already-classified candidates (right, left, below, or none) is UX-unambiguous and does not define geometry or feedback. Placement feasibility, event/focus behavior and native/browser screen-reader support remain engineering verification items. | no residual product blocker; implementation and verification remain |
+| User reaffirmation and implementation direction | On 2026-12-19 the user reiterated “if help can not fit: do not show,” then directed that detailed fit thresholds, optional status and speculative edge-case approvals need not be pursued. Independent test-first and implementation work may proceed without that old oracle or feedback. | implementation direction recorded; no approval of the old oracle or feedback behavior |
+| Stage 2 safe-fit clarification | The former [draft oracle](./ux-proposal.md#draft-safe-fit-oracle--explicit-approval-required) specified a speculative measurable fit and validation/resize comparison. The user explicitly directed that detailed thresholds and optional unavailable-help feedback need not be pursued. | **old draft unapproved; not a gate** — omit optional feedback and use a simple fit implementation |
+| Stage 3 architecture approval and maintenance | User explicitly approved [architecture.md](./architecture.md) on 2026-12-19. This update preserves that approval and the no-safe-fit behavior, omits optional feedback, and distinguishes the independently specified selector from detailed fit classification. No incompatibility or new meaningful architecture decision has been identified. Geometry, event, focus and accessibility feasibility remain engineering verification items. | approval preserved; implementation and target verification remain |
 | Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
 | Stage 5 selector green | Replaced the stub with the production-compiled pure selector, without wiring a dialog. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` passed: 1 passed, 192 filtered out; `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193 passed; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder` passed; `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed after formatting the selector. See [test-first.md](./test-first.md). | **green** — isolated policy only; no help UI or integration evidence |
 | Stage 6 selector review | The code-reviewer reviewed commit `564fc96` against its parent and reran the targeted selector test: 1 passed. No high-confidence correctness findings. Iced routing, Tasks, modal isolation and transactional behavior were not applicable to this isolated unwired selector. | pass — bounded selector review only |
@@ -169,36 +167,20 @@ undecided.
 | Stage 6 Yes/No copy review | The code-reviewer reviewed commit `4d0db51` against its parent and reran `cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order`: 1 passed. No correctness findings; copy, widget order and styling match the prior source, and validation, events and Tasks were unchanged. Native/browser rendered behavior was not verified. | pass — bounded copy-preparation review only |
 | Lifecycle slice feasibility review | Repository inspection found no existing help request/completion ingress or persistent dialog-instance identity for a lifecycle state test to exercise. Definitions dialogs and nested settings states are recreated, while their current event routes identify only the event/dialog type. See the lifecycle gate review in [architecture.md](./architecture.md). | no production-connected lifecycle slice identified; no controller/test added |
 
-**Next Gate**: Do not add a disconnected lifecycle controller or test. A
-production-connected lifecycle slice first needs a concrete help
-request/completion ingress and an instance-identity owner that survives dialog
-recreation; the current dialog routes and state do not provide either. For
-user-visible integration, obtain an explicit decision on the proposed
-measurable safe-fit oracle and its validation/resize tradeoff; separately
-resolve unavailable-help feedback and the applicable specification and UX
-gates. No help text was migrated, and no icon, mutable help state,
-routing/effect behavior or feedback decision was added.
-The source test does not establish rendered behavior; native and browser
-visual verification remains outstanding. This step does not create a plan
-or tasks.
+**Next Gate**: Implementation planning and test-first execution may proceed.
+Create the implementation plan and tasks, preserving the approved inventory,
+right/left/below placement, no-safe-fit closure, validation, pointer/keyboard
+access and existing behavior. Use reasonable engineering defaults rather than
+the former detailed oracle or optional unavailable-help feedback. No plan or
+tasks have been created or claimed by this documentation update.
 
-User-visible UI integration remains gated: neither showing nor omitting
-unavailable-help feedback is approved, safe-fit geometry and usable-panel
-criteria are not approved, and placement feasibility/accessibility remain
-unverified. The inventory distinctions must remain exact: migrate the
-approved instructional text in Attributes and Yes/No, Choice, Integer, Number
-and Date settings; preserve the conditional Date custom-format behavior; and
-exclude the entire removal confirmation, About, value editors, inline
-Text/Currency settings and native file-picker/import UI. The reviewed selector
-is green and production-compiled but not wired to an event or dialog; it does
-not classify candidates, define safe-fit geometry, render or change UI, or
-decide unavailable-help feedback. Plan created and Tasks created remain
-unchecked. The 17-inch minimum physical screen diagonal and 1280 x 720-or-
-larger logical viewport support on native Windows and browser are separate
-requirements; record the two measurements independently for each target.
-Feature-specific verification on either target has not been performed;
-neither requirement establishes help safe-fit; the new proposed oracle is not
-approved, and no verification pass is claimed. Approval evidence is recorded in
-[spec.md](./spec.md#approval); committed product scope evidence is
-7879a42d22892b58bf331859f18b353dbdf71d1a; the bounded architecture
-clarification was recorded in 413bdcf.
+Residual engineering gates are real verification gates, not unresolved product
+approvals: prove Iced/event/routing, resize and modal behavior; verify native
+and browser presentation; and run manual/accessibility checks. Record
+limitations rather than claiming unsupported behavior. Feature-specific
+verification has not been performed on either target. The 17-inch minimum
+physical screen diagonal and 1280 x 720-or-larger logical viewport support on
+native Windows and browser are separate requirements; record measurements
+independently. The former oracle remains unapproved and must not be adopted as
+an explicit threshold. The core UX and specification directions are treated as
+approved; no optional feedback behavior is approved or required.

@@ -8,9 +8,10 @@
 
 **Created**: 2026-12-19
 
-**Status**: Requirements and dialog-content classification agreed; independent
-lifecycle test-first work permitted; unavailable-help feedback and safe-fit
-geometry remain undecided; UI integration gated
+**Status**: Requirements, dialog-content classification, placement, no-fit
+behavior and core UX direction agreed; implementation may proceed using
+sensible engineering defaults. The speculative detailed fit oracle and optional
+unavailable-help feedback remain unapproved and are not implementation gates.
 
 **Input**: User request to move help content out of dialogs and expose it through a help icon.
 
@@ -183,8 +184,8 @@ not hidden in, or replaced by, the help.
   visible validation errors, or the viewport is too small to show such a
   panel, help MUST remain closed; if an open panel becomes unable to fit safely
   after a viewport change, it MUST close. The dialog, draft, and validation
-  errors MUST remain available and unchanged. The unavailable-help feedback
-  choice remains unresolved. Constitution v3.2.0 separately requires a
+  errors MUST remain available and unchanged. Optional unavailable-help
+  feedback is omitted; no status or message is required. Constitution v3.2.0 separately requires a
   minimum physical screen diagonal of 17 inches and support for 1280 x 720
   logical-pixel viewports and larger on both supported targets. These
   requirements do not define help-panel safe-fit geometry.
@@ -231,25 +232,26 @@ not hidden in, or replaced by, the help.
 
 ## Open UX questions
 
-- What exact dimensions, fit thresholds, and visual treatment should apply to
-  the approved right, left, and stacked-below placements?
+- Exact dimensions and visual styling may use the simplest reasonable
+  consistent implementation of the approved placement and interaction
+  behavior; no separate detailed threshold approval is required.
 - How can the approved dismissal, keyboard and focus behavior be realized
   consistently on supported targets?
 - How should the external presentation adapt to supported viewport sizes?
-- What concise, accessible feedback should be presented when no safe layout
-  fits? Recommendation for UX consideration: briefly explain that help is
-  unavailable at the current window size and suggest enlarging it. This is not
-  approved behavior. Safe-fit geometry remains undefined. Constitution
+- Optional unavailable-help status or explanatory feedback is not required.
+  The simple behavior is to keep help closed and preserve the dialog, draft,
+  and visible validation. This is an implementation decision to omit optional
+  feedback, not an approval of a status or message behavior. Constitution
   v3.2.0 separately requires a minimum physical screen diagonal of 17 inches
   and support for 1280 x 720 logical-pixel viewports and larger on both native
   Windows and browser targets; neither requirement establishes that help
   safely fits at those dimensions.
 
-These are deliberately left for UX specification. They do not change the
-approved requirement that help is external to the dialog, initially hidden,
-accessible by pointer and keyboard, and dismissible when a safe layout fits.
-The approved no-safe-fit exception and unresolved feedback choice are recorded
-above.
+These details may use the simplest reasonable consistent implementation.
+They do not change the approved requirement that help is external to the
+dialog, initially hidden, accessible by pointer and keyboard, and dismissible
+when a safe layout fits. The approved no-safe-fit exception is recorded above;
+optional unavailable-help feedback is omitted.
 
 ## Bounded architecture gate
 
@@ -257,34 +259,32 @@ On 2026-12-19, the user clarified that a bounded architecture proposal may
 proceed using the approved behavior: do not show help when no safe layout
 fits, and close it if an open panel becomes unsafe after a viewport change.
 No approved behavior is ambiguous enough to block that bounded proposal.
-The proposal must leave unavailable-help feedback as an unresolved product
-decision; it must not decide or implement a status, or imply that either
-showing or omitting feedback is approved.
+The proposal omits unavailable-help feedback rather than defining or approving
+a status or message.
 
-The feedback decision remains open for user-visible help behavior, as do the
-applicable specification and UX approval gates. The pure placement selector
+The applicable specification and core UX approval gates are complete. The pure placement selector
 is an independent requirements step: the approved right, left, below, then
 no-placement precedence is fully specified for candidates already classified
 as safe or unsafe. That isolated selector test and implementation do not
 decide feedback, render UI, measure geometry, or claim that a candidate
 actually fits, so the feedback decision does not block that step. This does
-not unblock later UI behavior or define a safe-fit threshold. Constitution
+not itself define later UI behavior or a safe-fit threshold. The user's later
+direction permits integration to proceed with reasonable engineering
+decisions. Constitution
 v3.2.0 requires both supported targets to support 1280 x 720 logical-pixel
 viewports and larger, separately from the minimum 17-inch physical screen
 diagonal; neither requirement establishes help safe-fit geometry.
 
 On 2026-12-19, the user reiterated, “if help can not fit: do not show.” This
-reaffirms the already-approved no-safe-fit outcome; it is not a new
-presentation choice and does not resolve unavailable-help feedback or approve
-the draft safe-fit oracle. Separately, the user requested continuation of
-independent test-first work. An internal lifecycle/state test can proceed
-without those unresolved decisions if it accepts only externally supplied,
-preclassified safe/unsafe results and exercises cancellation and rejection of
-stale completions. It must not measure or define geometry, render help or
-feedback, or assert whether unavailable-help status is shown or omitted. This
-bounded test work does not clarify the specification or unblock user-visible
-integration. No application code or tests are part of this documentation
-update.
+reaffirms the already-approved no-safe-fit outcome. The user later explicitly
+directed: “please do not bother about this edge case”; they do not require
+questions for detailed fit thresholds or optional unavailable-help status and
+do not want speculative edge-case approvals repeated. This direction does not
+approve or adopt the former draft safe-fit oracle. It authorizes reasonable
+engineering decisions for the simplest consistent implementation while
+preserving right, left, below placement and validation. Optional unavailable
+help feedback is omitted rather than specified or approved. Independent
+test-first work may use observable behavior and repository standards.
 
 ## Assumptions
 
@@ -317,8 +317,9 @@ update.
   left placement otherwise, and a separate stacked-below fallback when neither
   side fits. The user also explicitly approved keeping help closed when no
   arrangement fits without hiding visible validation (and not showing it when
-  the viewport is too small). The user did not approve any unavailable-help
-  feedback message or help safe-fit threshold; those decisions remain open.
+  the viewport is too small). The user did not approve an unavailable-help
+  feedback message or a detailed help safe-fit threshold. The implementation
+  omits optional feedback and uses a simple reasonable fit check.
   Constitution v3.2.0 separately requires a minimum 17-inch physical screen
   diagonal and native Windows/browser support for 1280 x 720 logical-pixel
   viewports and larger. Neither value is a help safe-fit threshold.
@@ -330,7 +331,16 @@ update.
 - On 2026-12-19, the user explicitly authorized a bounded architecture
   proposal despite the open feedback decision, without authorizing
   implementation or approving any feedback choice.
-- Neither showing nor omitting unavailable-help feedback is approved. Safe-fit
-  geometry is also not approved or defined. This content-classification
-  approval does not resolve either question or authorize user-visible UI
-  integration.
+- [x] Core UX presentation was explicitly approved on 2026-12-19; this remains
+  the approved interaction direction for right/left/below placement, external
+  help, pointer/keyboard access, dismissal, scrolling and validation
+  preservation.
+- [x] The user later explicitly directed that implementation should not be
+  blocked on detailed fit thresholds or optional unavailable-help feedback.
+  The implementation should choose a simplest reasonable safe-fit check and
+  omit optional feedback. This approval does not make the old draft oracle
+  approved or add a status/message requirement.
+- The former draft safe-fit oracle remains unapproved. It is superseded as an
+  approval gate and should not be reused as a speculative fragment-level oracle.
+- The 17-inch physical diagonal and 1280 x 720 logical-pixel viewport support
+  remain separate constitutional requirements; neither is a help-fit threshold.
