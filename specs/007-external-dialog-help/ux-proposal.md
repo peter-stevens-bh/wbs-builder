@@ -1,7 +1,7 @@
 # UX Proposal: external-dialog-help
 
-**Status:** Stage 2 UX proposal updated for approved placement/unsafe-fit behavior;
-unavailable-help feedback remains unapproved; architecture blocked
+**Status:** Approved behavior supports a bounded architecture proposal;
+unavailable-help feedback remains undecided; implementation not authorized
 
 **Feature:** [spec.md](./spec.md) · **Illustration:** [help-proposal.svg](./help-proposal.svg)
 
@@ -21,8 +21,14 @@ below elaborate that direction; their feasibility remains unverified.
 The subsequent scope refinement approved right placement, then left placement,
 then a separate stacked-below fallback if neither side fits. Help is required
 to stay closed if even that fallback cannot fit without hiding visible
-validation or if the viewport is too small. The illustration is not a
-screenshot or evidence of an implemented UI.
+validation or if the viewport is too small; an open panel closes if a viewport
+change makes it unsafe. The illustration is not a screenshot or evidence of
+an implemented UI.
+
+On **2026-12-19** the user authorized a bounded architecture proposal without
+deciding unavailable-help feedback. Neither showing nor omitting feedback is
+approved. This does not authorize implementation or constitute full UX or
+specification clarification.
 
 ## UX Outcome
 
@@ -171,20 +177,9 @@ clarification; it does not assert verified Iced or browser event support.
 - Re-evaluate placement when the viewport changes. If an open panel becomes
   unsafe, close it, retain the parent, draft and visible validation, and
   restore focus to `?` when available, otherwise the parent's safe target.
-- **Strictly unapproved product/UX recommendation:** if activation is blocked
-  and enough existing application-level space exists, present the concise text
-  **“Help unavailable. Enlarge the window to show help.”** in a non-modal,
-  non-obscuring live status area; do not move it into the dialog, change
-  dialog contents or create an overlay. Do not move focus to this feedback.
-  Announce the same text once through the existing live feedback mechanism
-  where supported. Because no feedback choice or minimum viewport is approved,
-  this is a recommendation only.
-- If literally no non-obscuring space exists for the message, show no
-  synthesized overlay or dialog addition. Leave help closed and the dialog
-  unchanged; an activation may be silently ineffective except for any
-  supported live-region announcement. It must not be inferred that all
-  viewports provide feedback. Feasibility and the exact live-region behavior
-  remain unverified.
+- Whether and how unavailable-help feedback is presented remains undecided,
+  including when space is extremely limited. Neither a status nor its absence
+  is an approved behavior. No minimum viewport is approved or assumed.
 
 ## Accessibility
 
@@ -201,11 +196,8 @@ clarification; it does not assert verified Iced or browser event support.
   scrolling to assistive technology. Semantics, announcements, focus handling
   and screen-reader access are **unverified** on native and browser targets;
   keyboard testing alone does not establish screen-reader support.
-- The unavailable-help feedback recommendation is a live status, not a dialog
-  control: it should not take focus or alter parent contents. It is
-  unapproved, including the suggested omission of visible feedback if
-  literally no safe space exists. It must not cover validation or actions or
-  become an overlay.
+- Accessible feedback when help is unavailable remains part of the unresolved
+  feedback decision; do not assume a visual or announced outcome.
 
 ## Manual Verification
 
@@ -234,18 +226,38 @@ Changing help wording, adding help to dialogs without it, changing parent
 validation or save semantics, implementation, architecture, and unverified
 claims of Iced or screen-reader support.
 
-## Remaining Approval Question
+## Bounded architecture and remaining gates
 
-The right/left/stacked-below placement and too-small/unsafe-fit closure are
-approved scope. No unavailable-help feedback format or minimum viewport is
-approved. The only remaining product/UX decision documented here is whether
-the recommendation to expose **“Help unavailable. Enlarge the window to show
-help.”** as a non-modal live status is acceptable, and what to do when literally
-no space exists for that status. There is no approved minimum viewport.
+The approved placement order, usable and dismissible separate panel,
+validation preservation, closed-on-no-safe-fit and resize closure provide
+observable outcomes for a bounded architecture proposal. It can evaluate
+AC-2 through AC-6 and AC-3/SC-003 without selecting feedback. No other UX
+conflict identified in this review blocks that bounded proposal.
 
-Do not begin architecture or implementation until this feedback decision is
-resolved. The layout and help behavior must remain independently evaluable
-against AC-2 through AC-6 and AC-3/SC-003.
+The proposal must leave unavailable-help feedback unresolved, including both
+activation and resize-closure cases; neither showing nor omitting it is
+approved. The feedback decision and applicable specification and UX approvals
+are gates before implementation. This review does not authorize implementation
+or mark the full UX or specification clarified. Exact dimensions, fit
+thresholds, visual treatment, and detailed event and focus handling remain
+unverified presentation work, not permission to change approved outcomes.
+
+## Feasibility and accessibility risks
+
+- Viewport measurement, preserving already-visible validation and pinned
+  actions, and independently scrolling a separate stacked panel need
+  feasibility checks on native and browser targets. An unsafe layout must
+  close or remain closed rather than obscure validation.
+- The proposed key-repeat suppression, single-click delivery, focus
+  containment/restoration and scroll-boundary behavior need target-specific
+  verification; browser or operating-system shortcuts may not be suppressible.
+  The user's approved dismissal, scrolling and initial-focus behavior remains
+  intact; detailed mechanics above are proposals, not verified support.
+- Screen-reader discovery, reading order, announcements, focus and access to
+  the external help region are unverified on both targets. Keyboard-only
+  tests cannot establish screen-reader support. Report limitations and return
+  any infeasible approved outcome for product/UX review rather than silently
+  weakening it.
 
 ## Reused patterns and limits
 

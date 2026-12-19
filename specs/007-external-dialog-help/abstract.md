@@ -60,32 +60,30 @@ validation, or the viewport is too small to show usable help, do not show it.
   cannot fit without hiding validation. The same safe-fit rule applies if an
   open panel becomes too large after a viewport change.
 - Unavailable-help feedback is still an unresolved material product/UX
-  decision. Recommend that UX consider a concise, accessible explanation that
-  help is unavailable at the current window size; no message is approved.
-  No minimum viewport is approved or assumed.
+  decision. Neither showing nor omitting feedback is approved, including on
+  resize closure. No minimum viewport is approved or assumed.
 - On 2026-12-19 the user clarified that architecture may proceed within the
   approved no-safe-fit behavior without deciding or implementing optional
   unavailable-help feedback. Neither showing nor omitting feedback is
   approved. This does not authorize implementation.
 - Existing help wording and meaning are to be preserved.
 - The UX proposal and SVG are design artifacts only, not screenshots or
-  implementation evidence. Stage 2 now records the approved fallback and
-  too-small/unsafe-fit exception and gives a strictly unapproved
-  unavailable-help feedback recommendation. The UX proposal's architecture
-  block predates the user's 2026-12-19 clarification and needs UX specialist
-  reconciliation. Implementation remains gated on the open feedback decision
-  and applicable specification and UX approvals.
+  implementation evidence. The proposal records the approved fallback and
+  too-small/unsafe-fit exception, leaves feedback undecided, and identifies
+  feasibility and screen-reader risks. Implementation remains gated on the
+  open feedback decision and applicable specification and UX approvals.
 
 ## Evidence and Next Gate
 
 | Milestone or criterion | Evidence | Outcome |
 |------------------------|----------|---------|
 | Requirements agreed | User explicitly approved the scope and acceptance outcomes on 2026-12-19, including the right/left/stacked-below placement fallback and not showing help when no safe layout fits without hiding validation. Unavailable-help feedback and any minimum viewport remain unapproved. See [Approval](./spec.md#approval). | pass — except unresolved feedback decision |
-| Specification consistency review | Updated [spec.md](./spec.md) to state the approved fallback, too-small/validation exception, independent AC-3/SC-003 scenario, unresolved feedback choice, and approval evidence. Reviewed the Stage 2 UX proposal and SVG for internal consistency; the feedback recommendation is not approval. | pass — UX/product gate remains |
+| Specification consistency review | Updated [spec.md](./spec.md) to state the approved fallback, too-small/validation exception, independent AC-3/SC-003 scenario, unresolved feedback choice, and approval evidence. The feedback recommendation in the specification is not approval. | pass for recorded scope — full clarification and UX/product gates remain |
 | User UX approval | User explicitly approved the UX proposal as discussed on 2026-12-19, including the recorded right/left, dismissal, invalid-Save and scrolling clarifications. The stacked-below fallback was not part of that earlier approval and was approved separately in the subsequent scope refinement recorded in [spec.md](./spec.md#approval). | pass — discussed UX only; separate scope refinement recorded |
-| UX proposal and illustration | [ux-proposal.md](./ux-proposal.md) now records right, left, then stacked-below behavior; visible validation and a usable/dismissible panel requirements; too-small and resize closure; and a strictly unapproved concise live-status recommendation. [help-proposal.svg](./help-proposal.svg) is updated to describe the approved placement order and non-overlay/no-safe-fit behavior. | pass for Stage 2 update; blocked for feedback approval |
+| UX proposal and illustration | [ux-proposal.md](./ux-proposal.md) records right, left, then stacked-below behavior; visible validation and a usable/dismissible panel; too-small and resize closure; and unresolved feedback. [help-proposal.svg](./help-proposal.svg) describes the approved placement order and non-overlay/no-safe-fit behavior. | pass for bounded proposal; feedback and applicable UX approval remain open |
 | Illustration format | PowerShell XML parsing and SVG root/namespace check passed for the revised illustration. | pass |
 | Bounded architecture clarification | On 2026-12-19 the user authorized a proposal based on the approved no-safe-fit behavior while leaving unavailable-help feedback unresolved. No approved behavior blocks that bounded proposal; presentation details and feasibility remain for subsequent design and verification. | bounded proposal may proceed; no implementation authorization |
+| UX reconciliation | Reviewed approved outcomes and [ux-proposal.md](./ux-proposal.md) against [spec.md](./spec.md) and dialog rules. No other UX conflict identified blocks a bounded proposal. Placement feasibility, event/focus behavior and native/browser screen-reader support remain unverified. | bounded proposal may proceed without deciding feedback; implementation gates remain |
 
 **Next Gate**: A bounded architecture proposal may proceed using the approved
 placement and no-safe-fit behavior. It must leave the feedback decision
@@ -95,4 +93,5 @@ decision on unavailable-help feedback and satisfy the applicable
 specification and UX approval gates. Specification clarified and UX
 presentation approved remain unchecked; no minimum viewport is approved or
 assumed. Approval evidence is recorded in [spec.md](./spec.md#approval);
-committed product scope evidence is 7879a42d22892b58bf331859f18b353dbdf71d1a.
+committed product scope evidence is 7879a42d22892b58bf331859f18b353dbdf71d1a;
+the bounded architecture clarification was recorded in 413bdcf.
