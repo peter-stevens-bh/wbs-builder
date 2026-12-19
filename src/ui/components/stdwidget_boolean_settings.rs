@@ -8,6 +8,13 @@ use iced::{Element, Task, color};
 
 pub(crate) const DEFAULT_INPUT_ID: &str = "boolean-settings-default";
 
+fn instructional_copy() -> [&'static str; 2] {
+    [
+        "Use Yes, No, true, false, 1, or 0; leave empty for no default.",
+        "Save stages these settings; save Attributes to apply them. Escape cancels.",
+    ]
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Default(String),
@@ -75,14 +82,11 @@ impl State {
 
     /// Builds the Boolean settings dialog and emits its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
+        let [default_instructions, save_instructions] = instructional_copy();
         let mut content = column![
             text("Yes/No settings").size(22).color(INK),
-            text("Use Yes, No, true, false, 1, or 0; leave empty for no default.")
-                .size(13)
-                .color(INK),
-            text("Save stages these settings; save Attributes to apply them. Escape cancels.")
-                .size(13)
-                .color(INK),
+            text(default_instructions).size(13).color(INK),
+            text(save_instructions).size(13).color(INK),
             stdwidget_dialog::text_field(
                 "Default",
                 "",
@@ -115,6 +119,17 @@ pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instructional_copy_preserves_existing_text_and_order() {
+        assert_eq!(
+            instructional_copy(),
+            [
+                "Use Yes, No, true, false, 1, or 0; leave empty for no default.",
+                "Save stages these settings; save Attributes to apply them. Escape cancels.",
+            ]
+        );
+    }
 
     #[test]
     fn default_is_validated_on_blur_and_revalidated_after_editing() {

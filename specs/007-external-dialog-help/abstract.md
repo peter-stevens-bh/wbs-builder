@@ -7,8 +7,9 @@
 **Feature Branch**: `007-external-dialog-help`
 
 **Status**: Requirements and inventory classification agreed; architecture
-approved; isolated selector test green; unavailable-help feedback and safe-fit
-geometry unresolved; UI integration gated
+approved; isolated selector and Yes/No copy-source tests green;
+unavailable-help feedback and safe-fit geometry unresolved; UI integration
+gated
 
 **Spec**: [spec.md](./spec.md)
 
@@ -96,7 +97,7 @@ undecided.
   preserve conditional Date custom-format content; exclude the removal
   confirmation in its entirety, About, value editors, inline Text/Currency
   settings and native file picker. Keep confirmation consequences, validation
-  errors and About content visible. The current source/UI remains unchanged;
+  errors and About content visible. The production view remains unchanged;
   this is an approval of classification, not evidence that content moved or
   icons were implemented.
 - That classification approval does not settle unavailable-help feedback:
@@ -134,17 +135,15 @@ undecided.
 | Stage 4 selector red | [test-first.md](./test-first.md) reconciles the isolated selector scope with remaining gates. At that stage `src/ui/components/stdwidget_dialog_help.rs` contained the focused precedence test and explicitly unimplemented stub, registered only for tests. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` compiled and ran: 0 passed, 1 failed, 192 filtered out, exit 101; the failure was the deliberate `placement selection is not implemented` panic. Only the first case reached the stub. No selector logic or UI was implemented at that stage. | **red** — executable intended failure; no integration evidence |
 | Stage 5 selector green | Replaced the stub with the production-compiled pure selector, without wiring a dialog. On 2026-12-19, `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder selects_first_safe_placement_in_approved_order` passed: 1 passed, 192 filtered out; `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder` passed: 193 passed; `$env:CARGO_INCREMENTAL='0'; cargo check --bin wbs-builder` passed; `$env:CARGO_INCREMENTAL='0'; cargo fmt --check` passed after formatting the selector. See [test-first.md](./test-first.md). | **green** — isolated policy only; no help UI or integration evidence |
 | Stage 6 selector review | The code-reviewer reviewed commit `564fc96` against its parent and reran the targeted selector test: 1 passed. No high-confidence correctness findings. Iced routing, Tasks, modal isolation and transactional behavior were not applicable to this isolated unwired selector. | pass — bounded selector review only |
-| Product/UX help inventory | On 2026-12-19 the user explicitly approved the classifications in [help-inventory.md](./help-inventory.md): move instructional text—including shortcuts and staged-save guidance—from Attributes and Yes/No, Choice, Integer, Number and Date settings to external help, preserving wording and conditional Date custom-format behavior. Exclude the entire removal confirmation, About, value editors, inline Text/Currency settings and native file picker. Keep confirmation consequences, validation errors and About content visible. Source/UI remains unchanged; no migration is claimed. | classification approved; implementation not performed |
+| Product/UX help inventory | On 2026-12-19 the user explicitly approved the classifications in [help-inventory.md](./help-inventory.md): move instructional text—including shortcuts and staged-save guidance—from Attributes and Yes/No, Choice, Integer, Number and Date settings to external help, preserving wording and conditional Date custom-format behavior. Exclude the entire removal confirmation, About, value editors, inline Text/Currency settings and native file picker. Keep confirmation consequences, validation errors and About content visible. The Yes/No view now uses a shared copy source; no content migration is claimed. | classification approved; migration not performed |
+| Stage 4 Yes/No copy-source red | On 2026-12-19, the user approved continuation for the bounded test-first step. `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder instructional_copy_preserves_existing_text_and_order` compiled and ran: 0 passed, 1 failed, 193 filtered out, exit 101; it failed at the deliberate `Boolean settings instructional copy source is not implemented` panic. The test defines the exact two strings and their order for a planned local source; the assertion has not yet compared them. The test-only stub and unchanged production view do not prove displayed text, view/source linkage, widget order, styling or layout. See [test-first.md](./test-first.md). | **red** — intentional stub; no extraction or rendered-view evidence |
+| Stage 5 Yes/No copy-source green | Replaced the stub with a production-compiled component-local immutable source and made the existing view use it. On 2026-12-19, the targeted test passed: 1 passed, 193 filtered out; component tests passed: 2 passed, 192 filtered out; binary tests passed: 194 passed. Formatting and diff whitespace checks passed. Exact commands and evidence limitations are in [test-first.md](./test-first.md). The source diff preserves the two inline widgets, their order, size, color and surrounding spacing; no rendered-view test or manual native/browser verification was performed. | **green** — copy preparation only; no UI migration |
 
-**Next Gate**: The inventory classification is approved. The smallest useful
-internal content-preparation step is to make the two existing Yes/No
-instructional strings in `stdwidget_boolean_settings.rs::State::view` a
-component-local immutable source used by the current view and, later, the
-external help view. A test-first contract checks the exact strings and order;
-the current inline rendering, order, style and layout remain unchanged. This
-step adds no UI, icon, mutable help state or routing/effect behavior, and does
-not choose unavailable-help feedback. It is an architecture recommendation,
-not evidence that Rust/tests changed or a plan/tasks were created.
+**Next Gate**: Review the bounded Yes/No copy-preparation step (Stage 6).
+No help text was migrated, and no icon, mutable help state, routing/effect
+behavior or feedback decision was added. The source test does not establish
+rendered behavior; native and browser visual verification remains
+outstanding. This step does not create a plan or tasks.
 
 User-visible UI integration remains gated: neither showing nor omitting
 unavailable-help feedback is approved, safe-fit geometry and usable-panel
