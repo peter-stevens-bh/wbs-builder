@@ -228,4 +228,32 @@ mod tests {
         closed.phase = HelpPhase::Closed;
         assert_eq!(state.test_snapshot(), closed);
     }
+
+    #[test]
+    fn invalid_save_closes_requested_help_and_preserves_draft_and_errors() {
+        let mut state = State::new(BooleanSettingsDraft {
+            default_value: "not a Yes/No value".into(),
+        });
+        assert!(matches!(state.update(Event::Blur), Outcome::None));
+        assert!(matches!(state.update(Event::Save), Outcome::None));
+
+        let before = state.test_snapshot();
+        assert_eq!(before.default_value, "not a Yes/No value");
+        assert!(before.touched);
+        assert!(before.error.is_some());
+        assert!(before.field_error.is_some());
+        assert!(matches!(
+            state.update(Event::Help(HelpEvent::Request)),
+            Outcome::None
+        ));
+        assert_eq!(state.test_snapshot().phase, HelpPhase::Checking);
+
+        assert!(matches!(state.update(Event::Save), Outcome::None));
+        let after = state.test_snapshot();
+        assert_eq!(after.default_value, before.default_value);
+        assert_eq!(after.touched, before.touched);
+        assert_eq!(after.error, before.error);
+        assert_eq!(after.field_error, before.field_error);
+        assert_eq!(after.phase, HelpPhase::Closed);
+    }
 }

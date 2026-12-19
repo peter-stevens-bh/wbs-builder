@@ -4,8 +4,9 @@
 **Branch:** `007-external-dialog-help`
 **Status:** Historical test-first record. Stage 5 Yes/No copy-source test and
 the isolated selector are green; neither implements user-visible help. T-01's
-Boolean request/close lifecycle is now green but remains unwired to visible
-help. The former gate language below is superseded by the approved
+Boolean request/close lifecycle is green for those events but remains unwired
+to visible help; a newly identified invalid-Save regression is red and
+unresolved. The former gate language below is superseded by the approved
 implementation direction and production-connected plan in [plan.md](./plan.md).
 
 ## Scope and evidence boundary
@@ -190,10 +191,31 @@ while retaining the existing inline text-widget construction.
   lifecycle is partial and unwired; T-02 separately proves visible measured
   composition and fit.
 
-**Next step:** T-02 is the next independent implementation step: measured
-viewport composition and the actual Yes/No control/panel. Preserve the
-separate evidence boundary; do not infer rendering or fit from this passing
-state/routing test.
+## T-01 review finding — invalid Save with requested help (red)
+
+- **P2:** A Boolean `Help(Request)` followed by invalid `Save` leaves the
+  phase `Checking`, contrary to the approved invalid-Save behavior in
+  [ux-proposal.md](./ux-proposal.md) and [architecture.md](./architecture.md).
+  Existing Request/Close tests do not cover this sequence.
+- **Test:** `src/ui/components/stdwidget_boolean_settings.rs`,
+  `invalid_save_closes_requested_help_and_preserves_draft_and_errors`.
+  The real component is given an invalid default, blurred and saved to
+  establish touched state and both errors. After Request and another Save,
+  it asserts `Outcome::None`, the unchanged draft, touched state and both
+  existing errors, then expects `Closed`.
+- **Observed red (2026-12-19):** PowerShell
+  `$env:CARGO_INCREMENTAL='0'; cargo test --bin wbs-builder invalid_save_closes_requested_help_and_preserves_draft_and_errors`
+  compiled and ran: 0 passed, 1 failed, 196 filtered out, exit 101.
+  The outcome and preservation assertions completed; the phase assertion
+  failed with actual `Checking` versus expected `Closed`. No production fix
+  has been made.
+- **Other checks:** `cargo fmt --check` and `git diff --check` passed, exit 0.
+  No broader suite or manual verification was run for this red stage.
+
+**Next step:** Resolve the invalid-Save red before treating the lifecycle as
+complete. T-02 remains the separate measured viewport composition and visible
+Yes/No help slice; the passing Request/Close test does not prove rendering
+or fit.
 
 ## Later focused test map
 
@@ -209,7 +231,7 @@ geometry from arbitrary constants.
 | Request and dismissal | Component/widget tests for pointer and keyboard request, external placement, and Close/dismissal. Assert help visibility changes, non-help dialog contents and draft do not, and the same dialog-specific help is shown. Runtime event capture and single-delivery behavior need supported-target verification. | AC-2, AC-4, AC-5 |
 | Visible validation / untouched invalid | Establish an actual visible error through the existing dialog validation path before requesting help; assert the same error remains visible and unchanged while help opens or is dismissed. Include an untouched required field that becomes invalid on whole-draft Save only where that is the existing contract; do not silently make it “touched.” | AC-3, AC-6 |
 | Correction | With a visible validation error, correct the source field through its normal edit/blur path; assert existing validation clears or updates normally and help neither restores a stale error nor changes the draft. Also verify help does not suppress dependent revalidation. | AC-2, AC-6 |
-| Cancel and staged edits | App-level Save/Cancel test with an unsaved draft and help requested: dismissing help alone does not commit or discard; parent Cancel retains its current semantics and original domain data remains unchanged. Invalid Save closes help only if the approved UX path is implemented, retains draft/errors, and leaves parent focus/error handling in control. | AC-3, AC-5, AC-6 |
+| Cancel and staged edits | App-level Save/Cancel test with an unsaved draft and help requested: dismissing help alone does not commit or discard; parent Cancel retains its current semantics and original domain data remains unchanged. Invalid Save must close help, retain draft/errors, and leave parent focus/error handling in control. | AC-3, AC-5, AC-6 |
 | No safe fit | Use the production fit decision; assert activation leaves help closed and preserves dialog, draft, and visible validation. Make no assertion about optional feedback. | AC-3, AC-6, SC-003 |
 | Stale measurement/result | Not applicable to the selected synchronous `Widget::layout` design: it has no completion event or stale result. If a later change introduces delayed work, add success/failure-after-close/reopen tests with a real active-child guard. | AC-2, AC-3, AC-6 |
 | Resize while open | Automated routing test closes requested/open help on the real resize path; actual layout test independently proves an unsafe current candidate draws no panel. Assert parent/draft/errors remain. This is not a stale-geometry completion test. | AC-3, AC-6, SC-003 |
@@ -275,8 +297,9 @@ policy; it does not establish UI fit. The Yes/No red-to-green extraction is
 copy preparation only. Neither step establishes a new event-to-root path or
 help UI. The former instruction to wait for feedback or further detailed
 fit approval is superseded: the user authorized proceeding with engineering
-defaults. Follow [plan.md](./plan.md) and [tasks.md](./tasks.md), beginning
-with the actual Yes/No request ingress and visible external panel.
+defaults. Follow [plan.md](./plan.md) and [tasks.md](./tasks.md); the actual
+Yes/No request ingress is partial, invalid-Save closure is red, and the
+visible external panel remains unimplemented.
 
 The selector green result must not be reported as proof of end-to-end
 placement, no-safe-fit UI, feedback behavior, resize safety, or accessibility.

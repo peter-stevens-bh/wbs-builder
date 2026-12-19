@@ -9,7 +9,8 @@
 **Status**: Requirements, inventory classification and core UX direction agreed;
 architecture approved; implementation plan and task list created; isolated
 selector and Yes/No copy-source tests green. The T-01 Boolean request/close
-lifecycle now passes its production-route and component tests. This is a
+lifecycle passes its Request/Close production-route and component tests, but
+the P2 invalid-Save closure regression is red and unresolved. This is a
 partial, unwired lifecycle only: no visible help control, panel, measured fit,
 or user-visible help has been implemented.
 The former detailed safe-fit oracle is historical, unapproved and not a gate.
@@ -48,6 +49,19 @@ detailed safe-fit oracle is approved or required.
 - [ ] Integration verified
 - [ ] Manual verification completed
 
+## T-01 review finding (2026-12-19)
+
+The approved invalid-Save behavior closes help while preserving the draft and
+errors. The Boolean owner instead remains `Checking` after Request and invalid
+Save (P2). The focused component test
+`invalid_save_closes_requested_help_and_preserves_draft_and_errors` compiled
+and failed at `Checking` versus `Closed` after its `Outcome::None` and
+draft/error preservation assertions passed: 0 passed, 1 failed, 196 filtered
+out, exit 101. The exact command and full red-stage evidence are in
+[test-first.md](./test-first.md). No production fix or manual verification
+was performed; the existing Request/Close green results remain limited to
+those transitions.
+
 ## Engineering resolution of T-02 layout blocker (2026-12-19)
 
 The viewport-only approach remains invalid, but an implementable Iced 0.14
@@ -67,7 +81,7 @@ constraints, render/event order, nested modal barrier, and focus/Task routing
 are recorded in [architecture.md](./architecture.md). This resolves the
 design blocker only. The composite, interaction behavior, resize delivery,
 and native/browser checks remain unimplemented and unverified. T-01 is green
-for its real Request/Close state-routing boundary (`Closed` → `Checking` →
+only for its tested Request/Close state-routing boundary (`Closed` → `Checking` →
 `Closed`) without asserting geometry. T-02 must separately prove actual
 placement with production Elements and layout tests; no async counter is
 needed for synchronous layout.
@@ -235,8 +249,8 @@ layout. This design resolution does not claim layout, native/browser or
 accessibility verification. No async request counter is needed unless a real
 delayed effect is added later.
 
-**Next Step**: T-02 is the next implementation slice: measured viewport
-composition and production Yes/No control/panel. Keep the T-01 lifecycle
+**Next Step**: Resolve the T-01 invalid-Save regression; T-02 is the separate
+measured viewport composition and production Yes/No control/panel slice. Keep the T-01 lifecycle
 evidence distinct from rendering and fit evidence. Do not start another slice
 until the agreed step is authorized; do not infer fit from a viewport threshold
 or claim feature completion.
