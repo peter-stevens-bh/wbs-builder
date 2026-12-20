@@ -853,6 +853,78 @@ mod tests {
     }
 
     #[test]
+    fn measured_composite_concurrent_touch_releases_stay_with_pressed_control() {
+        let run = |release_close_on_save: bool| {
+            let mut composite = interaction_composite();
+            let mut tree = Tree::new(&composite);
+            let node = interaction_node(&mut composite, &mut tree, Size::new(1600.0, 900.0));
+            let mut layouts = Layout::new(&node).children();
+            let parent = layouts.next().unwrap();
+            let child = layouts.next().unwrap();
+            let help = layouts.next().unwrap();
+            let save = help_controls(child).2.center();
+            let close = help_controls(help).2.center();
+            assert!(child.bounds().contains(save));
+            assert!(help.bounds().contains(close));
+            assert!(!child.bounds().contains(close));
+            assert!(!help.bounds().contains(save));
+            assert!(parent.bounds().contains(save));
+
+            let mut messages = Vec::new();
+            let mut snapshots = Vec::new();
+            for event in [
+                touch::Event::FingerPressed {
+                    id: touch::Finger(1),
+                    position: save,
+                },
+                touch::Event::FingerPressed {
+                    id: touch::Finger(2),
+                    position: close,
+                },
+                // The child gesture ends before the later help gesture.
+                touch::Event::FingerLifted {
+                    id: touch::Finger(1),
+                    position: save,
+                },
+                touch::Event::FingerLifted {
+                    id: touch::Finger(2),
+                    position: if release_close_on_save { save } else { close },
+                },
+            ] {
+                assert!(send_interaction(
+                    &mut composite,
+                    &mut tree,
+                    &node,
+                    Event::Touch(event),
+                    mouse::Cursor::Available(save),
+                    &mut messages,
+                ));
+                snapshots.push(messages.clone());
+            }
+            snapshots
+        };
+
+        assert_eq!(
+            (run(false), run(true)),
+            (
+                vec![
+                    vec![],
+                    vec![],
+                    vec![Interaction::ChildSave],
+                    vec![Interaction::ChildSave, Interaction::HelpClose],
+                ],
+                vec![
+                    vec![],
+                    vec![],
+                    vec![Interaction::ChildSave],
+                    vec![Interaction::ChildSave],
+                ],
+            ),
+            "each contact must finish its own gesture; releasing the help contact over Save must not cause a phantom Save"
+        );
+    }
+
+    #[test]
     fn measured_composite_clipped_click_does_not_activate_and_release_clears_press() {
         let mut composite = interaction_composite();
         let mut tree = Tree::new(&composite);

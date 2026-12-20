@@ -13,7 +13,8 @@ T-02 measured-layout slice now selects and measures real panel nodes, draws
 the help Element only when its reading area and pinned Close action fit, and
 has layout/draw tests. A subsequent bounded `update` slice delegates to
 visible help and the active child, respects capture, blocks lower parent
-pointer input and skips suppressed help. Real widget routing tests now pass.
+pointer input and skips suppressed help. Earlier real-widget routing tests passed;
+the concurrent-touch regression below is red.
 The component remains unwired: no visible help control, live application
 composition or user-visible help has been implemented.
 The former detailed safe-fit oracle is historical, unapproved and not a gate.
@@ -21,6 +22,12 @@ Optional unavailable-help feedback is omitted as an engineering default, not a
 separately user-approved status behavior. Implementation may use the simplest
 reasonable fit decision while preserving right/left/below placement and
 validation.
+
+**New P2 review finding (2026-12-20):** Concurrent touch contacts on child
+Save and external help Close can misroute releases, including a phantom Save.
+A focused real-widget regression is red; see [test-first.md](./test-first.md).
+The next engineering change should fix this together with the full visible
+Yes/No vertical slice, not stop at another standalone scaffold.
 
 **Spec**: [spec.md](./spec.md)
 

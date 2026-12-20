@@ -2,7 +2,7 @@
 
 **Status:** T-01's Boolean Request/Close tests and P2 invalid-Save closure
 regression pass; the fix passed review. T-02's measured layout/draw and
-bounded real-widget event-delegation slices are green but remain unwired;
+bounded real-widget event-delegation tests previously passed but remain unwired;
 they are not visible help or feature completion. Live viewport composition,
 complete interaction semantics and user-facing behavior remain pending.
 Task order is dependency order.
@@ -10,15 +10,21 @@ Task order is dependency order.
 The code-reviewer found no correctness findings in the measured layout/draw
 slice and reran its six focused tests. A subsequent scoped review of the
 event-delegation code found no high-confidence correctness bugs before the
-final supplemental tests, clipped-press focus fix and documentation; final
-diff review is the next gate, not permission to start the next stage.
+final supplemental tests, clipped-press focus fix and documentation. A later
+review identified the concurrent-touch P2 below.
+
+**P2 touch regression (2026-12-20):** Save and Close can both be pressed by
+different contacts, but help can consume the child's release; a later release
+can cause a phantom Save. The real-composite regression is red (details in
+[test-first.md](./test-first.md)). Engineering should fix it as part of the
+next full visible Yes/No vertical slice, rather than another scaffolding stop.
 
 ## Task index
 
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Request/Close and invalid-Save closure green; P2 fix reviewed; UI/layout absent |
-| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Layout/draw and bounded real-widget delegation green; unwired; final review, viewport/operation/overlay/Task and dismissal integration pending |
+| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Unwired; concurrent-touch P2 regression red; visible slice and integration pending |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |

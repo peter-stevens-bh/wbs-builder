@@ -10,6 +10,31 @@ The former gate language below is superseded by the approved
 implementation direction and production-connected plan in [plan.md](./plan.md).
 The T-02 interaction-routing reds recorded below are now green for a bounded,
 unwired production `update` slice; no live application composition changed.
+The later concurrent-touch regression below is red.
+
+## Concurrent-touch P2 review regression (2026-12-20)
+
+`ui::components::stdwidget_dialog_help::tests::measured_composite_concurrent_touch_releases_stay_with_pressed_control`
+uses the real composite, real child Save and help Close buttons, and Shell.
+Two contacts press Save then Close; Save is lifted first. It checks messages
+after every event, both when Close is lifted over Close and when that contact
+is lifted over Save. The latter must not cause a phantom Save.
+
+With `CARGO_INCREMENTAL=0`, the exact command was:
+
+```text
+cargo test --bin wbs-builder ui::components::stdwidget_dialog_help::tests::measured_composite_concurrent_touch_releases_stay_with_pressed_control -- --exact
+```
+
+**Observed red:** 0 passed, 1 failed, 211 filtered out; exit 101.
+Actual message snapshots were `([[], [], [], []], [[], [], [], [ChildSave]])`;
+expected were `([[], [], [ChildSave], [ChildSave, HelpClose]],
+[[], [], [ChildSave], [ChildSave]])`. The help contact consumes the first
+release and, when lifted over Save, causes Save on the wrong contact.
+An initial run using an unqualified name with `--exact` selected zero tests;
+it is not evidence of a pass. No production fix or visible slice is claimed.
+The next engineer should fix the finding and implement the full visible
+Yes/No vertical slice together.
 
 ## Scope and evidence boundary
 
