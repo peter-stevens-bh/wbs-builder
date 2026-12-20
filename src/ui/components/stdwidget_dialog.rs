@@ -225,7 +225,6 @@ impl<Message: Clone + 'static, Renderer: TextRenderer> Widget<Message, Theme, Re
         let can_change_focus = matches!(
             event,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                | Event::Touch(iced::touch::Event::FingerPressed { .. })
                 | Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Named(keyboard::key::Named::Escape),
                     ..
@@ -343,7 +342,7 @@ pub(crate) fn observe_blur<'a, Message: Clone + 'static, Renderer: TextRenderer 
     })
 }
 
-pub(crate) fn text_field<Message: Clone + 'static>(
+pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'static>(
     label: &'static str,
     placeholder: &'static str,
     value: &str,
@@ -351,7 +350,7 @@ pub(crate) fn text_field<Message: Clone + 'static>(
     on_input: fn(String) -> Message,
     on_blur: Message,
     error: Option<&str>,
-) -> Element<'static, Message> {
+) -> Element<'static, Message, Theme, Renderer> {
     let invalid = error.is_some();
     let input = text_input(placeholder, value)
         .id(id)
@@ -401,6 +400,7 @@ struct FocusableAction<'a, Message, Renderer: TextRenderer> {
     content: Element<'a, Message, Theme, Renderer>,
     on_press: Message,
     id: Option<widget::Id>,
+    expose_content: bool,
 }
 
 impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
@@ -441,7 +441,7 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
         &mut self,
         tree: &mut Tree,
         layout: Layout<'_>,
-        _renderer: &Renderer,
+        renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
         operation.focusable(
@@ -449,6 +449,16 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
             layout.bounds(),
             tree.state.downcast_mut::<ActionFocus>(),
         );
+        if self.expose_content {
+            operation.traverse(&mut |operation| {
+                self.content.as_widget_mut().operate(
+                    &mut tree.children[0],
+                    layout,
+                    renderer,
+                    operation,
+                );
+            });
+        }
     }
 
     fn update(
@@ -464,7 +474,6 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
     ) {
         let press = match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => cursor.position(),
-            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => Some(*position),
             _ => None,
         };
         if let Some(point) = press {
@@ -591,6 +600,21 @@ pub(crate) fn focusable_control_with_id<
         content,
         on_press: message,
         id,
+        expose_content: false,
+    })
+}
+
+/// A focusable reading surface which still exposes scrolling operations.
+pub(crate) fn focusable_reading<Message: Clone + 'static, Renderer: TextRenderer + 'static>(
+    content: Element<'static, Message, Theme, Renderer>,
+    on_space: Message,
+    id: &'static str,
+) -> Element<'static, Message, Theme, Renderer> {
+    Element::new(FocusableAction {
+        content,
+        on_press: on_space,
+        id: Some(widget::Id::new(id)),
+        expose_content: true,
     })
 }
 
@@ -601,9 +625,20 @@ pub(crate) fn panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
     content: impl Into<Element<'a, Message, Theme, Renderer>>,
     actions: impl Into<Element<'a, Message, Theme, Renderer>>,
 ) -> Element<'a, Message, Theme, Renderer> {
+    let reading = scrollable(content).width(Fill).height(Length::Shrink);
+    reading_panel(scope, width, max_height, reading, actions)
+}
+
+pub(crate) fn reading_panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+    scope: &'static str,
+    width: f32,
+    max_height: f32,
+    reading: impl Into<Element<'a, Message, Theme, Renderer>>,
+    actions: impl Into<Element<'a, Message, Theme, Renderer>>,
+) -> Element<'a, Message, Theme, Renderer> {
     container(
         column![
-            container(scrollable(content).width(Fill).height(Length::Shrink)).max_height(
+            container(reading.into()).max_height(
                 (max_height
                     - f32::from(DIALOG_PADDING) * 2.0
                     - DIALOG_SECTION_SPACING

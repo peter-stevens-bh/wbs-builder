@@ -1,6 +1,20 @@
 # Implementation tasks — external dialog help
 
-**Status:** T-01's Boolean Request/Close tests and P2 invalid-Save closure
+**Current correction (2026-12-20):** The subsequent cleanup removed the
+Boolean help lifecycle and measured composite. T-01 and T-02 are incomplete
+in the current worktree, and their prior test and review results are
+historical only. The Yes/No instructions are temporarily inline again to
+preserve them until external help is implemented. The user rejected
+touch-specific code; touch behavior has not been verified. Reconcile the approved
+architecture with the user's request to avoid duplicate, dialog-specific help
+machinery before continuing the visible Yes/No slice.
+
+**Shared-component step (2026-12-20):** The reusable help state, `?`
+control, panel and local F1 boundary exist with focused component tests. They
+are not connected to an application dialog; T-01 and T-02 remain incomplete.
+Browser/native F1 delivery, external placement and focus remain unverified.
+
+**Previous status (historical):** T-01's Boolean Request/Close tests and P2 invalid-Save closure
 regression pass; the fix passed review. T-02's measured layout/draw and
 bounded real-widget event-delegation tests previously passed but remain unwired;
 they are not visible help or feature completion. Live viewport composition,
@@ -23,8 +37,8 @@ next full visible Yes/No vertical slice, rather than another scaffolding stop.
 
 | ID | Owner | Scope | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Request/Close and invalid-Save closure green; P2 fix reviewed; UI/layout absent |
-| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Unwired; concurrent-touch P2 regression red; visible slice and integration pending |
+| T-01 | Software engineering + TDD | Implement production-route Yes/No help request/close lifecycle | AC-2, AC-5, draft preservation | Incomplete; previous implementation removed |
+| T-02 | Software engineering | Recompose active child as a viewport sibling and implement measured Yes/No help layout | AC-1, AC-2, AC-4, AC-5, FR-006 | Incomplete; previous prototype removed; visible slice and integration pending |
 | T-03 | Software engineering + TDD | Verify production no-fit, validation preservation and resize closure | AC-3, AC-6, SC-003 | Not started |
 | T-04 | Software engineering + TDD | Complete focus, Task mapping and modal/event isolation | AC-3–AC-6, staged save/cancel | Not started |
 | T-05 | Software engineering + TDD | Migrate remaining five approved dialog contents and affordances | AC-1, FR-001, FR-002, FR-006 | Not started |

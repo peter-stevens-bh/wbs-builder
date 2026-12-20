@@ -6,7 +6,21 @@
 
 **Feature Branch**: `007-external-dialog-help`
 
-**Status**: Requirements, inventory classification and core UX direction agreed;
+**Current correction (2026-12-20):** The subsequent cleanup removed the
+Boolean help lifecycle and measured composite, rather than simplifying them.
+No classified dialog currently has the requested visible help feature.
+The previously recorded T-01 and T-02 results below are historical and do not
+describe the current worktree. The Yes/No instructions are temporarily inline
+again to avoid losing them; they still need to move to external help. The
+user has rejected touch-specific code; touch behavior has not been verified.
+
+**Shared-component step (2026-12-20):** A reusable help state, `?` control,
+scrollable panel and local F1 event boundary have been added. Component tests
+exercise mouse activation, F1, and Close. The component is not mounted in
+the application: no dialog yet displays the icon or external help. Actual
+placement, focus and browser/native F1 delivery remain unverified.
+
+**Previous status (historical)**: Requirements, inventory classification and core UX direction agreed;
 architecture approved; implementation in progress. T-01's Boolean
 request/close lifecycle and invalid-Save closure are green. The first bounded
 T-02 measured-layout slice now selects and measures real panel nodes, draws

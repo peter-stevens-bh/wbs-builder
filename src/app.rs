@@ -95,6 +95,11 @@ impl App {
     pub(super) fn handle_event(&mut self, event: Event, id: window::Id) -> Task<Message> {
         #[cfg(target_os = "windows")]
         {
+            if matches!(event, Event::Window(window::Event::Resized(_)))
+                && self.window_id.is_some_and(|known| known != id)
+            {
+                return Task::none();
+            }
             self.window_id = Some(id);
         }
         #[cfg(not(target_os = "windows"))]
@@ -110,8 +115,21 @@ impl App {
                 .workspace
                 .update(workspace::Message::PointerReleased)
                 .map(Message::Workspace),
+            Event::Window(window::Event::Resized(_)) => {
+                #[cfg(target_os = "windows")]
+                {
+                    Task::batch([
+                        Task::none(),
+                        window::is_maximized(id).map(Message::MaximizedChanged),
+                    ])
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    Task::none()
+                }
+            }
             #[cfg(target_os = "windows")]
-            Event::Window(window::Event::Opened { .. } | window::Event::Resized(_)) => {
+            Event::Window(window::Event::Opened { .. }) => {
                 window::is_maximized(id).map(Message::MaximizedChanged)
             }
             Event::Window(window::Event::Focused) => {

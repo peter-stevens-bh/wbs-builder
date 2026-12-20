@@ -84,6 +84,9 @@ impl WorkspaceState {
                     .map(definitions_editor::Event::BooleanSettings)
                     .map(Message::Definition)
             }
+            definitions_editor::Outcome::BooleanTask(task) => task
+                .map(definitions_editor::Event::BooleanSettings)
+                .map(Message::Definition),
             definitions_editor::Outcome::MoveNumberFocus(reverse) => {
                 crate::ui::components::stdwidget_number_settings::move_focus(reverse)
                     .map(definitions_editor::Event::NumberSettings)

@@ -206,7 +206,6 @@ where
     ) {
         let press = match event {
             IcedEvent::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => cursor.position(),
-            IcedEvent::Touch(iced::touch::Event::FingerPressed { position, .. }) => Some(*position),
             _ => None,
         };
         let state = tree.state.downcast_mut::<ChoiceState>();

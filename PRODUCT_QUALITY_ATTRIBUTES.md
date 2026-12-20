@@ -10,7 +10,7 @@ TBD require a product decision; they are not claims about the current product.
 - Other native operating systems are not supported.
 - The minimum supported screen size is 17 inches diagonally. Both platforms
   support application viewports of 1280 x 720 logical pixels and larger.
-- Touchscreen support: TBD.
+- Touchscreen input is not supported.
 
 ## Usability
 
@@ -23,12 +23,16 @@ TBD require a product decision; they are not claims about the current product.
 ## Accessibility
 
 - Dialogs support keyboard navigation and visible focus.
+- F1 and ? icon on top of dialog for help.
 - Validation feedback does not depend on color alone.
-- Screen-reader support and conformance target: TBD.
+- Screen-reader support and conformance target: No
+- Users can cycle through editable cells and buttons using tab (forward) and shift-tab (backward)
+= When dialog is opened focus is on first editable widget.
+
 
 ## Reliability and correctness
 
-- Changes are saved or discarded according to the user's chosen action.
+- Changes are saved or discarded according to the user's chosen action. (Save and Cancel buttons)
 - Invalid input receives clear feedback without corrupting existing data.
 - Recovery and availability targets: TBD.
 
