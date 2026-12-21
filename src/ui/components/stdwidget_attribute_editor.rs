@@ -1104,54 +1104,12 @@ impl<'a> AttributeEditorView<'a> {
 
 fn panel(state: &State) -> Element<'static, Event> {
     if let Some(index) = state.confirming_removal {
-        let name = &state.rows[index].name;
-        return stdwidget_dialog::panel(
-            stdwidget_dialog::CONFIRM_SCOPE,
-            DIALOG_STANDARD_WIDTH,
-            DIALOG_INFO_HEIGHT,
-            column![
-                text("Remove attribute?").size(22).color(INK),
-                text(format!(
-                    "Remove '{name}' and its work-package values? Changes take effect only when you save."
-                ))
-                .size(15)
-                .color(INK),
-                text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color(INK),
-            ]
-            .spacing(DIALOG_SECTION_SPACING),
-            row![
-                Space::new().width(Fill),
-                stdwidget_dialog::action("Yes", Event::ConfirmRemove, true),
-                stdwidget_dialog::action("No", Event::CancelRemove, false),
-            ]
-            .spacing(DIALOG_ACTION_SPACING),
-        );
-    }
-    let mut rows = Vec::new();
-    for (index, item) in state.rows.iter().enumerate() {
-        rows.push(DisplayRow::Definition {
-            index,
-            item: Box::new(item.clone()),
-            selected: state.selected == Some(index),
-        });
-        if state.menu == Some(index) {
-            rows.push(DisplayRow::Menu);
+        if let Some(value) = remove_attribute_definition(state, index) {
+            return value;
         }
     }
-    let columns = vec![
-        TableColumn::new(column_header("", 35.0), 35.0, drag_cell),
-        TableColumn::new(column_header("Name", 225.0), 225.0, name_cell),
-        TableColumn::new(column_header("Type", 100.0), 100.0, type_cell),
-        TableColumn::new(column_header("Settings", 100.0), 100.0, type_settings_cell),
-        TableColumn::new(column_header("Currency", 200.0), 200.0, currency_cell),
-        TableColumn::new(column_header("Format", 120.0), 120.0, currency_format_cell),
-        TableColumn::new(column_header("Choices", 220.0), 220.0, choices_cell),
-        TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
-        TableColumn::new(column_header("Min", 110.0), 110.0, min_length_cell),
-        TableColumn::new(column_header("Max", 110.0), 110.0, max_length_cell),
-        TableColumn::new(column_header("Precision", 100.0), 100.0, precision_cell),
-        TableColumn::new(column_header("Default", 200.0), 200.0, default_cell),
-    ];
+    let rows = get_rows(state);
+    let columns = column_headers();
     let table = stdwidget_table(
         columns,
         rows,
@@ -1210,6 +1168,8 @@ fn panel(state: &State) -> Element<'static, Event> {
     );
     let child = if let Some((_, editor)) = &state.integer_settings {
         Some(editor.view().map(Event::IntegerSettings))
+    } else if let Some((_, editor)) = &state.boolean_settings {
+        Some(editor.view().map(Event::BooleanSettings))
     } else if let Some((_, editor)) = &state.choice_settings {
         Some(editor.view().map(Event::ChoiceSettings))
     } else if let Some((_, editor)) = &state.number_settings {
@@ -1234,6 +1194,64 @@ fn panel(state: &State) -> Element<'static, Event> {
     } else {
         parent
     }
+}
+
+fn column_headers() -> Vec<TableColumn<'static, DisplayRow, Event>> {
+    let columns = vec![
+        TableColumn::new(column_header("", 35.0), 35.0, drag_cell),
+        TableColumn::new(column_header("Name", 225.0), 225.0, name_cell),
+        TableColumn::new(column_header("Type", 100.0), 100.0, type_cell),
+        TableColumn::new(column_header("Settings", 100.0), 100.0, type_settings_cell),
+        TableColumn::new(column_header("Currency", 200.0), 200.0, currency_cell),
+        TableColumn::new(column_header("Format", 120.0), 120.0, currency_format_cell),
+        TableColumn::new(column_header("Choices", 220.0), 220.0, choices_cell),
+        TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
+        TableColumn::new(column_header("Min", 110.0), 110.0, min_length_cell),
+        TableColumn::new(column_header("Max", 110.0), 110.0, max_length_cell),
+        TableColumn::new(column_header("Precision", 100.0), 100.0, precision_cell),
+        TableColumn::new(column_header("Default", 200.0), 200.0, default_cell),
+    ];
+    columns
+}
+
+fn get_rows(state: &State) -> Vec<DisplayRow> {
+    let mut rows = Vec::new();
+    for (index, item) in state.rows.iter().enumerate() {
+        rows.push(DisplayRow::Definition {
+            index,
+            item: Box::new(item.clone()),
+            selected: state.selected == Some(index),
+        });
+        if state.menu == Some(index) {
+            rows.push(DisplayRow::Menu);
+        }
+    }
+    rows
+}
+
+fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'static, Event>> {
+    let name = &state.rows[index].name;
+    Some(stdwidget_dialog::panel(
+        stdwidget_dialog::CONFIRM_SCOPE,
+        DIALOG_STANDARD_WIDTH,
+        DIALOG_INFO_HEIGHT,
+        column![
+            text("Remove attribute?").size(22).color(INK),
+            text(format!(
+                "Remove '{name}' and its work-package values? Changes take effect only when you save."
+            ))
+            .size(15)
+            .color(INK),
+            text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color(INK),
+        ]
+        .spacing(DIALOG_SECTION_SPACING),
+        row![
+            Space::new().width(Fill),
+            stdwidget_dialog::action("Yes", Event::ConfirmRemove, true),
+            stdwidget_dialog::action("No", Event::CancelRemove, false),
+        ]
+        .spacing(DIALOG_ACTION_SPACING),
+    ))
 }
 
 #[derive(Clone)]
@@ -1577,6 +1595,38 @@ fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn type_settings_dialogs_are_mounted_after_opening() {
+        use iced::advanced::widget::Tree;
+
+        fn widget_count(tree: &Tree) -> usize {
+            1 + tree.children.iter().map(widget_count).sum::<usize>()
+        }
+
+        for kind in [
+            DraftKind::YesNo,
+            DraftKind::Integer,
+            DraftKind::Choice,
+            DraftKind::Number,
+            DraftKind::Date,
+        ] {
+            let mut state = State::new(&AttributeDefinitions::default());
+            state.update(Event::Kind(0, kind));
+            assert!(matches!(
+                state.update(Event::OpenTypeSettings(0)),
+                Outcome::FocusControl(_)
+            ));
+
+            let open_count = widget_count(&Tree::new(&panel(&state)));
+            state.update(Event::Cancel);
+            let closed_count = widget_count(&Tree::new(&panel(&state)));
+            assert!(
+                open_count > closed_count,
+                "{kind:?} settings must be mounted when opened and removed on cancellation"
+            );
+        }
+    }
 
     #[test]
     fn empty_definitions_create_one_untouched_text_draft_focused_at_zero() {
