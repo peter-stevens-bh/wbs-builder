@@ -21,6 +21,7 @@ pub(crate) const DEFINITIONS_SCOPE: &str = "definitions-dialog";
 pub(crate) const CONFIRM_SCOPE: &str = "confirm-removal-dialog";
 pub(crate) const BOOLEAN_SCOPE: &str = "boolean-settings-dialog";
 pub(crate) const CHOICE_SCOPE: &str = "choice-settings-dialog";
+pub(crate) const CURRENCY_SCOPE: &str = "currency-settings-dialog";
 pub(crate) const DATE_SCOPE: &str = "date-settings-dialog";
 pub(crate) const INTEGER_SCOPE: &str = "integer-settings-dialog";
 pub(crate) const NUMBER_SCOPE: &str = "number-settings-dialog";

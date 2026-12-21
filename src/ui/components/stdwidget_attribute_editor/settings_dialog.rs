@@ -1,6 +1,6 @@
 use super::{
-    Event, boolean_settings, choice_settings, date_settings, integer_settings, number_settings,
-    stdwidget_dialog,
+    Event, boolean_settings, choice_settings, currency_settings, date_settings, integer_settings,
+    number_settings, stdwidget_dialog,
 };
 use iced::keyboard::{self, Key, key::Named};
 use stdwidget_dialog::DialogAction;
@@ -12,6 +12,7 @@ pub(super) enum SettingsDialog {
     Boolean(usize, boolean_settings::State),
     Choice(usize, choice_settings::State),
     Number(usize, number_settings::State),
+    Currency(usize, currency_settings::State),
     Date(usize, date_settings::State),
 }
 
@@ -28,6 +29,7 @@ impl SettingsDialog {
             Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
             Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
             Self::Number(..) => Event::NumberSettings(number_settings::Event::Dialog(action)),
+            Self::Currency(..) => Event::CurrencySettings(currency_settings::Event::Dialog(action)),
             Self::Date(..) => Event::DateSettings(date_settings::Event::Dialog(action)),
         })
     }
@@ -43,6 +45,7 @@ impl SettingsDialog {
             | Self::Boolean(index, _)
             | Self::Choice(index, _)
             | Self::Number(index, _)
+            | Self::Currency(index, _)
             | Self::Date(index, _) => Some(*index),
         }
     }

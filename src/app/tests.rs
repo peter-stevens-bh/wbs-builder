@@ -487,6 +487,61 @@ fn number_settings_enter_navigates_and_control_enter_stages() {
 }
 
 #[test]
+fn currency_settings_route_through_app_and_stage_before_commit() {
+    use crate::ui::components::stdwidget_currency_settings as currency_settings;
+
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Cost").unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    for event in [
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Currency),
+        definitions_editor::Event::OpenTypeSettings(0),
+        definitions_editor::Event::CurrencySettings(currency_settings::Event::Currency(
+            currency_settings::CurrencyChoice(iso_currency::Currency::EUR),
+        )),
+        definitions_editor::Event::CurrencySettings(currency_settings::Event::Default("1".into())),
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(event)));
+    }
+    let task = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(task.units(), 2);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(matches!(
+        app.workspace.project.definitions.as_slice()[0].kind,
+        crate::model::AttributeType::Text { .. }
+    ));
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::CTRL,
+    );
+    assert!(matches!(
+        app.workspace.project.definitions.as_slice()[0].kind,
+        crate::model::AttributeType::Text { .. }
+    ));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(matches!(
+        app.workspace.project.definitions.as_slice()[0].kind,
+        crate::model::AttributeType::Currency {
+            currency: iso_currency::Currency::EUR,
+            ..
+        }
+    ));
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].default_value,
+        "1.00"
+    );
+}
+
+#[test]
 fn choice_default_is_selected_after_changing_from_a_number() {
     use crate::ui::components::stdwidget_choice_settings as choice_settings;
 

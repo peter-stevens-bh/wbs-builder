@@ -2,6 +2,7 @@
 
 mod boolean;
 mod choice;
+mod currency;
 mod date;
 mod integer;
 mod number;
@@ -9,13 +10,14 @@ mod number;
 pub use boolean::{BooleanSettings, BooleanSettingsDraft, BooleanType};
 use choice::ChoiceSettingsError;
 pub use choice::{ChoiceSettings, ChoiceSettingsDraft, ChoiceType};
+pub use currency::{CurrencySettings, CurrencySettingsDraft};
 pub use date::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft, DateType};
 use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
 use number::NumberSettingsError;
 pub use number::{NumberSettings, NumberSettingsDraft, NumberType};
 
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::Decimal;
 use std::collections::HashSet;
 use std::fmt;
 use uuid::Uuid;
@@ -339,9 +341,8 @@ impl AttributeDefinitions {
             .definitions
             .get_mut(index)
             .ok_or_else(|| format!("Invalid attribute index {index}."))?;
-        if precision != 0 && precision != 2 {
-            return Err(format!("'{}': precision must be 0 or 2.", definition.name));
-        }
+        currency::validate_precision(precision)
+            .map_err(|error| format!("'{}': {error}", definition.name))?;
         let mut candidate = definition.clone();
         candidate.kind = AttributeType::Currency {
             currency,
@@ -537,22 +538,7 @@ impl AttributeDefinition {
                 return NumberType::with_constraints(*precision, *min, *max).normalize_value(value);
             }
             AttributeType::Currency { precision, .. } => {
-                if *precision != 0 && *precision != 2 {
-                    return Err("precision must be 0 or 2.".to_owned());
-                }
-                let number = Decimal::from_str_exact(value.trim()).map_err(|_| {
-                    "expected a decimal number within the supported range.".to_owned()
-                })?;
-                let mut rounded = number
-                    .round_dp_with_strategy(*precision, RoundingStrategy::MidpointAwayFromZero);
-                rounded.rescale(*precision);
-                if rounded.scale() != *precision {
-                    return Err(
-                        "value exceeds the supported range for the configured precision."
-                            .to_owned(),
-                    );
-                }
-                return Ok(rounded.to_string());
+                return currency::normalize_value(*precision, value);
             }
             AttributeType::Choice { choices } => {
                 return ChoiceType::normalize_choices(choices, value);

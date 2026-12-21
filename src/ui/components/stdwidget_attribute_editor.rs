@@ -10,6 +10,7 @@ use crate::model::{
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
+use crate::ui::components::stdwidget_currency_settings as currency_settings;
 use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::DialogAction;
@@ -25,12 +26,12 @@ use crate::ui::style::{
     DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, ERROR, INK, OVERLAY, attribute_input_style,
     control_style,
 };
+use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, scrollable, stack, text,
     text_input,
 };
 use iced::{Color, Element, Fill, color, keyboard};
-use iso_currency::IntoEnumIterator;
 
 pub(crate) fn definition_input_id(index: usize) -> String {
     format!("definition-input-{index}")
@@ -110,39 +111,6 @@ impl std::fmt::Display for DraftKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CurrencyChoice(iso_currency::Currency);
-
-impl std::fmt::Display for CurrencyChoice {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{} — {}", self.0.code(), self.0.name())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CurrencyFormatChoice {
-    Symbol,
-    Code,
-}
-
-impl std::fmt::Display for CurrencyFormatChoice {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Symbol => "Symbol",
-            Self::Code => "ISO code",
-        })
-    }
-}
-
-impl From<CurrencyFormatChoice> for CurrencyFormat {
-    fn from(format: CurrencyFormatChoice) -> Self {
-        match format {
-            CurrencyFormatChoice::Symbol => Self::Symbol,
-            CurrencyFormatChoice::Code => Self::Code,
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct State {
     original: AttributeDefinitions,
@@ -171,9 +139,6 @@ pub(crate) enum Event {
     Visible(usize, bool),
     MinLength(usize, String),
     MaxLength(usize, String),
-    Precision(usize, String),
-    Currency(usize, CurrencyChoice),
-    CurrencyFormat(usize, CurrencyFormatChoice),
     DefaultValue(usize, String),
     Kind(usize, DraftKind),
     Reorder(bool),
@@ -186,6 +151,7 @@ pub(crate) enum Event {
     BooleanSettings(boolean_settings::Event),
     ChoiceSettings(choice_settings::Event),
     NumberSettings(number_settings::Event),
+    CurrencySettings(currency_settings::Event),
     DateSettings(date_settings::Event),
     Save,
     Cancel,
@@ -200,6 +166,7 @@ pub(crate) enum Outcome {
     MoveBooleanFocus(bool),
     BooleanTask(iced::Task<boolean_settings::Event>),
     MoveNumberFocus(bool),
+    MoveCurrencyFocus(bool),
     MoveDateFocus(bool),
     MoveDefinitionsFocus(bool),
     MoveConfirmationFocus(bool),
@@ -603,6 +570,36 @@ impl DefinitionsEditor for State {
                 }
             };
         }
+        if let SettingsDialog::Currency(index, editor) = &mut self.active_settings {
+            let event = match event {
+                Event::CurrencySettings(event) => event,
+                Event::Cancel => currency_settings::Event::Dialog(DialogAction::Cancel),
+                _ => return Outcome::None,
+            };
+            let index = *index;
+            return match editor.update(event) {
+                currency_settings::Outcome::None => Outcome::None,
+                currency_settings::Outcome::MoveFocus(reverse) => {
+                    Outcome::MoveCurrencyFocus(reverse)
+                }
+                currency_settings::Outcome::Cancel => {
+                    self.active_settings.close();
+                    self.notice = Some("Settings cancelled; previous settings retained.");
+                    Outcome::FocusName(index)
+                }
+                currency_settings::Outcome::Save(settings) => {
+                    let row = &mut self.rows[index];
+                    row.currency = settings.currency;
+                    row.currency_format = settings.format;
+                    row.precision = settings.precision;
+                    row.default_value = settings.default_value;
+                    self.active_settings.close();
+                    self.error = None;
+                    self.notice = Some("Settings staged. Save Attributes to apply them.");
+                    Outcome::FocusName(index)
+                }
+            };
+        }
         if let Some(index) = self.confirming_removal {
             return match event {
                 Event::MoveFocus(reverse) => Outcome::MoveConfirmationFocus(reverse),
@@ -690,21 +687,6 @@ impl DefinitionsEditor for State {
                     DraftKind::Number => self.rows[index].number_max = value,
                     _ => self.rows[index].max_length = value,
                 }
-                self.selected = Some(index);
-                self.error = None;
-            }
-            Event::Precision(index, value) if index < self.rows.len() => {
-                self.rows[index].precision = value;
-                self.selected = Some(index);
-                self.error = None;
-            }
-            Event::Currency(index, currency) if index < self.rows.len() => {
-                self.rows[index].currency = currency;
-                self.selected = Some(index);
-                self.error = None;
-            }
-            Event::CurrencyFormat(index, format) if index < self.rows.len() => {
-                self.rows[index].currency_format = format;
                 self.selected = Some(index);
                 self.error = None;
             }
@@ -812,6 +794,19 @@ impl DefinitionsEditor for State {
                                 number_settings::State::new(draft, self.locale.clone()),
                             );
                             number_settings::PRECISION_INPUT_ID
+                        }
+                        DraftKind::Currency => {
+                            let draft = currency_settings::Draft {
+                                currency: row.currency,
+                                format: row.currency_format,
+                                precision: row.precision.clone(),
+                                default_value: row.default_value.clone(),
+                            };
+                            self.active_settings = SettingsDialog::Currency(
+                                index,
+                                currency_settings::State::new(draft, self.locale.clone()),
+                            );
+                            currency_settings::CURRENCY_INPUT_ID
                         }
                         DraftKind::Date => {
                             let mut date = DateType::default();
@@ -1063,7 +1058,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         definition_button(
             "Type settings", 14, [8, 12],
             state.selected
-                .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Date))
+                .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Currency | DraftKind::Date))
                 .map(Event::OpenTypeSettings),
         ),
         scrollable(table)
@@ -1106,6 +1101,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         SettingsDialog::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
         SettingsDialog::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
         SettingsDialog::Number(_, editor) => Some(editor.view().map(Event::NumberSettings)),
+        SettingsDialog::Currency(_, editor) => Some(editor.view().map(Event::CurrencySettings)),
         SettingsDialog::Date(_, editor) => Some(editor.view().map(Event::DateSettings)),
         SettingsDialog::Closed => None,
     };
@@ -1286,6 +1282,7 @@ fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
                     | DraftKind::YesNo
                     | DraftKind::Choice
                     | DraftKind::Number
+                    | DraftKind::Currency
                     | DraftKind::Date
             ) =>
         {
@@ -1429,58 +1426,29 @@ fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
 
 fn precision_cell(row: DisplayRow) -> Element<'static, Event> {
     if let DisplayRow::Definition { index, item, .. } = &row
-        && item.kind == DraftKind::Number
+        && matches!(item.kind, DraftKind::Number | DraftKind::Currency)
     {
         return type_setting_cell(*index, &item.precision);
     }
-    if !matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::Number | DraftKind::Currency))
-    {
-        return Space::new().into();
-    }
-
-    setting_cell(row, |item| &item.precision, Event::Precision)
+    Space::new().into()
 }
 
 fn currency_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
-            currency_selector(index, item.currency)
+            type_setting_cell(index, &item.currency.to_string())
         }
         _ => Space::new().into(),
     }
-}
-
-fn currency_selector<Renderer: iced::advanced::text::Renderer + 'static>(
-    index: usize,
-    currency: CurrencyChoice,
-) -> Element<'static, Event, iced::Theme, Renderer> {
-    stdwidget_choice::focusable(
-        iso_currency::Currency::iter().map(CurrencyChoice).collect(),
-        Some(currency),
-        move |value| Event::Currency(index, value),
-        None,
-    )
 }
 
 fn currency_format_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
-            currency_format_selector(index, item.currency_format)
+            type_setting_cell(index, &item.currency_format.to_string())
         }
         _ => Space::new().into(),
     }
-}
-
-fn currency_format_selector<Renderer: iced::advanced::text::Renderer + 'static>(
-    index: usize,
-    format: CurrencyFormatChoice,
-) -> Element<'static, Event, iced::Theme, Renderer> {
-    stdwidget_choice::focusable(
-        vec![CurrencyFormatChoice::Symbol, CurrencyFormatChoice::Code],
-        Some(format),
-        move |value| Event::CurrencyFormat(index, value),
-        None,
-    )
 }
 
 fn default_cell(row: DisplayRow) -> Element<'static, Event> {
@@ -1490,7 +1458,11 @@ fn default_cell(row: DisplayRow) -> Element<'static, Event> {
     if let DisplayRow::Definition { index, item, .. } = &row
         && matches!(
             item.kind,
-            DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number
+            DraftKind::Integer
+                | DraftKind::YesNo
+                | DraftKind::Choice
+                | DraftKind::Number
+                | DraftKind::Currency
         )
     {
         return type_setting_cell(*index, &item.default_value);
@@ -1538,6 +1510,7 @@ mod tests {
             DraftKind::Integer,
             DraftKind::Choice,
             DraftKind::Number,
+            DraftKind::Currency,
             DraftKind::Date,
         ] {
             let mut state = State::new(&AttributeDefinitions::default());
@@ -1867,6 +1840,7 @@ mod tests {
             key::{Code, Named, Physical},
         };
         use iced::{Rectangle, Size, Theme};
+        use iso_currency::IntoEnumIterator;
 
         fn choose(mut selector: Element<'static, Event, Theme, ()>, steps: usize) -> Event {
             let mut tree = Tree::new(&selector);
@@ -1926,20 +1900,31 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "First").unwrap();
         definitions.insert_text(1, "Second").unwrap();
-        let mut state = State::new(&definitions);
+        let mut state = State::with_locale(&definitions, NumberLocale::new("en-US"));
         state.update(choose(type_selector(1, DraftKind::Text), 4));
         assert_eq!(state.rows[1].kind, DraftKind::Currency);
         assert_eq!(state.selected, Some(1));
 
+        state.update(Event::OpenTypeSettings(1));
         let mut currencies = iso_currency::Currency::iter();
         let first = CurrencyChoice(currencies.next().unwrap());
         let second = CurrencyChoice(currencies.next().unwrap());
-        state.update(choose(currency_selector(1, first), 1));
-        assert_eq!(state.rows[1].currency, second);
         state.update(choose(
-            currency_format_selector(1, CurrencyFormatChoice::Symbol),
+            currency_settings::currency_selector(first).map(Event::CurrencySettings),
             1,
         ));
+        state.update(choose(
+            currency_settings::format_selector(CurrencyFormatChoice::Symbol)
+                .map(Event::CurrencySettings),
+            1,
+        ));
+        assert!(matches!(
+            state.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::FocusName(1)
+        ));
+        assert_eq!(state.rows[1].currency, second);
         assert_eq!(state.rows[1].currency_format, CurrencyFormatChoice::Code);
         assert!(matches!(state.update(Event::Cancel), Outcome::Cancel));
         assert!(matches!(
@@ -2319,6 +2304,7 @@ mod tests {
         for kind in [
             DraftKind::Integer,
             DraftKind::Number,
+            DraftKind::Currency,
             DraftKind::YesNo,
             DraftKind::Choice,
             DraftKind::Date,
@@ -2345,6 +2331,7 @@ mod tests {
                 assert!(match (kind, outcome) {
                     (DraftKind::Integer, Outcome::MoveIntegerFocus(actual))
                     | (DraftKind::Number, Outcome::MoveNumberFocus(actual)) => actual == reverse,
+                    (DraftKind::Currency, Outcome::MoveCurrencyFocus(actual)) => actual == reverse,
                     (DraftKind::YesNo, Outcome::MoveBooleanFocus(actual)) => actual == reverse,
                     (DraftKind::Choice, Outcome::MoveChoiceFocus(actual)) => actual == reverse,
                     (DraftKind::Date, Outcome::MoveDateFocus(actual)) => actual == reverse,
@@ -2373,6 +2360,9 @@ mod tests {
                     DraftKind::Number,
                     Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Save))
                 ) | (
+                    DraftKind::Currency,
+                    Event::CurrencySettings(currency_settings::Event::Dialog(DialogAction::Save))
+                ) | (
                     DraftKind::YesNo,
                     Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Save))
                 ) | (
@@ -2399,6 +2389,9 @@ mod tests {
                 ) | (
                     DraftKind::Number,
                     Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Cancel))
+                ) | (
+                    DraftKind::Currency,
+                    Event::CurrencySettings(currency_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
                     DraftKind::YesNo,
                     Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Cancel))
@@ -2610,16 +2603,42 @@ mod tests {
         definitions.insert_text(0, "Cost").unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
         draft.update(Event::Kind(0, DraftKind::Currency));
-        draft.update(Event::Currency(
-            0,
-            CurrencyChoice(iso_currency::Currency::EUR),
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl(currency_settings::CURRENCY_INPUT_ID)
         ));
-        draft.update(Event::CurrencyFormat(0, CurrencyFormatChoice::Code));
-        draft.update(Event::DefaultValue(0, "1,235".into()));
-        draft.update(Event::Precision(0, "1".into()));
+        draft.update(Event::CurrencySettings(currency_settings::Event::Currency(
+            CurrencyChoice(iso_currency::Currency::EUR),
+        )));
+        draft.update(Event::CurrencySettings(currency_settings::Event::Format(
+            CurrencyFormatChoice::Code,
+        )));
+        draft.update(Event::CurrencySettings(currency_settings::Event::Default(
+            "1,235".into(),
+        )));
+        draft.update(Event::CurrencySettings(
+            currency_settings::Event::Precision("1".into()),
+        ));
+        assert!(matches!(
+            draft.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::None
+        ));
+        assert!(matches!(
+            draft.active_settings,
+            SettingsDialog::Currency(..)
+        ));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
-        assert!(draft.error.as_ref().unwrap().contains("precision"));
-        draft.update(Event::Precision(0, "2".into()));
+        draft.update(Event::CurrencySettings(
+            currency_settings::Event::Precision("2".into()),
+        ));
+        assert!(matches!(
+            draft.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::FocusName(0)
+        ));
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid Currency settings should save: {:?}", draft.error);
         };
@@ -2634,6 +2653,26 @@ mod tests {
         );
         let restored = State::with_locale(&saved, NumberLocale::new("de-DE"));
         assert_eq!(restored.rows[0].default_value, "1,24");
+        let mut cancelled = restored.clone();
+        cancelled.update(Event::OpenTypeSettings(0));
+        cancelled.update(Event::CurrencySettings(currency_settings::Event::Currency(
+            CurrencyChoice(iso_currency::Currency::USD),
+        )));
+        cancelled.update(Event::CurrencySettings(currency_settings::Event::Default(
+            "9,99".into(),
+        )));
+        assert!(matches!(
+            cancelled.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(
+            cancelled.rows[0].currency,
+            CurrencyChoice(iso_currency::Currency::EUR)
+        );
+        assert_eq!(cancelled.rows[0].default_value, "1,24");
+        assert_eq!(saved.as_slice()[0].default_value, "1.24");
     }
 
     #[test]

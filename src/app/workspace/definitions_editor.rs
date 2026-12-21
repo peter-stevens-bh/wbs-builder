@@ -92,6 +92,11 @@ impl WorkspaceState {
                     .map(definitions_editor::Event::NumberSettings)
                     .map(Message::Definition)
             }
+            definitions_editor::Outcome::MoveCurrencyFocus(reverse) => {
+                crate::ui::components::stdwidget_currency_settings::move_focus(reverse)
+                    .map(definitions_editor::Event::CurrencySettings)
+                    .map(Message::Definition)
+            }
             definitions_editor::Outcome::MoveDateFocus(reverse) => {
                 crate::ui::components::stdwidget_date_settings::move_focus(reverse)
                     .map(definitions_editor::Event::DateSettings)
