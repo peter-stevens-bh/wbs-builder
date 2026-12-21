@@ -1,0 +1,58 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [ 
+        
+        {
+            "name": "Debug Rust (Windows)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/target/debug/wbs-builder.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false
+        },
+        {
+            "name": "Debug executable 'wbs-builder'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "build","--bin","wbs-builder"
+                ],
+                "filter" : {
+                    "name": "wbs-builder",
+                    "kind": "bin"
+                }
+            },
+            "args": [],
+            "sourceLanguages": ["rust"],
+            "expressions": "simple",
+            "terminal": "console"
+        },
+        {
+            "name": "Debug unit tests in executable 'wbs-builder'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--bin=wbs-builder"
+                ]
+            }
+        },
+        {
+            "name": "Debug integration test 'workbook_import'",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--test=workbook_import"
+                ]
+            }
+        }
+    ]
+}

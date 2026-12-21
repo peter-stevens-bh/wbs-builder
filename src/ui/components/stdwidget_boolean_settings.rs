@@ -16,8 +16,7 @@ pub(crate) enum Event {
     Blur,
     MoveFocus(bool),
     Save,
-    Cancel,
-    Help(help::Event),
+    Cancel
 }
 
 #[derive(Debug, Clone)]
@@ -26,7 +25,6 @@ pub(crate) struct State {
     error: Option<String>,
     touched: bool,
     field_error: Option<String>,
-    help: help::State,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -34,8 +32,7 @@ pub(crate) enum Outcome {
     None,
     MoveFocus(bool),
     Save(BooleanSettings),
-    Cancel,
-    Help(help::Effect),
+    Cancel
 }
 
 impl State {
@@ -44,14 +41,13 @@ impl State {
             draft,
             error: None,
             touched: false,
-            field_error: None,
-            help: help::State::default(),
+            field_error: None
         }
     }
 
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
-            Event::Help(event) => return Outcome::Help(self.help.update(event)),
+
             Event::Default(value) => self.draft.default_value = value,
             Event::Blur => {
                 self.touched = true;
@@ -59,7 +55,7 @@ impl State {
             }
             Event::MoveFocus(reverse) => return Outcome::MoveFocus(reverse),
             Event::Save => {
-                self.help.reset();
+
                 self.touched = true;
                 self.field_error = self.draft.validated().err();
                 match self.draft.validated() {
@@ -71,7 +67,7 @@ impl State {
                 }
             }
             Event::Cancel => {
-                self.help.reset();
+
                 return Outcome::Cancel;
             }
         }
@@ -82,30 +78,9 @@ impl State {
         Outcome::None
     }
 
-    pub(crate) fn help_requested(&self) -> bool {
-        self.help.is_requested()
-    }
 
     /// Mounted in the outer modal's actual available viewport, not the Attributes stack.
-    pub(crate) fn modal<Message: Clone + 'static, Renderer: iced::advanced::text::Renderer + 'static>(
-        &self,
-        parent: Element<'static, Message, iced::Theme, Renderer>,
-        map: fn(Event) -> Message,
-    ) -> Element<'static, Message, iced::Theme, Renderer> {
-        let help_panel = self.help.is_requested().then(|| {
-            help::panel(
-                help::HELP_SCOPE,
-                help::HELP_WIDTH,
-                DIALOG_SETTINGS_HEIGHT,
-                "Yes/No settings help",
-                HELP_TEXT,
-            ).map(Event::Help).map(map)
-        });
-        help::on_f1(
-            help::compose(parent, self.view().map(map), help_panel, move |event| map(Event::Help(event))),
-            map(Event::Help(help::Event::Request)),
-        )
-    }
+
 
     pub(crate) fn view<Renderer: iced::advanced::text::Renderer + 'static>(
         &self,
@@ -113,8 +88,7 @@ impl State {
         let mut content = column![
             row![
                 text("Yes/No settings").size(22).color(INK),
-                Space::new().width(Fill),
-                help::control().map(Event::Help),
+                Space::new().width(Fill)
             ],
             stdwidget_dialog::text_field(
                 "Default",
@@ -145,45 +119,12 @@ pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
     stdwidget_dialog::move_focus(stdwidget_dialog::BOOLEAN_SCOPE, reverse)
 }
 
-pub(crate) fn help_effect(effect: help::Effect) -> Task<Event> {
-    match effect {
-        help::Effect::None => Task::none(),
-        help::Effect::ParentFocus(reverse) => iced::widget::operation::focus(help::ICON_ID)
-            .chain(move_focus(reverse)),
-        _ => help::effect(effect)
-            .map(Event::Help)
-            .chain(stdwidget_dialog::collect_blurs(stdwidget_dialog::BOOLEAN_SCOPE)),
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn boolean_help_preserves_invalid_draft_and_save_closes_help() {
-        use crate::ui::components::stdwidget_dialog_help as help;
-        let mut state = State::new(BooleanSettingsDraft {
-            default_value: "maybe".into(),
-        });
-        state.update(Event::Blur);
-        let error = state.field_error.clone();
-        state.update(Event::Help(help::Event::Request));
-        assert!(state.help.is_requested());
-        assert_eq!(state.field_error, error);
-        state.update(Event::Help(help::Event::Close));
-        assert!(!state.help.is_requested());
-        assert_eq!(state.draft.default_value, "maybe");
-        assert_eq!(state.field_error, error);
-        state.update(Event::Help(help::Event::Request));
-        state.update(Event::Save);
-        assert!(!state.help.is_requested());
-        assert_eq!(state.draft.default_value, "maybe");
-        assert_eq!(state.field_error, error);
-        state.update(Event::Default("1".into()));
-        assert_eq!(state.field_error, None);
-        assert!(matches!(state.update(Event::Save), Outcome::Save(_)));
-    }
+
 
     #[test]
     fn default_is_validated_on_blur_and_revalidated_after_editing() {

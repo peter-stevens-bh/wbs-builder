@@ -456,21 +456,15 @@ impl DefinitionsEditor for State {
         if let Some((_, editor)) = &self.boolean_settings {
             return match key.as_ref() {
                 Key::Named(Named::Escape) => {
-                    Some(Event::BooleanSettings(if editor.help_requested() {
-                        boolean_settings::Event::Help(super::stdwidget_dialog_help::Event::Close)
-                    } else {
-                        boolean_settings::Event::Cancel
-                    }))
-                }
+                    Some(Event::BooleanSettings(
+                                boolean_settings::Event::Cancel
+                    ))
+                },
                 Key::Named(Named::Enter) if modifiers.control() => {
                     Some(Event::BooleanSettings(boolean_settings::Event::Save))
                 }
                 _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
-                    Event::BooleanSettings(if editor.help_requested() {
-                        boolean_settings::Event::Help(super::stdwidget_dialog_help::Event::Navigate(reverse))
-                    } else {
-                        boolean_settings::Event::MoveFocus(reverse)
-                    })
+                    Event::BooleanSettings(boolean_settings::Event::MoveFocus(reverse))
                 }),
             };
         }
@@ -607,9 +601,6 @@ impl DefinitionsEditor for State {
             let index = *index;
             return match editor.update(event) {
                 boolean_settings::Outcome::None => Outcome::None,
-                boolean_settings::Outcome::Help(effect) => {
-                    Outcome::BooleanTask(boolean_settings::help_effect(effect))
-                }
                 boolean_settings::Outcome::MoveFocus(reverse) => Outcome::MoveBooleanFocus(reverse),
                 boolean_settings::Outcome::Cancel => {
                     self.boolean_settings = None;
@@ -1217,9 +1208,6 @@ fn panel(state: &State) -> Element<'static, Event> {
         content,
         stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
     );
-    if let Some((_, editor)) = &state.boolean_settings {
-        return editor.modal(parent, Event::BooleanSettings);
-    }
     let child = if let Some((_, editor)) = &state.integer_settings {
         Some(editor.view().map(Event::IntegerSettings))
     } else if let Some((_, editor)) = &state.choice_settings {
