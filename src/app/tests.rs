@@ -1003,10 +1003,22 @@ fn dialog_feedback_distinguishes_save_cancel_and_failed_save() {
     let original = app.workspace.project.definitions.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Date),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
     assert!(app.workspace.shell.attributes_open);
     assert_eq!(app.workspace.dialog_feedback, None);
+    assert!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("converting nonempty values"))
+    );
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Cancel,
     )));
@@ -3428,6 +3440,8 @@ fn number_values_work_in_both_editors_and_undo() {
 
 #[test]
 fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
+    use crate::ui::components::stdwidget_integer_settings as integer_settings;
+
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.workspace.apply_import_result(Ok(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -3444,7 +3458,19 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Integer),
     )));
-
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(2),
+    )));
+    for event in [
+        integer_settings::Event::Minimum("-2".into()),
+        integer_settings::Event::Maximum("5".into()),
+        integer_settings::Event::Default("0".into()),
+        integer_settings::Event::Dialog(DialogAction::Save),
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::IntegerSettings(event),
+        )));
+    }
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
@@ -3809,6 +3835,12 @@ fn rejected_definition_save_keeps_draft_until_cancelled() {
     let original_definitions = app.workspace.project.definitions.clone();
     let widths = app.workspace.table.column_widths.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Date),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
 
     assert!(app.workspace.shell.attributes_open);
     assert!(
@@ -3817,7 +3849,8 @@ fn rejected_definition_save_keeps_draft_until_cancelled() {
             .as_ref()
             .unwrap()
             .error
-            .is_some()
+            .as_deref()
+            .is_some_and(|error| error.contains("converting nonempty values"))
     );
     assert_eq!(app.workspace.project.wbs, original_wbs);
     assert_eq!(app.workspace.project.definitions, original_definitions);
@@ -3829,6 +3862,8 @@ fn rejected_definition_save_keeps_draft_until_cancelled() {
     assert!(!app.workspace.shell.attributes_open);
     assert!(app.workspace.definitions_draft.is_none());
     assert_eq!(app.workspace.project.wbs, original_wbs);
+    assert_eq!(app.workspace.project.definitions, original_definitions);
+    assert_eq!(app.workspace.table.column_widths, widths);
 }
 
 #[test]

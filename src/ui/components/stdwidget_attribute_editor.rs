@@ -2319,6 +2319,9 @@ mod tests {
     fn numeric_conversion_does_not_replace_non_boolean_or_invalid_defaults() {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Value").unwrap();
+        definitions
+            .set_text_settings(0, None, None, "No".into())
+            .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
         draft.update(Event::Kind(0, DraftKind::Number));
         draft.update(Event::OpenTypeSettings(0));
@@ -2331,6 +2334,9 @@ mod tests {
         assert!(matches!(draft.active_settings, SettingsDialog::Number(..)));
         assert_eq!(draft.rows[0].default_value, "No");
 
+        definitions
+            .set_text_settings(0, None, None, "invalid".into())
+            .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
         draft.update(Event::Kind(0, DraftKind::YesNo));
         draft.update(Event::Kind(0, DraftKind::Integer));
@@ -2826,10 +2832,19 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Name").unwrap();
         let mut draft = State::new(&definitions);
+        // Text settings no longer have inline editor events.
+        draft.rows[0].min_length = "bad".into();
         assert!(matches!(draft.update(Event::Save), Outcome::None));
-
-
-
+        assert!(draft.error.as_deref().unwrap().contains("whole numbers"));
+        draft.rows[0].min_length = "3".into();
+        draft.rows[0].max_length = "2".into();
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(draft.error.as_deref().unwrap().contains("minimum length"));
+        draft.rows[0].max_length = "5".into();
+        draft.rows[0].default_value = "x".into();
+        assert!(matches!(draft.update(Event::Save), Outcome::None));
+        assert!(draft.error.as_deref().unwrap().contains("default"));
+        draft.rows[0].default_value = "Good".into();
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid text settings should save")
         };
