@@ -2,6 +2,7 @@
 
 use crate::model::{BooleanSettings, BooleanSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
+use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_dialog_help as help;
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
 use iced::widget::{Space, column, row, text};
@@ -14,9 +15,7 @@ const HELP_TEXT: &str = "Use Yes, No, true, false, 1, or 0; leave empty for no d
 pub(crate) enum Event {
     Default(String),
     Blur,
-    MoveFocus(bool),
-    Save,
-    Cancel
+    Dialog(DialogAction),
 }
 
 #[derive(Debug, Clone)]
@@ -53,8 +52,8 @@ impl State {
                 self.touched = true;
                 self.field_error = self.draft.validated().err();
             }
-            Event::MoveFocus(reverse) => return Outcome::MoveFocus(reverse),
-            Event::Save => {
+            Event::Dialog(DialogAction::MoveFocus(reverse)) => return Outcome::MoveFocus(reverse),
+            Event::Dialog(DialogAction::Save) => {
 
                 self.touched = true;
                 self.field_error = self.draft.validated().err();
@@ -66,7 +65,7 @@ impl State {
                     }
                 }
             }
-            Event::Cancel => {
+            Event::Dialog(DialogAction::Cancel) => {
 
                 return Outcome::Cancel;
             }
@@ -110,7 +109,10 @@ impl State {
             DIALOG_SETTINGS_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
-            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
         )
     }
 }
@@ -136,7 +138,7 @@ mod tests {
         assert!(state.field_error.is_some());
         state.update(Event::Default("yes".into()));
         assert!(state.field_error.is_none());
-        let Outcome::Save(settings) = state.update(Event::Save) else {
+        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("valid default should save");
         };
         assert_eq!(settings.default_value, "Yes");
@@ -147,7 +149,10 @@ mod tests {
         let mut state = State::new(BooleanSettingsDraft {
             default_value: "invalid".into(),
         });
-        assert_eq!(state.update(Event::Save), Outcome::None);
+        assert_eq!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        );
         assert_eq!(state.draft.default_value, "invalid");
         assert!(state.field_error.is_some());
         assert_eq!(state.error, state.field_error);
@@ -158,6 +163,9 @@ mod tests {
         let mut state = State::new(BooleanSettingsDraft {
             default_value: "Yes".into(),
         });
-        assert_eq!(state.update(Event::Cancel), Outcome::Cancel);
+        assert_eq!(
+            state.update(Event::Dialog(DialogAction::Cancel)),
+            Outcome::Cancel
+        );
     }
 }

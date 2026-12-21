@@ -12,6 +12,7 @@ use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_dialog;
+use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
 use crate::ui::components::stdwidget_table::{
@@ -469,7 +470,7 @@ impl DefinitionsEditor for State {
         if let SettingsDialog::Date(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::DateSettings(event) => event,
-                Event::Cancel => date_settings::Event::Cancel,
+                Event::Cancel => date_settings::Event::Dialog(DialogAction::Cancel),
                 _ => return Outcome::None,
             };
             let index = *index;
@@ -495,7 +496,7 @@ impl DefinitionsEditor for State {
         if let SettingsDialog::Integer(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::IntegerSettings(event) => event,
-                Event::Cancel => integer_settings::Event::Cancel,
+                Event::Cancel => integer_settings::Event::Dialog(DialogAction::Cancel),
                 _ => return Outcome::None,
             };
             let index = *index;
@@ -528,7 +529,7 @@ impl DefinitionsEditor for State {
         if let SettingsDialog::Boolean(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::BooleanSettings(event) => event,
-                Event::Cancel => boolean_settings::Event::Cancel,
+                Event::Cancel => boolean_settings::Event::Dialog(DialogAction::Cancel),
                 _ => return Outcome::None,
             };
             let index = *index;
@@ -552,7 +553,7 @@ impl DefinitionsEditor for State {
         if let SettingsDialog::Choice(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::ChoiceSettings(event) => event,
-                Event::Cancel => choice_settings::Event::Cancel,
+                Event::Cancel => choice_settings::Event::Dialog(DialogAction::Cancel),
                 _ => return Outcome::None,
             };
             let index = *index;
@@ -577,7 +578,7 @@ impl DefinitionsEditor for State {
         if let SettingsDialog::Number(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::NumberSettings(event) => event,
-                Event::Cancel => number_settings::Event::Cancel,
+                Event::Cancel => number_settings::Event::Dialog(DialogAction::Cancel),
                 _ => return Outcome::None,
             };
             let index = *index;
@@ -1577,7 +1578,9 @@ mod tests {
             Outcome::None
         ));
         assert!(matches!(
-            state.update(Event::IntegerSettings(integer_settings::Event::Cancel)),
+            state.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
             Outcome::None
         ));
         assert!(matches!(
@@ -1585,7 +1588,9 @@ mod tests {
             SettingsDialog::Boolean(0, _)
         ));
         assert!(matches!(
-            state.update(Event::BooleanSettings(boolean_settings::Event::Save)),
+            state.update(Event::BooleanSettings(boolean_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(state.rows[0].default_value, "Yes");
@@ -1961,7 +1966,9 @@ mod tests {
             "dd//mm".into(),
         )));
         assert!(matches!(
-            draft.update(Event::DateSettings(date_settings::Event::Save)),
+            draft.update(Event::DateSettings(date_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Date(..)));
@@ -1973,14 +1980,18 @@ mod tests {
             "mmm/yy".into(),
         )));
         assert!(matches!(
-            draft.update(Event::DateSettings(date_settings::Event::Save)),
+            draft.update(Event::DateSettings(date_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         draft.update(Event::OpenTypeSettings(0));
         draft.update(Event::DateSettings(date_settings::Event::Format(
             DateFormat::Long,
         )));
-        draft.update(Event::DateSettings(date_settings::Event::Cancel));
+        draft.update(Event::DateSettings(date_settings::Event::Dialog(
+            DialogAction::Cancel,
+        )));
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid Date presentation should save");
         };
@@ -2030,21 +2041,27 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Enter),
                 keyboard::Modifiers::CTRL
             ),
-            Some(Event::DateSettings(date_settings::Event::Save))
+            Some(Event::DateSettings(date_settings::Event::Dialog(
+                DialogAction::Save
+            )))
         ));
         assert!(matches!(
             draft.key_event(
                 &keyboard::Key::Named(keyboard::key::Named::Escape),
                 keyboard::Modifiers::empty()
             ),
-            Some(Event::DateSettings(date_settings::Event::Cancel))
+            Some(Event::DateSettings(date_settings::Event::Dialog(
+                DialogAction::Cancel
+            )))
         ));
         assert!(matches!(
             draft.key_event(
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::empty()
             ),
-            Some(Event::DateSettings(date_settings::Event::MoveFocus(false)))
+            Some(Event::DateSettings(date_settings::Event::Dialog(
+                DialogAction::MoveFocus(false)
+            )))
         ));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(
@@ -2056,12 +2073,16 @@ mod tests {
                 .is_none()
         );
         assert!(matches!(
-            draft.update(Event::DateSettings(date_settings::Event::Cancel)),
+            draft.update(Event::DateSettings(date_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
             Outcome::FocusName(0)
         ));
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
-            draft.update(Event::DateSettings(date_settings::Event::Save)),
+            draft.update(Event::DateSettings(date_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         assert!(matches!(draft.update(Event::Cancel), Outcome::Cancel));
@@ -2122,22 +2143,26 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::default()
             ),
-            Some(Event::BooleanSettings(boolean_settings::Event::MoveFocus(
-                false
+            Some(Event::BooleanSettings(boolean_settings::Event::Dialog(
+                DialogAction::MoveFocus(false)
             )))
         ));
         draft.update(Event::BooleanSettings(boolean_settings::Event::Default(
             "maybe".into(),
         )));
         assert!(matches!(
-            draft.update(Event::BooleanSettings(boolean_settings::Event::Save)),
+            draft.update(Event::BooleanSettings(boolean_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Boolean(..)));
         assert_eq!(draft.rows[0].default_value, "No");
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(matches!(
-            draft.update(Event::BooleanSettings(boolean_settings::Event::Cancel)),
+            draft.update(Event::BooleanSettings(boolean_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(draft.rows[0].default_value, "No");
@@ -2147,7 +2172,9 @@ mod tests {
             " true ".into(),
         )));
         assert!(matches!(
-            draft.update(Event::BooleanSettings(boolean_settings::Event::Save)),
+            draft.update(Event::BooleanSettings(boolean_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(draft.rows[0].default_value, "Yes");
@@ -2186,7 +2213,9 @@ mod tests {
             "5".into(),
         )));
         assert!(matches!(
-            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(1)
         ));
         assert_eq!(draft.rows[1].integer_max, "5");
@@ -2217,13 +2246,13 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::default()
             ),
-            Some(Event::IntegerSettings(integer_settings::Event::MoveFocus(
-                false
+            Some(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::MoveFocus(false)
             )))
         ));
         assert!(matches!(
-            draft.update(Event::IntegerSettings(integer_settings::Event::MoveFocus(
-                false
+            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::MoveFocus(false)
             ))),
             Outcome::MoveIntegerFocus(false)
         ));
@@ -2231,14 +2260,18 @@ mod tests {
             "4".into(),
         )));
         assert!(matches!(
-            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Integer(..)));
         assert_eq!(draft.rows[0].integer_min, "0");
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(matches!(
-            draft.update(Event::IntegerSettings(integer_settings::Event::Cancel)),
+            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(
@@ -2255,7 +2288,9 @@ mod tests {
             " 05 ".into(),
         )));
         assert!(matches!(
-            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(
@@ -2290,9 +2325,14 @@ mod tests {
         ] {
             let mut definitions = AttributeDefinitions::default();
             definitions.insert_text(0, "Value").unwrap();
-            let mut draft = State::new(&definitions);
+            let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
             draft.update(Event::Kind(0, kind));
             draft.update(Event::OpenTypeSettings(0));
+            if kind == DraftKind::Choice {
+                draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
+                    "Ready".into(),
+                )));
+            }
             for (key, modifiers, reverse) in [
                 (Named::Enter, Modifiers::empty(), false),
                 (Named::ArrowDown, Modifiers::empty(), false),
@@ -2321,51 +2361,56 @@ mod tests {
                     .key_event(&Key::Named(Named::F9), Modifiers::empty())
                     .is_none()
             );
+            let save = draft
+                .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+                .unwrap();
             assert!(matches!(
-                (
-                    kind,
-                    draft.key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
-                ),
+                (kind, &save),
                 (
                     DraftKind::Integer,
-                    Some(Event::IntegerSettings(integer_settings::Event::Save))
+                    Event::IntegerSettings(integer_settings::Event::Dialog(DialogAction::Save))
                 ) | (
                     DraftKind::Number,
-                    Some(Event::NumberSettings(number_settings::Event::Save))
+                    Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Save))
                 ) | (
                     DraftKind::YesNo,
-                    Some(Event::BooleanSettings(boolean_settings::Event::Save))
+                    Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Save))
                 ) | (
                     DraftKind::Choice,
-                    Some(Event::ChoiceSettings(choice_settings::Event::Save))
+                    Event::ChoiceSettings(choice_settings::Event::Dialog(DialogAction::Save))
                 ) | (
                     DraftKind::Date,
-                    Some(Event::DateSettings(date_settings::Event::Save))
+                    Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save))
                 )
             ));
+            assert!(matches!(draft.update(save), Outcome::FocusName(0)));
             assert!(matches!(
-                (
-                    kind,
-                    draft.key_event(&Key::Named(Named::Escape), Modifiers::empty())
-                ),
+                draft.update(Event::OpenTypeSettings(0)),
+                Outcome::FocusControl(_)
+            ));
+            let cancel = draft
+                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                .unwrap();
+            assert!(matches!(
+                (kind, &cancel),
                 (
                     DraftKind::Integer,
-                    Some(Event::IntegerSettings(integer_settings::Event::Cancel))
+                    Event::IntegerSettings(integer_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
                     DraftKind::Number,
-                    Some(Event::NumberSettings(number_settings::Event::Cancel))
+                    Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
                     DraftKind::YesNo,
-                    Some(Event::BooleanSettings(boolean_settings::Event::Cancel))
+                    Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
                     DraftKind::Choice,
-                    Some(Event::ChoiceSettings(choice_settings::Event::Cancel))
+                    Event::ChoiceSettings(choice_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
                     DraftKind::Date,
-                    Some(Event::DateSettings(date_settings::Event::Cancel))
+                    Event::DateSettings(date_settings::Event::Dialog(DialogAction::Cancel))
                 )
             ));
-            draft.update(Event::Cancel);
+            assert!(matches!(draft.update(cancel), Outcome::FocusName(0)));
             assert!(matches!(
                 draft.key_event(&Key::Named(Named::F9), Modifiers::empty()),
                 Some(Event::Save)
@@ -2387,14 +2432,18 @@ mod tests {
                     DraftKind::Integer => {
                         draft.update(Event::OpenTypeSettings(0));
                         assert!(matches!(
-                            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+                            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                                DialogAction::Save
+                            ))),
                             Outcome::FocusName(0)
                         ));
                     }
                     DraftKind::Number => {
                         draft.update(Event::OpenTypeSettings(0));
                         assert!(matches!(
-                            draft.update(Event::NumberSettings(number_settings::Event::Save)),
+                            draft.update(Event::NumberSettings(number_settings::Event::Dialog(
+                                DialogAction::Save
+                            ))),
                             Outcome::FocusName(0)
                         ));
                     }
@@ -2424,7 +2473,9 @@ mod tests {
         draft.update(Event::Kind(0, DraftKind::Number));
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
-            draft.update(Event::NumberSettings(number_settings::Event::Save)),
+            draft.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Number(..)));
@@ -2437,7 +2488,9 @@ mod tests {
         assert_eq!(draft.rows[0].default_value, "invalid");
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
-            draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
+            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Integer(..)));
@@ -2458,13 +2511,13 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::default()
             ),
-            Some(Event::ChoiceSettings(choice_settings::Event::MoveFocus(
-                false
+            Some(Event::ChoiceSettings(choice_settings::Event::Dialog(
+                DialogAction::MoveFocus(false)
             )))
         ));
         assert!(matches!(
-            draft.update(Event::ChoiceSettings(choice_settings::Event::MoveFocus(
-                false
+            draft.update(Event::ChoiceSettings(choice_settings::Event::Dialog(
+                DialogAction::MoveFocus(false)
             ))),
             Outcome::MoveChoiceFocus(false)
         ));
@@ -2472,7 +2525,9 @@ mod tests {
             " Open, OPEN ".into(),
         )));
         assert!(matches!(
-            draft.update(Event::ChoiceSettings(choice_settings::Event::Save)),
+            draft.update(Event::ChoiceSettings(choice_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Choice(..)));
@@ -2485,14 +2540,18 @@ mod tests {
             "missing".into(),
         )));
         assert!(matches!(
-            draft.update(Event::ChoiceSettings(choice_settings::Event::Save)),
+            draft.update(Event::ChoiceSettings(choice_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         draft.update(Event::ChoiceSettings(choice_settings::Event::Default(
             " done ".into(),
         )));
         assert!(matches!(
-            draft.update(Event::ChoiceSettings(choice_settings::Event::Save)),
+            draft.update(Event::ChoiceSettings(choice_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         draft.update(Event::OpenTypeSettings(0));
@@ -2500,7 +2559,9 @@ mod tests {
             "Other".into(),
         )));
         assert!(matches!(
-            draft.update(Event::ChoiceSettings(choice_settings::Event::Cancel)),
+            draft.update(Event::ChoiceSettings(choice_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(draft.rows[0].choices, "Open, Done");
@@ -2531,7 +2592,9 @@ mod tests {
             "Open, Done".into(),
         )));
         assert!(matches!(
-            draft.update(Event::ChoiceSettings(choice_settings::Event::Save)),
+            draft.update(Event::ChoiceSettings(choice_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
@@ -2588,13 +2651,13 @@ mod tests {
                 &keyboard::Key::Named(keyboard::key::Named::Tab),
                 keyboard::Modifiers::SHIFT
             ),
-            Some(Event::NumberSettings(number_settings::Event::MoveFocus(
-                true
+            Some(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::MoveFocus(true)
             )))
         ));
         assert!(matches!(
-            draft.update(Event::NumberSettings(number_settings::Event::MoveFocus(
-                true
+            draft.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::MoveFocus(true)
             ))),
             Outcome::MoveNumberFocus(true)
         ));
@@ -2608,7 +2671,9 @@ mod tests {
             "1,235".into(),
         )));
         assert!(matches!(
-            draft.update(Event::NumberSettings(number_settings::Event::Save)),
+            draft.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(draft.rows[0].default_value, "1,24");
@@ -2625,7 +2690,9 @@ mod tests {
             "10".into(),
         )));
         assert!(matches!(
-            invalid.update(Event::NumberSettings(number_settings::Event::Save)),
+            invalid.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(
@@ -2640,11 +2707,15 @@ mod tests {
             "3,10".into(),
         )));
         assert!(matches!(
-            invalid.update(Event::NumberSettings(number_settings::Event::Save)),
+            invalid.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
             Outcome::None
         ));
         assert!(matches!(
-            invalid.update(Event::NumberSettings(number_settings::Event::Cancel)),
+            invalid.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
             Outcome::FocusName(0)
         ));
         assert_eq!(invalid.rows[0].number_min, "-1,50");
@@ -2685,7 +2756,9 @@ mod tests {
                 .is_none()
         );
         assert!(matches!(
-            draft.update(Event::NumberSettings(number_settings::Event::Cancel)),
+            draft.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
             Outcome::FocusName(0)
         ));
         assert!(draft.rows[0].number_min.is_empty());

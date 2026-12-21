@@ -1,6 +1,7 @@
 //! Adapts the Date presentation draft to a child settings dialog.
 
 use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft};
+use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
     DIALOG_FIELD_SPACING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR,
@@ -25,9 +26,7 @@ pub(crate) enum Event {
     Maximum(String),
     Default(String),
     Blur(Field),
-    MoveFocus(bool),
-    Save,
-    Cancel,
+    Dialog(DialogAction),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,7 +177,7 @@ impl State {
     }
 
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
-        if !matches!(event, Event::Save) {
+        if !matches!(event, Event::Dialog(DialogAction::Save)) {
             self.error = None;
         }
         match event {
@@ -217,10 +216,10 @@ impl State {
                 self.refresh_field_errors();
                 return Outcome::None;
             }
-            Event::MoveFocus(reverse) => {
+            Event::Dialog(DialogAction::MoveFocus(reverse)) => {
                 return Outcome::MoveFocus(reverse);
             }
-            Event::Save => {
+            Event::Dialog(DialogAction::Save) => {
                 self.touched.fill(true);
                 self.refresh_field_errors();
                 match self.validated() {
@@ -228,7 +227,7 @@ impl State {
                     Err(error) => self.error = Some(error),
                 }
             }
-            Event::Cancel => return Outcome::Cancel,
+            Event::Dialog(DialogAction::Cancel) => return Outcome::Cancel,
         }
         Outcome::None
     }
@@ -331,7 +330,10 @@ impl State {
             DIALOG_STANDARD_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
-            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
         )
     }
 }
@@ -379,7 +381,10 @@ mod tests {
             max: String::new(),
             default_value: "2024-02-30".into(),
         });
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert!(state.field_error(Field::Pattern).is_some());
         assert!(state.field_error(Field::Minimum).is_some());
         assert!(state.field_error(Field::Default).is_some());
@@ -411,11 +416,14 @@ mod tests {
         state.update(Event::Minimum("2024-02-29".into()));
         state.update(Event::Maximum("2024-03-01".into()));
         state.update(Event::Default("2024-03-02".into()));
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert!(state.error.as_ref().unwrap().contains("Default"));
         assert_eq!(state.draft.default_value, "2024-03-02");
         state.update(Event::Default("2024-03-01".into()));
-        let Outcome::Save(settings) = state.update(Event::Save) else {
+        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("valid inclusive dates should save: {:?}", state.error);
         };
         assert_eq!(settings.min.as_deref(), Some("2024-02-29"));

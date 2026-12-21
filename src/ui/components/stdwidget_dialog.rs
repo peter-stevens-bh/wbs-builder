@@ -27,6 +27,13 @@ pub(crate) const NUMBER_SCOPE: &str = "number-settings-dialog";
 pub(crate) const PACKAGE_SCOPE: &str = "package-dialog";
 pub(crate) const NO_ACTIVE_INPUT_ID: &str = "no-active-input";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DialogAction {
+    Cancel,
+    Save,
+    MoveFocus(bool),
+}
+
 pub(crate) fn navigation_direction(
     key: &keyboard::Key,
     modifiers: keyboard::Modifiers,

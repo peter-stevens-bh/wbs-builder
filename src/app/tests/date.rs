@@ -28,7 +28,7 @@ fn date_settings_save_and_reject_invalid_existing_values_through_application() {
         definitions_editor::Event::DateSettings(date_settings::Event::Minimum("2024-02-29".into())),
         definitions_editor::Event::DateSettings(date_settings::Event::Maximum("2024-12-31".into())),
         definitions_editor::Event::DateSettings(date_settings::Event::Default("2024-02-29".into())),
-        definitions_editor::Event::DateSettings(date_settings::Event::Save),
+        definitions_editor::Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save)),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
@@ -51,7 +51,7 @@ fn date_settings_save_and_reject_invalid_existing_values_through_application() {
         definitions_editor::Event::OpenTypeSettings(index),
         definitions_editor::Event::DateSettings(date_settings::Event::Minimum("2024-03-01".into())),
         definitions_editor::Event::DateSettings(date_settings::Event::Default("2024-03-01".into())),
-        definitions_editor::Event::DateSettings(date_settings::Event::Save),
+        definitions_editor::Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save)),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
@@ -99,7 +99,7 @@ fn date_partial_presentation_preserves_iso_during_package_edits() {
         definitions_editor::Event::OpenTypeSettings(index),
         definitions_editor::Event::DateSettings(date_settings::Event::Format(DateFormat::Custom)),
         definitions_editor::Event::DateSettings(date_settings::Event::Pattern("yy".into())),
-        definitions_editor::Event::DateSettings(date_settings::Event::Save),
+        definitions_editor::Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save)),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
@@ -167,7 +167,7 @@ fn date_definition_and_guarded_editing_route_through_application() {
         definitions_editor::Event::Name(index, "Due".into()),
         definitions_editor::Event::Kind(index, definitions_editor::DraftKind::Date),
         definitions_editor::Event::OpenTypeSettings(index),
-        definitions_editor::Event::DateSettings(date_settings::Event::Save),
+        definitions_editor::Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save)),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));

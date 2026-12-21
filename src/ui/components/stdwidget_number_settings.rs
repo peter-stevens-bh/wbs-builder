@@ -2,6 +2,7 @@
 
 use crate::model::NumberSettingsDraft;
 use crate::ui::components::stdwidget_dialog;
+use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
 use iced::widget::{column, text};
@@ -19,9 +20,7 @@ pub(crate) enum Event {
     Maximum(String),
     Default(String),
     Blur(Field),
-    MoveFocus(bool),
-    Save,
-    Cancel,
+    Dialog(DialogAction),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -188,8 +187,8 @@ impl State {
                 }
                 return Outcome::None;
             }
-            Event::MoveFocus(reverse) => return Outcome::MoveFocus(reverse),
-            Event::Save => {
+            Event::Dialog(DialogAction::MoveFocus(reverse)) => return Outcome::MoveFocus(reverse),
+            Event::Dialog(DialogAction::Save) => {
                 self.touched.fill(true);
                 self.refresh_field_errors();
                 match self.validated() {
@@ -200,7 +199,7 @@ impl State {
                     }
                 }
             }
-            Event::Cancel => return Outcome::Cancel,
+            Event::Dialog(DialogAction::Cancel) => return Outcome::Cancel,
         }
         self.error = None;
         self.refresh_field_errors();
@@ -269,7 +268,10 @@ impl State {
             DIALOG_SETTINGS_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
-            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
         )
     }
 }
@@ -296,12 +298,15 @@ mod tests {
     fn invalid_localized_input_keeps_the_draft_and_reports_the_error() {
         let mut state = State::new(draft(), NumberLocale::new("de-DE"));
         state.update(Event::Minimum("1.5".into()));
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert!(state.error.as_deref().unwrap().starts_with("Minimum:"));
         assert_eq!(state.draft.min, "1.5");
         state.update(Event::Minimum("1,5".into()));
         state.update(Event::Default("1,505".into()));
-        let Outcome::Save(settings) = state.update(Event::Save) else {
+        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("valid regional input should save: {:?}", state.error);
         };
         assert_eq!(settings.min, "1,5");
@@ -312,7 +317,10 @@ mod tests {
     fn unavailable_locale_is_reported_without_discarding_input() {
         let mut state = State::new(draft(), Err("Locale unavailable.".into()));
         state.update(Event::Default("1,5".into()));
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert_eq!(state.error.as_deref(), Some("Locale unavailable."));
         assert_eq!(state.draft.default_value, "1,5");
     }
@@ -361,7 +369,10 @@ mod tests {
     fn save_marks_untouched_invalid_fields_and_locale_errors_are_visible_on_blur() {
         let mut state = State::new(draft(), NumberLocale::new("en-US"));
         state.update(Event::Precision("10".into()));
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert!(state.field_errors[Field::Precision.index()].is_some());
 
         let mut state = State::new(draft(), Err("Locale unavailable.".into()));

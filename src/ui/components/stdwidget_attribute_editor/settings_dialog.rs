@@ -3,12 +3,7 @@ use super::{
     stdwidget_dialog,
 };
 use iced::keyboard::{self, Key, key::Named};
-
-enum KeyAction {
-    Cancel,
-    Save,
-    MoveFocus(bool),
-}
+use stdwidget_dialog::DialogAction;
 
 #[derive(Debug, Clone)]
 pub(super) enum SettingsDialog {
@@ -23,37 +18,17 @@ pub(super) enum SettingsDialog {
 impl SettingsDialog {
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
         let action = match key.as_ref() {
-            Key::Named(Named::Escape) => KeyAction::Cancel,
-            Key::Named(Named::Enter) if modifiers.control() => KeyAction::Save,
-            _ => KeyAction::MoveFocus(stdwidget_dialog::navigation_direction(key, modifiers)?),
+            Key::Named(Named::Escape) => DialogAction::Cancel,
+            Key::Named(Named::Enter) if modifiers.control() => DialogAction::Save,
+            _ => DialogAction::MoveFocus(stdwidget_dialog::navigation_direction(key, modifiers)?),
         };
         Some(match self {
             Self::Closed => return None,
-            Self::Integer(..) => Event::IntegerSettings(match action {
-                KeyAction::Cancel => integer_settings::Event::Cancel,
-                KeyAction::Save => integer_settings::Event::Save,
-                KeyAction::MoveFocus(reverse) => integer_settings::Event::MoveFocus(reverse),
-            }),
-            Self::Boolean(..) => Event::BooleanSettings(match action {
-                KeyAction::Cancel => boolean_settings::Event::Cancel,
-                KeyAction::Save => boolean_settings::Event::Save,
-                KeyAction::MoveFocus(reverse) => boolean_settings::Event::MoveFocus(reverse),
-            }),
-            Self::Choice(..) => Event::ChoiceSettings(match action {
-                KeyAction::Cancel => choice_settings::Event::Cancel,
-                KeyAction::Save => choice_settings::Event::Save,
-                KeyAction::MoveFocus(reverse) => choice_settings::Event::MoveFocus(reverse),
-            }),
-            Self::Number(..) => Event::NumberSettings(match action {
-                KeyAction::Cancel => number_settings::Event::Cancel,
-                KeyAction::Save => number_settings::Event::Save,
-                KeyAction::MoveFocus(reverse) => number_settings::Event::MoveFocus(reverse),
-            }),
-            Self::Date(..) => Event::DateSettings(match action {
-                KeyAction::Cancel => date_settings::Event::Cancel,
-                KeyAction::Save => date_settings::Event::Save,
-                KeyAction::MoveFocus(reverse) => date_settings::Event::MoveFocus(reverse),
-            }),
+            Self::Integer(..) => Event::IntegerSettings(integer_settings::Event::Dialog(action)),
+            Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
+            Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
+            Self::Number(..) => Event::NumberSettings(number_settings::Event::Dialog(action)),
+            Self::Date(..) => Event::DateSettings(date_settings::Event::Dialog(action)),
         })
     }
 

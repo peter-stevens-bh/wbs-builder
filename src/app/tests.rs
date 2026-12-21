@@ -5,6 +5,7 @@ use crate::app::workspace::import::ImportStatus;
 use crate::model::{HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
+use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_value_editor::{self as value_editor, Event as ValueEvent};
 use crate::ui::components::stdwidget_wbs_table as wbs_table;
 use crate::ui::components::stdwidget_wbs_table::{ContextMenuEvent, Event as TableEvent};
@@ -394,7 +395,7 @@ fn integer_settings_dialog_routes_through_application_and_saves() {
         integer_settings::Event::Minimum("3".into()),
         integer_settings::Event::Maximum("9".into()),
         integer_settings::Event::Default("5".into()),
-        integer_settings::Event::Save,
+        integer_settings::Event::Dialog(DialogAction::Save),
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(
             definitions_editor::Event::IntegerSettings(event),
@@ -436,7 +437,9 @@ fn number_settings_save_after_changing_new_yes_no_definition() {
         definitions_editor::Event::OpenTypeSettings(0),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::NumberSettings(number_settings::Event::Save),
+        definitions_editor::Event::NumberSettings(number_settings::Event::Dialog(
+            DialogAction::Save,
+        )),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
@@ -502,7 +505,9 @@ fn choice_default_is_selected_after_changing_from_a_number() {
             "Open, Done".into(),
         )),
         definitions_editor::Event::ChoiceSettings(choice_settings::Event::Default("Open".into())),
-        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Save),
+        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Dialog(
+            DialogAction::Save,
+        )),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
@@ -534,7 +539,7 @@ fn boolean_settings_dialog_routes_through_application_and_saves() {
     )));
     for event in [
         boolean_settings::Event::Default("1".into()),
-        boolean_settings::Event::Save,
+        boolean_settings::Event::Dialog(DialogAction::Save),
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(
             definitions_editor::Event::BooleanSettings(event),
@@ -3034,7 +3039,9 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
         definitions_editor::Event::ChoiceSettings(choice_settings::Event::Choices(
             "Open, Done".into(),
         )),
-        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Save),
+        definitions_editor::Event::ChoiceSettings(choice_settings::Event::Dialog(
+            DialogAction::Save,
+        )),
         definitions_editor::Event::Insert,
         definitions_editor::Event::Name(3, "Amount".into()),
         definitions_editor::Event::Kind(3, definitions_editor::DraftKind::Integer),
@@ -3328,7 +3335,9 @@ fn number_values_work_in_both_editors_and_undo() {
         )),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::NumberSettings(number_settings::Event::Save),
+        definitions_editor::Event::NumberSettings(number_settings::Event::Dialog(
+            DialogAction::Save,
+        )),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,

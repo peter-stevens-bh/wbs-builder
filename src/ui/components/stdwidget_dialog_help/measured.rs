@@ -245,6 +245,7 @@ mod tests {
     use super::*;
     use crate::model::BooleanSettingsDraft;
     use crate::ui::components::{stdwidget_boolean_settings as boolean, stdwidget_dialog};
+    use crate::ui::components::stdwidget_dialog::DialogAction;
     use iced::advanced::{widget::Tree, layout};
     use iced::{Element, Size, Theme};
 
@@ -261,7 +262,7 @@ mod tests {
             560.0,
             620.0,
             iced::widget::text("Attributes"),
-            stdwidget_dialog::save_cancel(boolean::Event::Save, boolean::Event::Cancel),
+            stdwidget_dialog::save_cancel(boolean::Event::Dialog(DialogAction::Save), boolean::Event::Dialog(DialogAction::Cancel)),
         ), |event| event)
     }
 

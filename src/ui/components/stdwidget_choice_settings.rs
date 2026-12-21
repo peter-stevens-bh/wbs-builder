@@ -1,6 +1,7 @@
 //! Adapts the single-choice settings draft to a child settings dialog.
 
 use crate::model::{ChoiceSettings, ChoiceSettingsDraft};
+use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
     DIALOG_FIELD_SPACING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, ERROR,
@@ -16,9 +17,7 @@ pub(crate) enum Event {
     Choices(String),
     Default(String),
     Blur(Field),
-    MoveFocus(bool),
-    Save,
-    Cancel,
+    Dialog(DialogAction),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -89,8 +88,8 @@ impl State {
                 self.refresh_field_errors();
                 return Outcome::None;
             }
-            Event::MoveFocus(reverse) => return Outcome::MoveFocus(reverse),
-            Event::Save => {
+            Event::Dialog(DialogAction::MoveFocus(reverse)) => return Outcome::MoveFocus(reverse),
+            Event::Dialog(DialogAction::Save) => {
                 self.touched.fill(true);
                 self.refresh_field_errors();
                 match self.draft.validated() {
@@ -101,7 +100,7 @@ impl State {
                     }
                 }
             }
-            Event::Cancel => return Outcome::Cancel,
+            Event::Dialog(DialogAction::Cancel) => return Outcome::Cancel,
         }
         self.error = None;
         self.refresh_field_errors();
@@ -185,7 +184,10 @@ impl State {
             DIALOG_SETTINGS_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
-            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
         )
     }
 }
@@ -206,21 +208,24 @@ mod tests {
             default_value: String::new(),
         });
         state.update(Event::Default("0".into()));
-        let Outcome::Save(settings) = state.update(Event::Save) else {
+        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("a numeric choice should be a valid default");
         };
         assert_eq!(settings.default_value, "0");
 
         state.update(Event::Choices("Open, Done".into()));
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert_eq!(state.draft.default_value, "0");
         state.update(Event::Default("Done".into()));
-        let Outcome::Save(settings) = state.update(Event::Save) else {
+        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("a listed default should save");
         };
         assert_eq!(settings.default_value, "Done");
         state.update(Event::Default(String::new()));
-        let Outcome::Save(settings) = state.update(Event::Save) else {
+        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("an empty default should save");
         };
         assert_eq!(settings.default_value, "");
@@ -246,7 +251,10 @@ mod tests {
             choices: "One,".into(),
             default_value: String::new(),
         });
-        assert!(matches!(untouched.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            untouched.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert!(untouched.field_errors[Field::Choices.index()].is_some());
         assert_eq!(untouched.draft.choices, "One,");
     }

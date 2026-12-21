@@ -2,6 +2,7 @@
 
 use crate::model::{IntegerSettings, IntegerSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
+use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
 use iced::widget::{column, text};
 use iced::{Element, Task, color};
@@ -16,9 +17,7 @@ pub(crate) enum Event {
     Maximum(String),
     Default(String),
     Blur(Field),
-    MoveFocus(bool),
-    Save,
-    Cancel,
+    Dialog(DialogAction),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -101,8 +100,8 @@ impl State {
                 self.refresh_field_errors();
                 return Outcome::None;
             }
-            Event::MoveFocus(reverse) => return Outcome::MoveFocus(reverse),
-            Event::Save => {
+            Event::Dialog(DialogAction::MoveFocus(reverse)) => return Outcome::MoveFocus(reverse),
+            Event::Dialog(DialogAction::Save) => {
                 self.touched.fill(true);
                 self.refresh_field_errors();
                 match self.draft.validated() {
@@ -113,7 +112,7 @@ impl State {
                     }
                 }
             }
-            Event::Cancel => return Outcome::Cancel,
+            Event::Dialog(DialogAction::Cancel) => return Outcome::Cancel,
         }
         self.error = None;
         self.refresh_field_errors();
@@ -171,7 +170,10 @@ impl State {
             DIALOG_SETTINGS_WIDTH,
             DIALOG_SETTINGS_HEIGHT,
             content,
-            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
         )
     }
 }
@@ -212,7 +214,10 @@ mod tests {
             default_value: "9223372036854775808".into(),
             ..IntegerSettingsDraft::default()
         });
-        assert!(matches!(state.update(Event::Save), Outcome::None));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
         assert!(state.field_errors[Field::Default.index()].is_some());
         assert_eq!(state.draft.default_value, "9223372036854775808");
     }
