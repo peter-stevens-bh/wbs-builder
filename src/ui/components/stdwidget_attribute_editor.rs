@@ -1,5 +1,8 @@
 //! Implements the definitions editor's draft, messages, validation, and view.
 
+mod settings_dialog;
+
+use self::settings_dialog::SettingsDialog;
 use crate::model::{
     AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType, BooleanType,
     ChoiceType, CurrencyFormat, DateSettings, DateType, DefinitionError, IntegerType, NumberType,
@@ -140,22 +143,13 @@ impl From<CurrencyFormatChoice> for CurrencyFormat {
 }
 
 #[derive(Debug, Clone)]
-enum SettingsDialog {
-    Integer(usize, integer_settings::State),
-    Boolean(usize, boolean_settings::State),
-    Choice(usize, choice_settings::State),
-    Number(usize, number_settings::State),
-    Date(usize, date_settings::State),
-}
-
-#[derive(Debug, Clone)]
 pub(crate) struct State {
     original: AttributeDefinitions,
     rows: Vec<DraftRow>,
     selected: Option<usize>,
     menu: Option<usize>,
     confirming_removal: Option<usize>,
-    active_settings: Option<SettingsDialog>,
+    active_settings: SettingsDialog,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
     notice: Option<&'static str>,
@@ -379,7 +373,7 @@ impl State {
             selected,
             menu: None,
             confirming_removal: None,
-            active_settings: None,
+            active_settings: SettingsDialog::Closed,
             drag: None,
             locale,
             notice: None,
@@ -430,69 +424,8 @@ impl State {
 impl DefinitionsEditor for State {
     fn key_event(&self, key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Event> {
         use keyboard::{Key, key::Named};
-        if matches!(&self.active_settings, Some(SettingsDialog::Date(..))) {
-            return match key.as_ref() {
-                Key::Named(Named::Escape) => {
-                    Some(Event::DateSettings(date_settings::Event::Cancel))
-                }
-                Key::Named(Named::Enter) if modifiers.control() => {
-                    Some(Event::DateSettings(date_settings::Event::Save))
-                }
-                _ => stdwidget_dialog::navigation_direction(key, modifiers)
-                    .map(|reverse| Event::DateSettings(date_settings::Event::MoveFocus(reverse))),
-            };
-        }
-        if matches!(&self.active_settings, Some(SettingsDialog::Integer(..))) {
-            return match key.as_ref() {
-                Key::Named(Named::Escape) => {
-                    Some(Event::IntegerSettings(integer_settings::Event::Cancel))
-                }
-                Key::Named(Named::Enter) if modifiers.control() => {
-                    Some(Event::IntegerSettings(integer_settings::Event::Save))
-                }
-                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
-                    Event::IntegerSettings(integer_settings::Event::MoveFocus(reverse))
-                }),
-            };
-        }
-        if matches!(&self.active_settings, Some(SettingsDialog::Boolean(..))) {
-            return match key.as_ref() {
-                Key::Named(Named::Escape) => {
-                    Some(Event::BooleanSettings(boolean_settings::Event::Cancel))
-                }
-                Key::Named(Named::Enter) if modifiers.control() => {
-                    Some(Event::BooleanSettings(boolean_settings::Event::Save))
-                }
-                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
-                    Event::BooleanSettings(boolean_settings::Event::MoveFocus(reverse))
-                }),
-            };
-        }
-        if matches!(&self.active_settings, Some(SettingsDialog::Choice(..))) {
-            return match key.as_ref() {
-                Key::Named(Named::Escape) => {
-                    Some(Event::ChoiceSettings(choice_settings::Event::Cancel))
-                }
-                Key::Named(Named::Enter) if modifiers.control() => {
-                    Some(Event::ChoiceSettings(choice_settings::Event::Save))
-                }
-                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
-                    Event::ChoiceSettings(choice_settings::Event::MoveFocus(reverse))
-                }),
-            };
-        }
-        if matches!(&self.active_settings, Some(SettingsDialog::Number(..))) {
-            return match key.as_ref() {
-                Key::Named(Named::Escape) => {
-                    Some(Event::NumberSettings(number_settings::Event::Cancel))
-                }
-                Key::Named(Named::Enter) if modifiers.control() => {
-                    Some(Event::NumberSettings(number_settings::Event::Save))
-                }
-                _ => stdwidget_dialog::navigation_direction(key, modifiers).map(|reverse| {
-                    Event::NumberSettings(number_settings::Event::MoveFocus(reverse))
-                }),
-            };
+        if !matches!(&self.active_settings, SettingsDialog::Closed) {
+            return self.active_settings.key_event(key, modifiers);
         }
         if self.confirming_removal.is_some() {
             return match key.as_ref() {
@@ -533,7 +466,7 @@ impl DefinitionsEditor for State {
             }
             return Outcome::None;
         }
-        if let Some(SettingsDialog::Date(index, editor)) = &mut self.active_settings {
+        if let SettingsDialog::Date(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::DateSettings(event) => event,
                 Event::Cancel => date_settings::Event::Cancel,
@@ -546,20 +479,20 @@ impl DefinitionsEditor for State {
                     return Outcome::MoveDateFocus(reverse);
                 }
                 date_settings::Outcome::Cancel => {
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     return Outcome::FocusName(index);
                 }
                 date_settings::Outcome::Save(settings) => {
                     self.rows[index].date_settings = settings;
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
                     return Outcome::FocusName(index);
                 }
             }
         }
-        if let Some(SettingsDialog::Integer(index, editor)) = &mut self.active_settings {
+        if let SettingsDialog::Integer(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::IntegerSettings(event) => event,
                 Event::Cancel => integer_settings::Event::Cancel,
@@ -570,7 +503,7 @@ impl DefinitionsEditor for State {
                 integer_settings::Outcome::None => Outcome::None,
                 integer_settings::Outcome::MoveFocus(reverse) => Outcome::MoveIntegerFocus(reverse),
                 integer_settings::Outcome::Cancel => {
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
@@ -585,14 +518,14 @@ impl DefinitionsEditor for State {
                         .map(|value| value.to_string())
                         .unwrap_or_default();
                     row.default_value = settings.default_value;
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
                 }
             };
         }
-        if let Some(SettingsDialog::Boolean(index, editor)) = &mut self.active_settings {
+        if let SettingsDialog::Boolean(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::BooleanSettings(event) => event,
                 Event::Cancel => boolean_settings::Event::Cancel,
@@ -603,20 +536,20 @@ impl DefinitionsEditor for State {
                 boolean_settings::Outcome::None => Outcome::None,
                 boolean_settings::Outcome::MoveFocus(reverse) => Outcome::MoveBooleanFocus(reverse),
                 boolean_settings::Outcome::Cancel => {
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
                 boolean_settings::Outcome::Save(settings) => {
                     self.rows[index].default_value = settings.default_value;
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
                 }
             };
         }
-        if let Some(SettingsDialog::Choice(index, editor)) = &mut self.active_settings {
+        if let SettingsDialog::Choice(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::ChoiceSettings(event) => event,
                 Event::Cancel => choice_settings::Event::Cancel,
@@ -627,21 +560,21 @@ impl DefinitionsEditor for State {
                 choice_settings::Outcome::None => Outcome::None,
                 choice_settings::Outcome::MoveFocus(reverse) => Outcome::MoveChoiceFocus(reverse),
                 choice_settings::Outcome::Cancel => {
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
                 choice_settings::Outcome::Save(settings) => {
                     self.rows[index].choices = settings.choices.join(", ");
                     self.rows[index].default_value = settings.default_value;
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
                 }
             };
         }
-        if let Some(SettingsDialog::Number(index, editor)) = &mut self.active_settings {
+        if let SettingsDialog::Number(index, editor) = &mut self.active_settings {
             let event = match event {
                 Event::NumberSettings(event) => event,
                 Event::Cancel => number_settings::Event::Cancel,
@@ -652,7 +585,7 @@ impl DefinitionsEditor for State {
                 number_settings::Outcome::None => Outcome::None,
                 number_settings::Outcome::MoveFocus(reverse) => Outcome::MoveNumberFocus(reverse),
                 number_settings::Outcome::Cancel => {
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
@@ -662,7 +595,7 @@ impl DefinitionsEditor for State {
                     row.number_min = settings.min;
                     row.number_max = settings.max;
                     row.default_value = settings.default_value;
-                    self.active_settings = None;
+                    self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
                     Outcome::FocusName(index)
@@ -848,29 +781,23 @@ impl DefinitionsEditor for State {
                             draft.min.clone_from(&row.integer_min);
                             draft.max.clone_from(&row.integer_max);
                             draft.default_value.clone_from(&row.default_value);
-                            self.active_settings = Some(SettingsDialog::Integer(
-                                index,
-                                integer_settings::State::new(draft),
-                            ));
+                            self.active_settings =
+                                SettingsDialog::Integer(index, integer_settings::State::new(draft));
                             integer_settings::MINIMUM_INPUT_ID
                         }
                         DraftKind::YesNo => {
                             let mut draft = BooleanType::default().edit_settings();
                             draft.default_value.clone_from(&row.default_value);
-                            self.active_settings = Some(SettingsDialog::Boolean(
-                                index,
-                                boolean_settings::State::new(draft),
-                            ));
+                            self.active_settings =
+                                SettingsDialog::Boolean(index, boolean_settings::State::new(draft));
                             boolean_settings::DEFAULT_INPUT_ID
                         }
                         DraftKind::Choice => {
                             let mut draft = ChoiceType::default().edit_settings();
                             draft.choices.clone_from(&row.choices);
                             draft.default_value.clone_from(&row.default_value);
-                            self.active_settings = Some(SettingsDialog::Choice(
-                                index,
-                                choice_settings::State::new(draft),
-                            ));
+                            self.active_settings =
+                                SettingsDialog::Choice(index, choice_settings::State::new(draft));
                             choice_settings::CHOICES_INPUT_ID
                         }
                         DraftKind::Number => {
@@ -879,10 +806,10 @@ impl DefinitionsEditor for State {
                             draft.min.clone_from(&row.number_min);
                             draft.max.clone_from(&row.number_max);
                             draft.default_value.clone_from(&row.default_value);
-                            self.active_settings = Some(SettingsDialog::Number(
+                            self.active_settings = SettingsDialog::Number(
                                 index,
                                 number_settings::State::new(draft, self.locale.clone()),
-                            ));
+                            );
                             number_settings::PRECISION_INPUT_ID
                         }
                         DraftKind::Date => {
@@ -892,10 +819,8 @@ impl DefinitionsEditor for State {
                                 return Outcome::None;
                             }
                             let draft = date.edit_settings();
-                            self.active_settings = Some(SettingsDialog::Date(
-                                index,
-                                date_settings::State::new(draft),
-                            ));
+                            self.active_settings =
+                                SettingsDialog::Date(index, date_settings::State::new(draft));
                             date_settings::FORMAT_INPUT_ID
                         }
                         _ => return Outcome::None,
@@ -1176,12 +1101,12 @@ fn panel(state: &State) -> Element<'static, Event> {
         stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
     );
     let child = match &state.active_settings {
-        Some(SettingsDialog::Integer(_, editor)) => Some(editor.view().map(Event::IntegerSettings)),
-        Some(SettingsDialog::Boolean(_, editor)) => Some(editor.view().map(Event::BooleanSettings)),
-        Some(SettingsDialog::Choice(_, editor)) => Some(editor.view().map(Event::ChoiceSettings)),
-        Some(SettingsDialog::Number(_, editor)) => Some(editor.view().map(Event::NumberSettings)),
-        Some(SettingsDialog::Date(_, editor)) => Some(editor.view().map(Event::DateSettings)),
-        None => None,
+        SettingsDialog::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
+        SettingsDialog::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
+        SettingsDialog::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
+        SettingsDialog::Number(_, editor) => Some(editor.view().map(Event::NumberSettings)),
+        SettingsDialog::Date(_, editor) => Some(editor.view().map(Event::DateSettings)),
+        SettingsDialog::Closed => None,
     };
     if let Some(child) = child {
         let overlay = container(opaque(child))
@@ -1615,14 +1540,17 @@ mod tests {
             DraftKind::Date,
         ] {
             let mut state = State::new(&AttributeDefinitions::default());
+            assert_eq!(state.active_settings.index(), None);
             state.update(Event::Kind(0, kind));
             assert!(matches!(
                 state.update(Event::OpenTypeSettings(0)),
                 Outcome::FocusControl(_)
             ));
+            assert_eq!(state.active_settings.index(), Some(0));
 
             let open_count = widget_count(&Tree::new(&panel(&state)));
             state.update(Event::Cancel);
+            assert_eq!(state.active_settings.index(), None);
             let closed_count = widget_count(&Tree::new(&panel(&state)));
             assert!(
                 open_count > closed_count,
@@ -1654,22 +1582,24 @@ mod tests {
         ));
         assert!(matches!(
             state.active_settings,
-            Some(SettingsDialog::Boolean(0, _))
+            SettingsDialog::Boolean(0, _)
         ));
         assert!(matches!(
             state.update(Event::BooleanSettings(boolean_settings::Event::Save)),
             Outcome::FocusName(0)
         ));
         assert_eq!(state.rows[0].default_value, "Yes");
-        assert!(state.active_settings.is_none());
+        assert!(matches!(state.active_settings, SettingsDialog::Closed));
+        assert_eq!(state.active_settings.index(), None);
         assert!(matches!(
             state.update(Event::OpenTypeSettings(1)),
             Outcome::FocusControl(integer_settings::MINIMUM_INPUT_ID)
         ));
         assert!(matches!(
             state.active_settings,
-            Some(SettingsDialog::Integer(1, _))
+            SettingsDialog::Integer(1, _)
         ));
+        assert_eq!(state.active_settings.index(), Some(1));
     }
 
     #[test]
@@ -1840,10 +1770,7 @@ mod tests {
         state.update(Event::Kind(0, DraftKind::YesNo));
         state.update(Event::OpenTypeSettings(0));
         state.update(Event::NameBlur(state.rows[0].name_key));
-        assert!(matches!(
-            state.active_settings,
-            Some(SettingsDialog::Boolean(..))
-        ));
+        assert!(matches!(state.active_settings, SettingsDialog::Boolean(..)));
         assert!(state.rows[0].name_error.is_some());
     }
 
@@ -2037,10 +1964,7 @@ mod tests {
             draft.update(Event::DateSettings(date_settings::Event::Save)),
             Outcome::None
         ));
-        assert!(matches!(
-            draft.active_settings,
-            Some(SettingsDialog::Date(..))
-        ));
+        assert!(matches!(draft.active_settings, SettingsDialog::Date(..)));
         assert_eq!(
             draft.rows[0].date_settings.presentation,
             DatePresentation::Medium
@@ -2209,10 +2133,7 @@ mod tests {
             draft.update(Event::BooleanSettings(boolean_settings::Event::Save)),
             Outcome::None
         ));
-        assert!(matches!(
-            draft.active_settings,
-            Some(SettingsDialog::Boolean(..))
-        ));
+        assert!(matches!(draft.active_settings, SettingsDialog::Boolean(..)));
         assert_eq!(draft.rows[0].default_value, "No");
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(matches!(
@@ -2255,7 +2176,7 @@ mod tests {
             draft.update(Event::OpenTypeSettings(99)),
             Outcome::None
         ));
-        assert!(draft.active_settings.is_none());
+        assert!(matches!(draft.active_settings, SettingsDialog::Closed));
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(1)),
             Outcome::FocusControl("integer-settings-min")
@@ -2313,10 +2234,7 @@ mod tests {
             draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
             Outcome::None
         ));
-        assert!(matches!(
-            draft.active_settings,
-            Some(SettingsDialog::Integer(..))
-        ));
+        assert!(matches!(draft.active_settings, SettingsDialog::Integer(..)));
         assert_eq!(draft.rows[0].integer_min, "0");
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(matches!(
@@ -2361,9 +2279,15 @@ mod tests {
     }
 
     #[test]
-    fn text_settings_navigation_keys_do_not_save_the_dialog() {
+    fn settings_keyboard_shortcuts_route_to_the_active_dialog() {
         use keyboard::{Key, Modifiers, key::Named};
-        for kind in [DraftKind::Integer, DraftKind::Number, DraftKind::YesNo] {
+        for kind in [
+            DraftKind::Integer,
+            DraftKind::Number,
+            DraftKind::YesNo,
+            DraftKind::Choice,
+            DraftKind::Date,
+        ] {
             let mut definitions = AttributeDefinitions::default();
             definitions.insert_text(0, "Value").unwrap();
             let mut draft = State::new(&definitions);
@@ -2382,12 +2306,19 @@ mod tests {
                     (DraftKind::Integer, Outcome::MoveIntegerFocus(actual))
                     | (DraftKind::Number, Outcome::MoveNumberFocus(actual)) => actual == reverse,
                     (DraftKind::YesNo, Outcome::MoveBooleanFocus(actual)) => actual == reverse,
+                    (DraftKind::Choice, Outcome::MoveChoiceFocus(actual)) => actual == reverse,
+                    (DraftKind::Date, Outcome::MoveDateFocus(actual)) => actual == reverse,
                     _ => false,
                 });
             }
             assert!(
                 draft
                     .key_event(&Key::Named(Named::ArrowDown), Modifiers::ALT)
+                    .is_none()
+            );
+            assert!(
+                draft
+                    .key_event(&Key::Named(Named::F9), Modifiers::empty())
                     .is_none()
             );
             assert!(matches!(
@@ -2404,7 +2335,40 @@ mod tests {
                 ) | (
                     DraftKind::YesNo,
                     Some(Event::BooleanSettings(boolean_settings::Event::Save))
+                ) | (
+                    DraftKind::Choice,
+                    Some(Event::ChoiceSettings(choice_settings::Event::Save))
+                ) | (
+                    DraftKind::Date,
+                    Some(Event::DateSettings(date_settings::Event::Save))
                 )
+            ));
+            assert!(matches!(
+                (
+                    kind,
+                    draft.key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                ),
+                (
+                    DraftKind::Integer,
+                    Some(Event::IntegerSettings(integer_settings::Event::Cancel))
+                ) | (
+                    DraftKind::Number,
+                    Some(Event::NumberSettings(number_settings::Event::Cancel))
+                ) | (
+                    DraftKind::YesNo,
+                    Some(Event::BooleanSettings(boolean_settings::Event::Cancel))
+                ) | (
+                    DraftKind::Choice,
+                    Some(Event::ChoiceSettings(choice_settings::Event::Cancel))
+                ) | (
+                    DraftKind::Date,
+                    Some(Event::DateSettings(date_settings::Event::Cancel))
+                )
+            ));
+            draft.update(Event::Cancel);
+            assert!(matches!(
+                draft.key_event(&Key::Named(Named::F9), Modifiers::empty()),
+                Some(Event::Save)
             ));
         }
     }
@@ -2463,10 +2427,7 @@ mod tests {
             draft.update(Event::NumberSettings(number_settings::Event::Save)),
             Outcome::None
         ));
-        assert!(matches!(
-            draft.active_settings,
-            Some(SettingsDialog::Number(..))
-        ));
+        assert!(matches!(draft.active_settings, SettingsDialog::Number(..)));
         assert_eq!(draft.rows[0].default_value, "No");
 
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
@@ -2479,10 +2440,7 @@ mod tests {
             draft.update(Event::IntegerSettings(integer_settings::Event::Save)),
             Outcome::None
         ));
-        assert!(matches!(
-            draft.active_settings,
-            Some(SettingsDialog::Integer(..))
-        ));
+        assert!(matches!(draft.active_settings, SettingsDialog::Integer(..)));
     }
 
     #[test]
@@ -2517,10 +2475,7 @@ mod tests {
             draft.update(Event::ChoiceSettings(choice_settings::Event::Save)),
             Outcome::None
         ));
-        assert!(matches!(
-            draft.active_settings,
-            Some(SettingsDialog::Choice(..))
-        ));
+        assert!(matches!(draft.active_settings, SettingsDialog::Choice(..)));
         assert!(draft.rows[0].choices.is_empty());
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
@@ -2675,7 +2630,7 @@ mod tests {
         ));
         assert!(matches!(
             invalid.active_settings,
-            Some(SettingsDialog::Number(..))
+            SettingsDialog::Number(..)
         ));
         assert!(matches!(invalid.update(Event::Save), Outcome::None));
         invalid.update(Event::NumberSettings(number_settings::Event::Precision(
@@ -2709,7 +2664,7 @@ mod tests {
         draft.update(Event::NumberSettings(number_settings::Event::Blur(
             number_settings::Field::Minimum,
         )));
-        let Some(SettingsDialog::Number(_, settings)) = &draft.active_settings else {
+        let SettingsDialog::Number(_, settings) = &draft.active_settings else {
             panic!("Number settings should remain open");
         };
         assert!(
@@ -2721,7 +2676,7 @@ mod tests {
         draft.update(Event::NumberSettings(number_settings::Event::Minimum(
             "2".into(),
         )));
-        let Some(SettingsDialog::Number(_, settings)) = &draft.active_settings else {
+        let SettingsDialog::Number(_, settings) = &draft.active_settings else {
             panic!("Number settings should remain open");
         };
         assert!(
