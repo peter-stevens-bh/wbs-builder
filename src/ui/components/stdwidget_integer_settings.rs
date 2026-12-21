@@ -2,7 +2,7 @@
 
 use crate::model::{IntegerSettings, IntegerSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
-use crate::ui::components::stdwidget_dialog::DialogAction;
+use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
 use iced::widget::{column, text};
 use iced::{Element, Task, color};
@@ -45,11 +45,20 @@ pub(crate) struct State {
     field_errors: [Option<String>; 3],
 }
 
-pub(crate) enum Outcome {
-    None,
-    MoveFocus(bool),
-    Save(IntegerSettings),
-    Cancel,
+pub(crate) type Outcome = DialogOutcome<IntegerSettings>;
+
+impl DialogHandler for State {
+    type Saved = IntegerSettings;
+
+    fn save(&mut self) -> Result<Self::Saved, String> {
+        self.touched.fill(true);
+        self.refresh_field_errors();
+        self.draft.validated()
+    }
+
+    fn report_save_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
 }
 
 impl State {
@@ -100,19 +109,7 @@ impl State {
                 self.refresh_field_errors();
                 return Outcome::None;
             }
-            Event::Dialog(DialogAction::MoveFocus(reverse)) => return Outcome::MoveFocus(reverse),
-            Event::Dialog(DialogAction::Save) => {
-                self.touched.fill(true);
-                self.refresh_field_errors();
-                match self.draft.validated() {
-                    Ok(settings) => return Outcome::Save(settings),
-                    Err(error) => {
-                        self.error = Some(error);
-                        return Outcome::None;
-                    }
-                }
-            }
-            Event::Dialog(DialogAction::Cancel) => return Outcome::Cancel,
+            Event::Dialog(action) => return self.handle_action(action),
         }
         self.error = None;
         self.refresh_field_errors();

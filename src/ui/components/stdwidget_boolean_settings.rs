@@ -2,7 +2,7 @@
 
 use crate::model::{BooleanSettings, BooleanSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
-use crate::ui::components::stdwidget_dialog::DialogAction;
+use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::stdwidget_dialog_help as help;
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
 use iced::widget::{Space, column, row, text};
@@ -26,12 +26,20 @@ pub(crate) struct State {
     field_error: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Outcome {
-    None,
-    MoveFocus(bool),
-    Save(BooleanSettings),
-    Cancel
+pub(crate) type Outcome = DialogOutcome<BooleanSettings>;
+
+impl DialogHandler for State {
+    type Saved = BooleanSettings;
+
+    fn save(&mut self) -> Result<Self::Saved, String> {
+        self.touched = true;
+        self.field_error = self.draft.validated().err();
+        self.draft.validated()
+    }
+
+    fn report_save_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
 }
 
 impl State {
@@ -52,23 +60,7 @@ impl State {
                 self.touched = true;
                 self.field_error = self.draft.validated().err();
             }
-            Event::Dialog(DialogAction::MoveFocus(reverse)) => return Outcome::MoveFocus(reverse),
-            Event::Dialog(DialogAction::Save) => {
-
-                self.touched = true;
-                self.field_error = self.draft.validated().err();
-                match self.draft.validated() {
-                    Ok(settings) => return Outcome::Save(settings),
-                    Err(error) => {
-                        self.error = Some(error);
-                        return Outcome::None;
-                    }
-                }
-            }
-            Event::Dialog(DialogAction::Cancel) => {
-
-                return Outcome::Cancel;
-            }
+            Event::Dialog(action) => return self.handle_action(action),
         }
         self.error = None;
         if self.touched {

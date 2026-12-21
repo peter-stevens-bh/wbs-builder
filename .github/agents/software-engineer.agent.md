@@ -142,6 +142,23 @@ When adding or modifying a dialog:
 Do not add a separate hard-coded layout convention when a shared style or
 helper already exists.
 
+## Shared component behavior refactoring
+
+When approved work includes removing repeated component behavior:
+
+- Compare behavior and invariants before sharing code; similar syntax alone
+  does not establish equivalent behavior.
+- Reuse existing shared logic, or extract a typed protocol and dispatcher
+  where they simplify genuinely common behavior. Avoid helpers that merely
+  relocate duplication or add unnecessary indirection.
+- Keep component-specific validation, error reporting, and side effects in
+  explicit local implementations or hooks. Use traits where appropriate.
+- Preserve state ownership, typed message and Task routing, lifecycle, focus,
+  drafts, and error behavior. Do not force different behaviors into one path.
+- Verify each affected component's relevant transitions, including failures,
+  corrections, and asynchronous outcomes where applicable. Run native and
+  supported-platform checks.
+
 ## Validation and domain behavior
 
 - Keep parsing and domain constraints in domain code or existing helpers.

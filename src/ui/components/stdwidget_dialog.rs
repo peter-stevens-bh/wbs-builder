@@ -34,6 +34,35 @@ pub(crate) enum DialogAction {
     MoveFocus(bool),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum DialogOutcome<T> {
+    None,
+    MoveFocus(bool),
+    Save(T),
+    Cancel,
+}
+
+pub(crate) trait DialogHandler {
+    type Saved;
+
+    fn save(&mut self) -> Result<Self::Saved, String>;
+    fn report_save_error(&mut self, error: String);
+
+    fn handle_action(&mut self, action: DialogAction) -> DialogOutcome<Self::Saved> {
+        match action {
+            DialogAction::Cancel => DialogOutcome::Cancel,
+            DialogAction::MoveFocus(reverse) => DialogOutcome::MoveFocus(reverse),
+            DialogAction::Save => match self.save() {
+                Ok(settings) => DialogOutcome::Save(settings),
+                Err(error) => {
+                    self.report_save_error(error);
+                    DialogOutcome::None
+                }
+            },
+        }
+    }
+}
+
 pub(crate) fn navigation_direction(
     key: &keyboard::Key,
     modifiers: keyboard::Modifiers,
@@ -681,6 +710,55 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_actions_dispatch_and_report_save_failures() {
+        #[derive(Default)]
+        struct TestDialog {
+            save_attempts: usize,
+            valid: bool,
+            error: Option<String>,
+        }
+
+        impl DialogHandler for TestDialog {
+            type Saved = usize;
+
+            fn save(&mut self) -> Result<Self::Saved, String> {
+                self.save_attempts += 1;
+                if self.valid {
+                    Ok(42)
+                } else {
+                    Err("Invalid settings".into())
+                }
+            }
+
+            fn report_save_error(&mut self, error: String) {
+                self.error = Some(error);
+            }
+        }
+
+        let mut dialog = TestDialog::default();
+        assert_eq!(
+            dialog.handle_action(DialogAction::MoveFocus(true)),
+            DialogOutcome::MoveFocus(true)
+        );
+        assert_eq!(
+            dialog.handle_action(DialogAction::Cancel),
+            DialogOutcome::Cancel
+        );
+        assert_eq!(dialog.save_attempts, 0);
+        assert_eq!(
+            dialog.handle_action(DialogAction::Save),
+            DialogOutcome::None
+        );
+        assert_eq!(dialog.error.as_deref(), Some("Invalid settings"));
+        dialog.valid = true;
+        assert_eq!(
+            dialog.handle_action(DialogAction::Save),
+            DialogOutcome::Save(42)
+        );
+        assert_eq!(dialog.save_attempts, 2);
+    }
 
     #[test]
     fn observed_input_reports_pointer_blur_immediately() {

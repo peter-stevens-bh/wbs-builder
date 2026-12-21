@@ -2,7 +2,7 @@
 
 use crate::model::NumberSettingsDraft;
 use crate::ui::components::stdwidget_dialog;
-use crate::ui::components::stdwidget_dialog::DialogAction;
+use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
 use iced::widget::{column, text};
@@ -51,11 +51,20 @@ pub(crate) struct State {
     field_errors: [Option<String>; 4],
 }
 
-pub(crate) enum Outcome {
-    None,
-    MoveFocus(bool),
-    Save(NumberSettingsDraft),
-    Cancel,
+pub(crate) type Outcome = DialogOutcome<NumberSettingsDraft>;
+
+impl DialogHandler for State {
+    type Saved = NumberSettingsDraft;
+
+    fn save(&mut self) -> Result<Self::Saved, String> {
+        self.touched.fill(true);
+        self.refresh_field_errors();
+        self.validated()
+    }
+
+    fn report_save_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
 }
 
 impl State {
@@ -187,19 +196,7 @@ impl State {
                 }
                 return Outcome::None;
             }
-            Event::Dialog(DialogAction::MoveFocus(reverse)) => return Outcome::MoveFocus(reverse),
-            Event::Dialog(DialogAction::Save) => {
-                self.touched.fill(true);
-                self.refresh_field_errors();
-                match self.validated() {
-                    Ok(settings) => return Outcome::Save(settings),
-                    Err(error) => {
-                        self.error = Some(error);
-                        return Outcome::None;
-                    }
-                }
-            }
-            Event::Dialog(DialogAction::Cancel) => return Outcome::Cancel,
+            Event::Dialog(action) => return self.handle_action(action),
         }
         self.error = None;
         self.refresh_field_errors();

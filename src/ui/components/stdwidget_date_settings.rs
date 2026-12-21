@@ -1,7 +1,7 @@
 //! Adapts the Date presentation draft to a child settings dialog.
 
 use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft};
-use crate::ui::components::stdwidget_dialog::DialogAction;
+use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
     DIALOG_FIELD_SPACING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR,
@@ -58,11 +58,20 @@ pub(crate) struct State {
     field_errors: [Option<String>; 5],
 }
 
-pub(crate) enum Outcome {
-    None,
-    MoveFocus(bool),
-    Save(DateSettings),
-    Cancel,
+pub(crate) type Outcome = DialogOutcome<DateSettings>;
+
+impl DialogHandler for State {
+    type Saved = DateSettings;
+
+    fn save(&mut self) -> Result<Self::Saved, String> {
+        self.touched.fill(true);
+        self.refresh_field_errors();
+        self.validated()
+    }
+
+    fn report_save_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
 }
 
 impl State {
@@ -216,18 +225,7 @@ impl State {
                 self.refresh_field_errors();
                 return Outcome::None;
             }
-            Event::Dialog(DialogAction::MoveFocus(reverse)) => {
-                return Outcome::MoveFocus(reverse);
-            }
-            Event::Dialog(DialogAction::Save) => {
-                self.touched.fill(true);
-                self.refresh_field_errors();
-                match self.validated() {
-                    Ok(settings) => return Outcome::Save(settings),
-                    Err(error) => self.error = Some(error),
-                }
-            }
-            Event::Dialog(DialogAction::Cancel) => return Outcome::Cancel,
+            Event::Dialog(action) => return self.handle_action(action),
         }
         Outcome::None
     }
@@ -388,6 +386,13 @@ mod tests {
         assert!(state.field_error(Field::Pattern).is_some());
         assert!(state.field_error(Field::Minimum).is_some());
         assert!(state.field_error(Field::Default).is_some());
+        assert!(state.error.is_some());
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::MoveFocus(false))),
+            Outcome::MoveFocus(false)
+        ));
+        assert!(state.error.is_none());
+        assert!(state.field_error(Field::Pattern).is_some());
         assert_eq!(state.draft.custom_pattern, "bad");
         assert_eq!(state.draft.min, "not a date");
         assert_eq!(state.draft.default_value, "2024-02-30");
