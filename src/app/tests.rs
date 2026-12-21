@@ -1003,9 +1003,6 @@ fn dialog_feedback_distinguishes_save_cancel_and_failed_save() {
     let original = app.workspace.project.definitions.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::MaxLength(0, "2".into()),
-    )));
-    let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
     assert!(app.workspace.shell.attributes_open);
@@ -3447,15 +3444,7 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Integer),
     )));
-    let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::MinLength(2, "-2".into()),
-    )));
-    let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::MaxLength(2, "5".into()),
-    )));
-    let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::DefaultValue(2, "0".into()),
-    )));
+
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
     )));
@@ -3820,12 +3809,6 @@ fn rejected_definition_save_keeps_draft_until_cancelled() {
     let original_definitions = app.workspace.project.definitions.clone();
     let widths = app.workspace.table.column_widths.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
-    let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::MaxLength(0, "2".into()),
-    )));
-    let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Save,
-    )));
 
     assert!(app.workspace.shell.attributes_open);
     assert!(

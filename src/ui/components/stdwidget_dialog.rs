@@ -641,19 +641,6 @@ pub(crate) fn focusable_control_with_id<
     })
 }
 
-/// A focusable reading surface which still exposes scrolling operations.
-pub(crate) fn focusable_reading<Message: Clone + 'static, Renderer: TextRenderer + 'static>(
-    content: Element<'static, Message, Theme, Renderer>,
-    on_space: Message,
-    id: &'static str,
-) -> Element<'static, Message, Theme, Renderer> {
-    Element::new(FocusableAction {
-        content,
-        on_press: on_space,
-        id: Some(widget::Id::new(id)),
-        expose_content: true,
-    })
-}
 
 pub(crate) fn panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
     scope: &'static str,

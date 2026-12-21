@@ -137,9 +137,6 @@ pub(crate) enum Event {
     Name(usize, String),
     NameBlur(AttributeId),
     Visible(usize, bool),
-    MinLength(usize, String),
-    MaxLength(usize, String),
-    DefaultValue(usize, String),
     Kind(usize, DraftKind),
     Reorder(bool),
     DragStart(usize),
@@ -164,7 +161,6 @@ pub(crate) enum Outcome {
     MoveIntegerFocus(bool),
     MoveChoiceFocus(bool),
     MoveBooleanFocus(bool),
-    BooleanTask(iced::Task<boolean_settings::Event>),
     MoveNumberFocus(bool),
     MoveCurrencyFocus(bool),
     MoveDateFocus(bool),
@@ -672,29 +668,7 @@ impl DefinitionsEditor for State {
                 self.menu = None;
                 self.error = None;
             }
-            Event::MinLength(index, value) if index < self.rows.len() => {
-                match self.rows[index].kind {
-                    DraftKind::Integer => self.rows[index].integer_min = value,
-                    DraftKind::Number => self.rows[index].number_min = value,
-                    _ => self.rows[index].min_length = value,
-                }
-                self.selected = Some(index);
-                self.error = None;
-            }
-            Event::MaxLength(index, value) if index < self.rows.len() => {
-                match self.rows[index].kind {
-                    DraftKind::Integer => self.rows[index].integer_max = value,
-                    DraftKind::Number => self.rows[index].number_max = value,
-                    _ => self.rows[index].max_length = value,
-                }
-                self.selected = Some(index);
-                self.error = None;
-            }
-            Event::DefaultValue(index, value) if index < self.rows.len() => {
-                self.rows[index].default_value = value;
-                self.selected = Some(index);
-                self.error = None;
-            }
+
             Event::Kind(index, kind) if index < self.rows.len() => {
                 let row = &mut self.rows[index];
                 if kind == DraftKind::Choice
@@ -1125,16 +1099,9 @@ fn column_headers() -> Vec<TableColumn<'static, DisplayRow, Event>> {
     let columns = vec![
         TableColumn::new(column_header("", 35.0), 35.0, drag_cell),
         TableColumn::new(column_header("Name", 225.0), 225.0, name_cell),
+        TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
         TableColumn::new(column_header("Type", 100.0), 100.0, type_cell),
         TableColumn::new(column_header("Settings", 100.0), 100.0, type_settings_cell),
-        TableColumn::new(column_header("Currency", 200.0), 200.0, currency_cell),
-        TableColumn::new(column_header("Format", 120.0), 120.0, currency_format_cell),
-        TableColumn::new(column_header("Choices", 220.0), 220.0, choices_cell),
-        TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
-        TableColumn::new(column_header("Min", 110.0), 110.0, min_length_cell),
-        TableColumn::new(column_header("Max", 110.0), 110.0, max_length_cell),
-        TableColumn::new(column_header("Precision", 100.0), 100.0, precision_cell),
-        TableColumn::new(column_header("Default", 200.0), 200.0, default_cell),
     ];
     columns
 }
@@ -1368,107 +1335,6 @@ fn setting_cell(
     }
 }
 
-fn min_length_cell(row: DisplayRow) -> Element<'static, Event> {
-    if let DisplayRow::Definition { index, item, .. } = &row
-        && matches!(item.kind, DraftKind::Integer | DraftKind::Number)
-    {
-        return type_setting_cell(
-            *index,
-            if item.kind == DraftKind::Integer {
-                &item.integer_min
-            } else {
-                &item.number_min
-            },
-        );
-    }
-    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice | DraftKind::Date))
-    {
-        return Space::new().into();
-    }
-    setting_cell(
-        row,
-        |item| match item.kind {
-            DraftKind::Integer => &item.integer_min,
-            DraftKind::Number => &item.number_min,
-            _ => &item.min_length,
-        },
-        Event::MinLength,
-    )
-}
-
-fn max_length_cell(row: DisplayRow) -> Element<'static, Event> {
-    if let DisplayRow::Definition { index, item, .. } = &row
-        && matches!(item.kind, DraftKind::Integer | DraftKind::Number)
-    {
-        return type_setting_cell(
-            *index,
-            if item.kind == DraftKind::Integer {
-                &item.integer_max
-            } else {
-                &item.number_max
-            },
-        );
-    }
-    if matches!(&row, DisplayRow::Definition { item, .. } if matches!(item.kind, DraftKind::YesNo | DraftKind::Currency | DraftKind::Choice | DraftKind::Date))
-    {
-        return Space::new().into();
-    }
-    setting_cell(
-        row,
-        |item| match item.kind {
-            DraftKind::Integer => &item.integer_max,
-            DraftKind::Number => &item.number_max,
-            _ => &item.max_length,
-        },
-        Event::MaxLength,
-    )
-}
-
-fn precision_cell(row: DisplayRow) -> Element<'static, Event> {
-    if let DisplayRow::Definition { index, item, .. } = &row
-        && matches!(item.kind, DraftKind::Number | DraftKind::Currency)
-    {
-        return type_setting_cell(*index, &item.precision);
-    }
-    Space::new().into()
-}
-
-fn currency_cell(row: DisplayRow) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
-            type_setting_cell(index, &item.currency.to_string())
-        }
-        _ => Space::new().into(),
-    }
-}
-
-fn currency_format_cell(row: DisplayRow) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Definition { index, item, .. } if item.kind == DraftKind::Currency => {
-            type_setting_cell(index, &item.currency_format.to_string())
-        }
-        _ => Space::new().into(),
-    }
-}
-
-fn default_cell(row: DisplayRow) -> Element<'static, Event> {
-    if matches!(&row, DisplayRow::Definition { item, .. } if item.kind == DraftKind::Date) {
-        return Space::new().into();
-    }
-    if let DisplayRow::Definition { index, item, .. } = &row
-        && matches!(
-            item.kind,
-            DraftKind::Integer
-                | DraftKind::YesNo
-                | DraftKind::Choice
-                | DraftKind::Number
-                | DraftKind::Currency
-        )
-    {
-        return type_setting_cell(*index, &item.default_value);
-    }
-    setting_cell(row, |item| &item.default_value, Event::DefaultValue)
-}
 
 fn type_setting_cell(index: usize, value: &str) -> Element<'static, Event> {
     let label = if value.is_empty() {
@@ -1484,14 +1350,6 @@ fn type_setting_cell(index: usize, value: &str) -> Element<'static, Event> {
         .into()
 }
 
-fn choices_cell(row: DisplayRow) -> Element<'static, Event> {
-    if let DisplayRow::Definition { index, item, .. } = &row
-        && item.kind == DraftKind::Choice
-    {
-        return type_setting_cell(*index, &item.choices);
-    }
-    Space::new().into()
-}
 
 #[cfg(test)]
 mod tests {
@@ -2462,7 +2320,6 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Value").unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        draft.update(Event::DefaultValue(0, "No".into()));
         draft.update(Event::Kind(0, DraftKind::Number));
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
@@ -2476,7 +2333,6 @@ mod tests {
 
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
         draft.update(Event::Kind(0, DraftKind::YesNo));
-        draft.update(Event::DefaultValue(0, "invalid".into()));
         draft.update(Event::Kind(0, DraftKind::Integer));
         assert_eq!(draft.rows[0].default_value, "invalid");
         draft.update(Event::OpenTypeSettings(0));
@@ -2970,15 +2826,10 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Name").unwrap();
         let mut draft = State::new(&definitions);
-        draft.update(Event::MinLength(0, "bad".into()));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
-        draft.update(Event::MinLength(0, "3".into()));
-        draft.update(Event::MaxLength(0, "2".into()));
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        draft.update(Event::MaxLength(0, "5".into()));
-        draft.update(Event::DefaultValue(0, "x".into()));
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        draft.update(Event::DefaultValue(0, "Good".into()));
+
+
+
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid text settings should save")
         };

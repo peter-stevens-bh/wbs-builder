@@ -3,7 +3,6 @@
 use crate::model::{BooleanSettings, BooleanSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::components::stdwidget_dialog_help as help;
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
 use iced::widget::{Space, column, row, text};
 use iced::{Element, Fill, Task, color};
