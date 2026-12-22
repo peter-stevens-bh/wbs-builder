@@ -258,7 +258,7 @@ impl State {
         ]
         .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(Style::ERROR));
+            content = content.push(text(error.clone()).size(14).color_error());
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::NUMBER_SCOPE,

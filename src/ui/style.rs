@@ -41,6 +41,9 @@ impl Style {
 
 pub(crate) trait TextStyleExt {
     fn color_ink(self) -> Self;
+    fn color_muted(self) -> Self;
+    fn color_accent(self) -> Self;
+    fn color_error(self) -> Self;
 }
 
 impl<'a, Theme, Renderer> TextStyleExt for iced::widget::Text<'a, Theme, Renderer>
@@ -51,6 +54,18 @@ where
 {
     fn color_ink(self) -> Self {
         self.color(Style::INK)
+    }
+
+    fn color_muted(self) -> Self {
+        self.color(Style::MUTED)
+    }
+
+    fn color_accent(self) -> Self {
+        self.color(Style::ACCENT)
+    }
+
+    fn color_error(self) -> Self {
+        self.color(Style::ERROR)
     }
 }
 

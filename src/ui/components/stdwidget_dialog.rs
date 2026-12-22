@@ -401,7 +401,7 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
         .width(Fill);
     let mut field = column![observe_blur(input, on_blur)].spacing(Style::DIALOG_FIELD_SPACING);
     if let Some(error) = error {
-        field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
+        field = field.push(text(error.to_owned()).size(14).color_error());
     }
     row![
         text(label).width(Style::DIALOG_LABEL_WIDTH).size(14).color_ink(),

@@ -135,7 +135,7 @@ impl State {
         )]
         .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = default_error {
-            default_field = default_field.push(text(error).size(14).color(Style::ERROR));
+            default_field = default_field.push(text(error).size(14).color_error());
         }
         let mut content = column![
             text("Choice settings").size(22).color_ink(),
@@ -173,7 +173,7 @@ impl State {
         ]
         .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(Style::ERROR));
+            content = content.push(text(error.clone()).size(14).color_error());
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::CHOICE_SCOPE,

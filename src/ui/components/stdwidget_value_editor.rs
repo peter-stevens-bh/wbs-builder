@@ -364,7 +364,7 @@ impl<'a> ValueEditorView<'a> {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
                     .size(14)
-                    .color(Style::MUTED),
+                    .color_muted(),
             );
             let editor_id = state
                 .package_editor_id()
@@ -382,7 +382,7 @@ impl<'a> ValueEditorView<'a> {
             );
         }
         if let Some(error) = error {
-            content = content.push(text(error).size(14).color(Style::ERROR));
+            content = content.push(text(error).size(14).color_error());
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::PACKAGE_SCOPE,
@@ -420,11 +420,11 @@ fn package_editor_fields(
                     text(definition.name.clone()).size(14).color_ink(),
                     text(format!("{display} (Date editing is not yet supported)"))
                         .size(14)
-                        .color(Style::MUTED),
+                        .color_muted(),
                 ]
                 .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
+                    field = field.push(text(error.to_owned()).size(14).color_error());
                 }
                 fields = fields.push(field);
             } else if let AttributeType::Choice { choices } = &definition.kind {
@@ -448,7 +448,7 @@ fn package_editor_fields(
                 ]
                 .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
+                    field = field.push(text(error.to_owned()).size(14).color_error());
                 }
                 fields = fields.push(field);
             } else if definition.kind == AttributeType::YesNo {
@@ -486,7 +486,7 @@ fn package_editor_fields(
                 ]
                 .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
+                    field = field.push(text(error.to_owned()).size(14).color_error());
                 }
                 fields = fields.push(field);
             } else {
@@ -503,7 +503,7 @@ fn package_editor_fields(
         }
     }
     if values.is_empty() {
-        fields = fields.push(text("No attributes. Use Add attribute to create one.").color(Style::MUTED));
+        fields = fields.push(text("No attributes. Use Add attribute to create one.").color_muted());
     }
     fields.into()
 }
@@ -549,7 +549,7 @@ fn package_attribute_field(
     ]
     .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
     if let Some(error) = error {
-        field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
+        field = field.push(text(error.to_owned()).size(14).color_error());
     }
     field.into()
 }

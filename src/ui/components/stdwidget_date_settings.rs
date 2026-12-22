@@ -290,7 +290,7 @@ impl State {
         ]
         .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = self.field_error(Field::Format) {
-            content = content.push(text(error.to_owned()).size(14).color(Style::ERROR));
+            content = content.push(text(error.to_owned()).size(14).color_error());
         }
         if self.draft.format == DateFormat::Custom {
             content = content.push(stdwidget_dialog::text_field(
@@ -320,7 +320,7 @@ impl State {
             .push(stdwidget_dialog::text_field("Maximum", "Optional date", &self.draft.max, MAXIMUM_INPUT_ID, Event::Maximum, Event::Blur(Field::Maximum), self.field_error(Field::Maximum)))
             .push(stdwidget_dialog::text_field("Default", "Optional date", &self.draft.default_value, DEFAULT_INPUT_ID, Event::Default, Event::Blur(Field::Default), self.field_error(Field::Default)));
         if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(Style::ERROR));
+            content = content.push(text(error.clone()).size(14).color_error());
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::DATE_SCOPE,

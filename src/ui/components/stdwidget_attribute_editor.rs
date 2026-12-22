@@ -1059,7 +1059,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         content = content.push(text(notice).size(14).color_ink());
     }
     if let Some(error) = &state.error {
-        content = content.push(text(error.clone()).size(14).color(Style::ERROR));
+        content = content.push(text(error.clone()).size(14).color_error());
     }
     let parent = stdwidget_dialog::panel(
         stdwidget_dialog::DEFINITIONS_SCOPE,
@@ -1198,7 +1198,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
             let name = selectable_input(name, true, Event::Select(index));
             let mut field = column![name].spacing(Style::DIALOG_FIELD_SPACING);
             if let Some(error) = &item.name_error {
-                field = field.push(text(error.clone()).size(14).color(Style::ERROR));
+                field = field.push(text(error.clone()).size(14).color_error());
             }
             mouse_area(field)
                 .on_right_press(Event::OpenMenu(index))
