@@ -109,6 +109,36 @@ impl AttributeDefinitions {
         &self.definitions
     }
 
+    /// Replaces the ordered definitions after validating every name.
+    pub fn replace_all(
+        &mut self,
+        definitions: Vec<AttributeDefinition>,
+    ) -> Result<(), DefinitionError> {
+        let names = definitions
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect::<Vec<_>>();
+        let mut seen = HashSet::new();
+        for name in &names {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(DefinitionError::EmptyName);
+            }
+            if !seen.insert(name) {
+                return Err(DefinitionError::DuplicateName(name.to_owned()));
+            }
+        }
+        self.definitions = definitions
+            .into_iter()
+            .zip(names)
+            .map(|(mut definition, name)| {
+                definition.name = name.trim().to_owned();
+                definition
+            })
+            .collect();
+        Ok(())
+    }
+
     /// Inserts a text definition at an index after validating its name.
     pub fn insert_text(
         &mut self,

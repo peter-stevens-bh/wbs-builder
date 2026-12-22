@@ -8,7 +8,6 @@ use iced::widget::{column, text};
 use iced::{Element, Task};
 
 pub(crate) const MINIMUM_INPUT_ID: &str = "integer-settings-min";
-pub(crate) const SCOPE: &str = "integer-settings-dialog";
 const MAXIMUM_INPUT_ID: &str = "integer-settings-max";
 const DEFAULT_INPUT_ID: &str = "integer-settings-default";
 
@@ -63,6 +62,8 @@ impl DialogHandler for State {
 }
 
 impl State {
+    const SCOPE: &str = "integer-settings-dialog";
+
     /// Creates a dialog around an independent integer settings draft.
     pub(crate) fn new(draft: IntegerSettingsDraft) -> Self {
         Self {
@@ -156,7 +157,7 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            SCOPE,
+            Self::SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
             Event::Dialog,
@@ -166,7 +167,7 @@ impl State {
 
 /// Moves focus among dialog fields without entering the parent dialog.
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(SCOPE, reverse)
+    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 #[cfg(test)]

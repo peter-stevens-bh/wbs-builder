@@ -12,7 +12,6 @@ use iced::widget::{column, text};
 use iced::{Element, Task, color};
 
 pub(crate) const FIRST_INPUT_ID: &str = "template-settings-first"; // CUSTOMIZE
-pub(crate) const SCOPE: &str = "template-settings-dialog"; // CUSTOMIZE
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -63,6 +62,8 @@ impl DialogHandler for State {
 }
 
 impl State {
+    const SCOPE: &str = "template-settings-dialog"; // CUSTOMIZE
+
     pub(crate) fn new(draft: TemplateSettingsDraft) -> Self {
         let field_count = Field::ALL.len();
         Self {
@@ -129,7 +130,7 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            SCOPE,
+            Self::SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
             Event::Dialog,
@@ -138,7 +139,7 @@ impl State {
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(SCOPE, reverse)
+    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 #[cfg(test)]

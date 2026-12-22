@@ -4,8 +4,9 @@ mod settings_dialog;
 
 use self::settings_dialog::SettingsDialog;
 use crate::model::{
-    AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType, BooleanType,
-    ChoiceType, CurrencyFormat, DateSettings, DateType, DefinitionError, IntegerType, NumberType,
+    AttributeDefinition, AttributeDefinitionType, AttributeDefinitions, AttributeId,
+    AttributeType, BooleanType, ChoiceType, CurrencyFormat, DateSettings, DateType, DefinitionError,
+    IntegerType, NumberSettingsDraft,
 };
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice;
@@ -37,50 +38,26 @@ pub(crate) fn definition_input_id(index: usize) -> String {
 
 #[derive(Debug, Clone)]
 struct DraftRow {
-    id: Option<AttributeId>,
-    name_key: AttributeId,
-    name: String,
+    definition: AttributeDefinition,
     name_touched: bool,
     name_error: Option<String>,
-    visible: bool,
-    min_length: String,
-    max_length: String,
-    integer_min: String,
-    integer_max: String,
-    number_min: String,
-    number_max: String,
-    precision: String,
-    currency: CurrencyChoice,
-    currency_format: CurrencyFormatChoice,
-    choices: String,
-    default_value: String,
-    date_settings: DateSettings,
-    kind: DraftKind,
 }
 
 impl DraftRow {
     fn empty_text() -> Self {
+        Self::from_definition(AttributeDefinition::text(String::new()))
+    }
+
+    fn from_definition(definition: AttributeDefinition) -> Self {
         Self {
-            id: None,
-            name_key: AttributeId::new(),
-            name: String::new(),
+            definition,
             name_touched: false,
             name_error: None,
-            visible: true,
-            min_length: String::new(),
-            max_length: String::new(),
-            integer_min: String::new(),
-            integer_max: String::new(),
-            number_min: String::new(),
-            number_max: String::new(),
-            precision: "2".to_owned(),
-            currency: CurrencyChoice(iso_currency::Currency::USD),
-            currency_format: CurrencyFormatChoice::Symbol,
-            choices: String::new(),
-            default_value: String::new(),
-            date_settings: DateSettings::default(),
-            kind: DraftKind::Text,
         }
+    }
+
+    fn kind(&self) -> DraftKind {
+        DraftKind::from(&self.definition.kind)
     }
 }
 
@@ -93,6 +70,20 @@ pub(crate) enum DraftKind {
     Currency,
     Choice,
     Date,
+}
+
+impl From<&AttributeType> for DraftKind {
+    fn from(kind: &AttributeType) -> Self {
+        match kind {
+            AttributeType::Text { .. } => Self::Text,
+            AttributeType::YesNo => Self::YesNo,
+            AttributeType::Integer { .. } => Self::Integer,
+            AttributeType::Number { .. } => Self::Number,
+            AttributeType::Currency { .. } => Self::Currency,
+            AttributeType::Choice { .. } => Self::Choice,
+            AttributeType::Date { .. } => Self::Date,
+        }
+    }
 }
 
 impl std::fmt::Display for DraftKind {
@@ -204,124 +195,11 @@ impl State {
         definitions: &AttributeDefinitions,
         locale: Result<NumberLocale, String>,
     ) -> Self {
-        let mut locale_error = None;
-        let mut format_number = |value: &str| match locale
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|locale| locale.format(value))
-        {
-            Ok(value) => value,
-            Err(error) => {
-                locale_error = Some(error);
-                value.to_owned()
-            }
-        };
         let mut rows = definitions
             .as_slice()
             .iter()
-            .map(|definition| {
-                let (kind, min_length, max_length) = match &definition.kind {
-                    AttributeType::Text {
-                        min_length,
-                        max_length,
-                    } => (
-                        DraftKind::Text,
-                        min_length.map(|value| value.to_string()),
-                        max_length.map(|value| value.to_string()),
-                    ),
-                    AttributeType::YesNo => (DraftKind::YesNo, None, None),
-                    AttributeType::Integer { min, max } => (
-                        DraftKind::Integer,
-                        min.map(|value| value.to_string()),
-                        max.map(|value| value.to_string()),
-                    ),
-                    AttributeType::Number { min, max, .. } => (
-                        DraftKind::Number,
-                        min.map(|value| format_number(&value.to_string())),
-                        max.map(|value| format_number(&value.to_string())),
-                    ),
-                    AttributeType::Currency { .. } => (DraftKind::Currency, None, None),
-                    AttributeType::Choice { .. } => (DraftKind::Choice, None, None),
-                    AttributeType::Date { .. } => (DraftKind::Date, None, None),
-                };
-                DraftRow {
-                    id: Some(definition.id),
-                    name_key: definition.id,
-                    name: definition.name.clone(),
-                    name_touched: false,
-                    name_error: None,
-                    visible: definition.visible,
-                    min_length: if kind == DraftKind::Text {
-                        min_length.clone().unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                    max_length: if kind == DraftKind::Text {
-                        max_length.clone().unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                    integer_min: if kind == DraftKind::Integer {
-                        min_length.clone().unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                    integer_max: if kind == DraftKind::Integer {
-                        max_length.clone().unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                    number_min: if kind == DraftKind::Number {
-                        min_length.unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                    number_max: if kind == DraftKind::Number {
-                        max_length.unwrap_or_default()
-                    } else {
-                        String::new()
-                    },
-                    precision: match &definition.kind {
-                        AttributeType::Number { precision, .. }
-                        | AttributeType::Currency { precision, .. } => precision.to_string(),
-                        _ => "2".to_owned(),
-                    },
-                    currency: CurrencyChoice(match &definition.kind {
-                        AttributeType::Currency { currency, .. } => *currency,
-                        _ => iso_currency::Currency::USD,
-                    }),
-                    currency_format: match &definition.kind {
-                        AttributeType::Currency {
-                            format: CurrencyFormat::Code,
-                            ..
-                        } => CurrencyFormatChoice::Code,
-                        _ => CurrencyFormatChoice::Symbol,
-                    },
-                    choices: match &definition.kind {
-                        AttributeType::Choice { choices } => choices.join(", "),
-                        _ => String::new(),
-                    },
-                    default_value: if matches!(kind, DraftKind::Number | DraftKind::Currency) {
-                        format_number(&definition.default_value)
-                    } else {
-                        definition.default_value.clone()
-                    },
-                    date_settings: match &definition.kind {
-                        AttributeType::Date {
-                            presentation,
-                            min,
-                            max,
-                        } => DateSettings {
-                            presentation: presentation.clone(),
-                            min: min.clone(),
-                            max: max.clone(),
-                            default_value: definition.default_value.clone(),
-                        },
-                        _ => DateSettings::default(),
-                    },
-                    kind,
-                }
-            })
+            .cloned()
+            .map(DraftRow::from_definition)
             .collect::<Vec<_>>();
         let selected = if rows.is_empty() {
             rows.push(DraftRow::empty_text());
@@ -339,7 +217,7 @@ impl State {
             drag: None,
             locale,
             notice: None,
-            error: locale_error,
+            error: None,
         }
     }
 
@@ -366,10 +244,12 @@ impl State {
     fn refresh_name_errors(&mut self) {
         let mut counts = std::collections::HashMap::new();
         for row in &self.rows {
-            *counts.entry(row.name.trim().to_owned()).or_insert(0usize) += 1;
+            *counts
+                .entry(row.definition.name.trim().to_owned())
+                .or_insert(0usize) += 1;
         }
         for row in &mut self.rows {
-            let name = row.name.trim();
+            let name = row.definition.name.trim();
             row.name_error = if !row.name_touched {
                 None
             } else if name.is_empty() {
@@ -380,6 +260,15 @@ impl State {
                 None
             };
         }
+    }
+
+    fn format_number_for_draft(&self, value: impl std::fmt::Display) -> String {
+        let value = value.to_string();
+        self.locale
+            .as_ref()
+            .ok()
+            .and_then(|locale| locale.format(&value).ok())
+            .unwrap_or(value)
     }
 }
 
@@ -422,7 +311,11 @@ impl DefinitionsEditor for State {
 
     fn update(&mut self, event: Event) -> Outcome {
         if let Event::NameBlur(key) = event {
-            if let Some(row) = self.rows.iter_mut().find(|row| row.name_key == key) {
+            if let Some(row) = self
+                .rows
+                .iter_mut()
+                .find(|row| row.definition.id == key)
+            {
                 row.name_touched = true;
                 self.refresh_name_errors();
             }
@@ -446,7 +339,12 @@ impl DefinitionsEditor for State {
                     return Outcome::FocusName(index);
                 }
                 date_settings::Outcome::Save(settings) => {
-                    self.rows[index].date_settings = settings;
+                    self.rows[index].definition.kind = AttributeType::Date {
+                        presentation: settings.presentation,
+                        min: settings.min,
+                        max: settings.max,
+                    };
+                    self.rows[index].definition.default_value = settings.default_value;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -471,15 +369,11 @@ impl DefinitionsEditor for State {
                 }
                 integer_settings::Outcome::Save(settings) => {
                     let row = &mut self.rows[index];
-                    row.integer_min = settings
-                        .min
-                        .map(|value| value.to_string())
-                        .unwrap_or_default();
-                    row.integer_max = settings
-                        .max
-                        .map(|value| value.to_string())
-                        .unwrap_or_default();
-                    row.default_value = settings.default_value;
+                    row.definition.kind = AttributeType::Integer {
+                        min: settings.min,
+                        max: settings.max,
+                    };
+                    row.definition.default_value = settings.default_value;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -503,7 +397,8 @@ impl DefinitionsEditor for State {
                     Outcome::FocusName(index)
                 }
                 boolean_settings::Outcome::Save(settings) => {
-                    self.rows[index].default_value = settings.default_value;
+                    self.rows[index].definition.kind = AttributeType::YesNo;
+                    self.rows[index].definition.default_value = settings.default_value;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -527,8 +422,10 @@ impl DefinitionsEditor for State {
                     Outcome::FocusName(index)
                 }
                 choice_settings::Outcome::Save(settings) => {
-                    self.rows[index].choices = settings.choices.join(", ");
-                    self.rows[index].default_value = settings.default_value;
+                    self.rows[index].definition.kind = AttributeType::Choice {
+                        choices: settings.choices,
+                    };
+                    self.rows[index].definition.default_value = settings.default_value;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -552,11 +449,43 @@ impl DefinitionsEditor for State {
                     Outcome::FocusName(index)
                 }
                 number_settings::Outcome::Save(settings) => {
+                    let result = (|| -> Result<_, String> {
+                        let locale = self.locale.as_ref().map_err(Clone::clone)?;
+                        let precision = settings
+                            .precision
+                            .trim()
+                            .parse::<u32>()
+                            .map_err(|_| "precision must be a whole number.".to_owned())?;
+                        let bound = |value: &str| -> Result<_, String> {
+                            if value.trim().is_empty() {
+                                Ok(None)
+                            } else {
+                                rust_decimal::Decimal::from_str_exact(&locale.parse(value)?)
+                                    .map(Some)
+                                    .map_err(|error| error.to_string())
+                            }
+                        };
+                        Ok((
+                            precision,
+                            bound(&settings.min)?,
+                            bound(&settings.max)?,
+                            locale.parse(&settings.default_value)?,
+                        ))
+                    })();
+                    let (precision, min, max, default_value) = match result {
+                        Ok(settings) => settings,
+                        Err(error) => {
+                            self.error = Some(error);
+                            return Outcome::None;
+                        }
+                    };
                     let row = &mut self.rows[index];
-                    row.precision = settings.precision;
-                    row.number_min = settings.min;
-                    row.number_max = settings.max;
-                    row.default_value = settings.default_value;
+                    row.definition.kind = AttributeType::Number {
+                        precision,
+                        min,
+                        max,
+                    };
+                    row.definition.default_value = default_value;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -582,11 +511,37 @@ impl DefinitionsEditor for State {
                     Outcome::FocusName(index)
                 }
                 currency_settings::Outcome::Save(settings) => {
+                    let result = (|| -> Result<(u32, String), String> {
+                        let precision = settings
+                            .precision
+                            .trim()
+                            .parse::<u32>()
+                            .map_err(|_| "precision must be 0 or 2.".to_owned())?;
+                        let default_value = self
+                            .locale
+                            .as_ref()
+                            .map_err(Clone::clone)?
+                            .parse_currency(
+                                settings.currency.0,
+                                settings.format.into(),
+                                &settings.default_value,
+                            )?;
+                        Ok((precision, default_value))
+                    })();
+                    let (precision, default_value) = match result {
+                        Ok(settings) => settings,
+                        Err(error) => {
+                            self.error = Some(error);
+                            return Outcome::None;
+                        }
+                    };
                     let row = &mut self.rows[index];
-                    row.currency = settings.currency;
-                    row.currency_format = settings.format;
-                    row.precision = settings.precision;
-                    row.default_value = settings.default_value;
+                    row.definition.kind = AttributeType::Currency {
+                        currency: settings.currency.0,
+                        format: settings.format.into(),
+                        precision,
+                    };
+                    row.definition.default_value = default_value;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -655,13 +610,13 @@ impl DefinitionsEditor for State {
             }
             Event::MoveFocus(reverse) => return Outcome::MoveDefinitionsFocus(reverse),
             Event::Name(index, name) if index < self.rows.len() => {
-                self.rows[index].name = name;
+                self.rows[index].definition.name = name;
                 self.selected = Some(index);
                 self.error = None;
                 self.refresh_name_errors();
             }
             Event::Visible(index, visible) if index < self.rows.len() => {
-                self.rows[index].visible = visible;
+                self.rows[index].definition.visible = visible;
                 self.selected = Some(index);
                 self.menu = None;
                 self.error = None;
@@ -669,34 +624,71 @@ impl DefinitionsEditor for State {
 
             Event::Kind(index, kind) if index < self.rows.len() => {
                 let row = &mut self.rows[index];
-                if kind == DraftKind::Choice
-                    && matches!(
-                        row.kind,
-                        DraftKind::Integer | DraftKind::Number | DraftKind::Currency
-                    )
-                    && row.choices.trim().is_empty()
-                {
-                    row.default_value.clear();
-                }
-                if row.kind == DraftKind::YesNo
+                let previous = row.kind();
+                if previous == DraftKind::YesNo
                     && matches!(
                         kind,
                         DraftKind::Integer | DraftKind::Number | DraftKind::Currency
                     )
                 {
-                    match row.default_value.trim().to_ascii_lowercase().as_str() {
-                        "no" | "false" => row.default_value = "0".to_owned(),
-                        "yes" | "true" => row.default_value = "1".to_owned(),
+                    match row
+                        .definition
+                        .default_value
+                        .trim()
+                        .to_ascii_lowercase()
+                        .as_str()
+                    {
+                        "no" | "false" => row.definition.default_value = "0".to_owned(),
+                        "yes" | "true" => row.definition.default_value = "1".to_owned(),
                         _ => {}
                     }
                 }
-                if kind == DraftKind::Date && row.kind != kind {
-                    row.default_value.clear();
+                if kind == DraftKind::Choice
+                    && matches!(
+                        previous,
+                        DraftKind::Integer | DraftKind::Number | DraftKind::Currency
+                    )
+                {
+                    row.definition.default_value.clear();
                 }
-                if kind == DraftKind::YesNo && row.kind != kind && row.default_value.is_empty() {
-                    row.default_value = "No".to_owned();
+                if kind == DraftKind::Date && previous != kind {
+                    row.definition.default_value.clear();
                 }
-                row.kind = kind;
+                if kind == DraftKind::YesNo
+                    && previous != kind
+                    && row.definition.default_value.is_empty()
+                {
+                    row.definition.default_value = "No".to_owned();
+                }
+                if previous != kind {
+                    row.definition.kind = match kind {
+                        DraftKind::Text => AttributeType::Text {
+                            min_length: None,
+                            max_length: None,
+                        },
+                        DraftKind::YesNo => AttributeType::YesNo,
+                        DraftKind::Integer => AttributeType::Integer {
+                            min: None,
+                            max: None,
+                        },
+                        DraftKind::Number => AttributeType::Number {
+                            precision: 2,
+                            min: None,
+                            max: None,
+                        },
+                        DraftKind::Currency => AttributeType::Currency {
+                            currency: iso_currency::Currency::USD,
+                            format: CurrencyFormat::Code,
+                            precision: 2,
+                        },
+                        DraftKind::Choice => AttributeType::Choice { choices: Vec::new() },
+                        DraftKind::Date => AttributeType::Date {
+                            presentation: Default::default(),
+                            min: None,
+                            max: None,
+                        },
+                    };
+                }
                 self.selected = Some(index);
                 self.error = None;
             }
@@ -730,49 +722,76 @@ impl DefinitionsEditor for State {
             Event::CancelDrag => self.drag = None,
             Event::OpenTypeSettings(index) => {
                 if let Some(row) = self.rows.get(index) {
-                    let focus = match row.kind {
-                        DraftKind::Integer => {
+                    let focus = match &row.definition.kind {
+                        AttributeType::Integer { min, max } => {
                             let mut draft = IntegerType::default().edit_settings();
-                            draft.min.clone_from(&row.integer_min);
-                            draft.max.clone_from(&row.integer_max);
-                            draft.default_value.clone_from(&row.default_value);
+                            draft.min = min.map(|value| value.to_string()).unwrap_or_default();
+                            draft.max = max.map(|value| value.to_string()).unwrap_or_default();
+                            draft
+                                .default_value
+                                .clone_from(&row.definition.default_value);
                             self.active_settings =
                                 SettingsDialog::Integer(index, integer_settings::State::new(draft));
                             integer_settings::MINIMUM_INPUT_ID
                         }
-                        DraftKind::YesNo => {
+                        AttributeType::YesNo => {
                             let mut draft = BooleanType::default().edit_settings();
-                            draft.default_value.clone_from(&row.default_value);
+                            draft
+                                .default_value
+                                .clone_from(&row.definition.default_value);
                             self.active_settings =
                                 SettingsDialog::Boolean(index, boolean_settings::State::new(draft));
                             boolean_settings::DEFAULT_INPUT_ID
                         }
-                        DraftKind::Choice => {
+                        AttributeType::Choice { choices } => {
                             let mut draft = ChoiceType::default().edit_settings();
-                            draft.choices.clone_from(&row.choices);
-                            draft.default_value.clone_from(&row.default_value);
+                            draft.choices = choices.join(", ");
+                            draft
+                                .default_value
+                                .clone_from(&row.definition.default_value);
                             self.active_settings =
                                 SettingsDialog::Choice(index, choice_settings::State::new(draft));
                             choice_settings::CHOICES_INPUT_ID
                         }
-                        DraftKind::Number => {
-                            let mut draft = NumberType::default().edit_settings();
-                            draft.precision.clone_from(&row.precision);
-                            draft.min.clone_from(&row.number_min);
-                            draft.max.clone_from(&row.number_max);
-                            draft.default_value.clone_from(&row.default_value);
+                        AttributeType::Number {
+                            precision,
+                            min,
+                            max,
+                        } => {
+                            let draft = NumberSettingsDraft {
+                                precision: precision.to_string(),
+                                min: min
+                                    .as_ref()
+                                    .map(|value| self.format_number_for_draft(value))
+                                    .unwrap_or_default(),
+                                max: max
+                                    .as_ref()
+                                    .map(|value| self.format_number_for_draft(value))
+                                    .unwrap_or_default(),
+                                default_value: self
+                                    .format_number_for_draft(&row.definition.default_value),
+                            };
                             self.active_settings = SettingsDialog::Number(
                                 index,
                                 number_settings::State::new(draft, self.locale.clone()),
                             );
                             number_settings::PRECISION_INPUT_ID
                         }
-                        DraftKind::Currency => {
+                        AttributeType::Currency {
+                            currency,
+                            format,
+                            precision,
+                        } => {
+                            let default_value =
+                                self.format_number_for_draft(&row.definition.default_value);
                             let draft = currency_settings::Draft {
-                                currency: row.currency,
-                                format: row.currency_format,
-                                precision: row.precision.clone(),
-                                default_value: row.default_value.clone(),
+                                currency: CurrencyChoice(*currency),
+                                format: match format {
+                                    CurrencyFormat::Symbol => CurrencyFormatChoice::Symbol,
+                                    CurrencyFormat::Code => CurrencyFormatChoice::Code,
+                                },
+                                precision: precision.to_string(),
+                                default_value,
                             };
                             self.active_settings = SettingsDialog::Currency(
                                 index,
@@ -780,9 +799,18 @@ impl DefinitionsEditor for State {
                             );
                             currency_settings::CURRENCY_INPUT_ID
                         }
-                        DraftKind::Date => {
+                        AttributeType::Date {
+                            presentation,
+                            min,
+                            max,
+                        } => {
                             let mut date = DateType::default();
-                            if let Err(error) = date.load_settings(row.date_settings.clone()) {
+                            if let Err(error) = date.load_settings(DateSettings {
+                                presentation: presentation.clone(),
+                                min: min.clone(),
+                                max: max.clone(),
+                                default_value: row.definition.default_value.clone(),
+                            }) {
                                 self.error = Some(error);
                                 return Outcome::None;
                             }
@@ -791,7 +819,7 @@ impl DefinitionsEditor for State {
                                 SettingsDialog::Date(index, date_settings::State::new(draft));
                             date_settings::FORMAT_INPUT_ID
                         }
-                        _ => return Outcome::None,
+                        AttributeType::Text { .. } => return Outcome::None,
                     };
                     self.selected = Some(index);
                     self.menu = None;
@@ -806,178 +834,48 @@ impl DefinitionsEditor for State {
                 if let Some(index) = self.rows.iter().position(|row| row.name_error.is_some()) {
                     return Outcome::FocusName(index);
                 }
-                let mut definitions = self.original.clone();
-                let mut removed = Vec::new();
-                for index in (0..definitions.as_slice().len()).rev() {
-                    let id = definitions.as_slice()[index].id;
-                    if !self.rows.iter().any(|row| row.id == Some(id)) {
-                        removed.push(id);
-                        if let Err(error) = definitions.remove(index) {
-                            self.error = Some(error.to_string());
+                let mut definitions_to_save = Vec::with_capacity(self.rows.len());
+                for row in &self.rows {
+                    let default_value = match row
+                        .definition
+                        .normalize_value(&row.definition.default_value)
+                    {
+                        Ok(default_value) => default_value,
+                        Err(error) => {
+                            self.error = Some(format!(
+                                "'{}' default: {error}",
+                                row.definition.name
+                            ));
                             return Outcome::None;
                         }
+                    };
+                    let mut definition = row.definition.clone();
+                    definition.default_value = default_value;
+                    if let Err(error) = definition.validate_value(&definition.default_value) {
+                        self.error = Some(format!(
+                            "'{}' default: {error}",
+                            definition.name
+                        ));
+                        return Outcome::None;
                     }
+                    definitions_to_save.push(definition);
                 }
-                let names: Vec<_> = definitions
+                let removed = self
+                    .original
                     .as_slice()
                     .iter()
-                    .map(|definition| {
-                        self.rows
+                    .filter(|definition| {
+                        !self
+                            .rows
                             .iter()
-                            .find(|row| row.id == Some(definition.id))
-                            .expect("remaining definition exists in draft")
-                            .name
-                            .clone()
+                            .any(|row| row.definition.id == definition.id)
                     })
+                    .map(|definition| definition.id)
                     .collect();
-                if let Err(error) = definitions.rename_all(&names) {
+                let mut definitions = AttributeDefinitions::default();
+                if let Err(error) = definitions.replace_all(definitions_to_save) {
                     self.error = Some(error.to_string());
                     return Outcome::None;
-                }
-                for (to, row) in self.rows.iter().filter(|row| row.id.is_some()).enumerate() {
-                    let from = definitions
-                        .as_slice()
-                        .iter()
-                        .position(|definition| Some(definition.id) == row.id)
-                        .expect("remaining definition exists in draft");
-                    if let Err(error) = definitions.move_definition(from, to) {
-                        self.error = Some(error.to_string());
-                        return Outcome::None;
-                    }
-                }
-                for (index, row) in self.rows.iter().enumerate() {
-                    if row.id.is_none()
-                        && let Err(error) = definitions.insert_text(index, &row.name)
-                    {
-                        self.error = Some(error.to_string());
-                        return Outcome::None;
-                    }
-                    if let Err(error) = definitions.set_visible(index, row.visible) {
-                        self.error = Some(error.to_string());
-                        return Outcome::None;
-                    }
-                    let result = match row.kind {
-                        DraftKind::Text => {
-                            let parse_length = |value: &str| {
-                                if value.trim().is_empty() {
-                                    Ok(None)
-                                } else {
-                                    value.trim().parse::<usize>().map(Some)
-                                }
-                            };
-                            let (Ok(min), Ok(max)) =
-                                (parse_length(&row.min_length), parse_length(&row.max_length))
-                            else {
-                                self.error = Some(format!(
-                                    "'{}': lengths must be non-negative whole numbers.",
-                                    row.name
-                                ));
-                                return Outcome::None;
-                            };
-                            definitions.set_text_settings(
-                                index,
-                                min,
-                                max,
-                                row.default_value.clone(),
-                            )
-                        }
-                        DraftKind::YesNo => {
-                            definitions.set_yes_no_settings(index, row.default_value.clone())
-                        }
-                        DraftKind::Integer => {
-                            let parse_bound = |value: &str| {
-                                if value.trim().is_empty() {
-                                    Ok(None)
-                                } else {
-                                    value.trim().parse::<i64>().map(Some)
-                                }
-                            };
-                            let (Ok(min), Ok(max)) =
-                                (parse_bound(&row.integer_min), parse_bound(&row.integer_max))
-                            else {
-                                self.error = Some(format!(
-                                    "'{}': bounds must be signed 64-bit whole numbers.",
-                                    row.name
-                                ));
-                                return Outcome::None;
-                            };
-                            definitions.set_integer_settings(
-                                index,
-                                min,
-                                max,
-                                row.default_value.clone(),
-                            )
-                        }
-                        DraftKind::Number => {
-                            let parsed = || -> Result<_, String> {
-                                let locale = self.locale.as_ref().map_err(Clone::clone)?;
-                                let precision =
-                                    row.precision.trim().parse::<u32>().map_err(|_| {
-                                        "precision must be a whole number between 0 and 9."
-                                            .to_owned()
-                                    })?;
-                                let bound =
-                                    |value: &str| -> Result<Option<rust_decimal::Decimal>, String> {
-                                        if value.trim().is_empty() {
-                                            return Ok(None);
-                                        }
-                                        let canonical = locale.parse(value)?;
-                                        rust_decimal::Decimal::from_str_exact(&canonical)
-                                            .map(Some)
-                                            .map_err(|error| error.to_string())
-                                    };
-                                Ok((
-                                    precision,
-                                    bound(&row.number_min)?,
-                                    bound(&row.number_max)?,
-                                    locale.parse(&row.default_value)?,
-                                ))
-                            };
-                            match parsed() {
-                                Ok((precision, min, max, default)) => definitions
-                                    .set_number_settings(index, precision, min, max, default),
-                                Err(error) => Err(format!("'{}': {error}", row.name)),
-                            }
-                        }
-                        DraftKind::Currency => {
-                            let parsed = || -> Result<_, String> {
-                                let locale = self.locale.as_ref().map_err(Clone::clone)?;
-                                let precision = row
-                                    .precision
-                                    .trim()
-                                    .parse::<u32>()
-                                    .map_err(|_| "precision must be 0 or 2.".to_owned())?;
-                                let default = locale.parse_currency(
-                                    row.currency.0,
-                                    row.currency_format.into(),
-                                    &row.default_value,
-                                )?;
-                                Ok((precision, default))
-                            };
-                            match parsed() {
-                                Ok((precision, default)) => definitions.set_currency_settings(
-                                    index,
-                                    row.currency.0,
-                                    row.currency_format.into(),
-                                    precision,
-                                    default,
-                                ),
-                                Err(error) => Err(format!("'{}': {error}", row.name)),
-                            }
-                        }
-                        DraftKind::Choice => definitions.set_choice_settings(
-                            index,
-                            row.choices.split(',').map(str::to_owned).collect(),
-                            row.default_value.clone(),
-                        ),
-                        DraftKind::Date => {
-                            definitions.set_date_presentation(index, row.date_settings.clone())
-                        }
-                    };
-                    if let Err(error) = result {
-                        self.error = Some(error);
-                        return Outcome::None;
-                    }
                 }
                 return Outcome::Save(definitions, removed);
             }
@@ -1029,7 +927,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         definition_button(
             "Type settings", 14, [8, 12],
             state.selected
-                .filter(|index| matches!(state.rows[*index].kind, DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Currency | DraftKind::Date))
+                .filter(|index| matches!(state.rows[*index].kind(), DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Currency | DraftKind::Date))
                 .map(Event::OpenTypeSettings),
         ),
         scrollable(table)
@@ -1117,7 +1015,7 @@ fn get_rows(state: &State) -> Vec<DisplayRow> {
 }
 
 fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'static, Event>> {
-    let name = &state.rows[index].name;
+    let name = &state.rows[index].definition.name;
     Some(stdwidget_dialog::panel(
         stdwidget_dialog::CONFIRM_SCOPE,
         Style::DIALOG_STANDARD_WIDTH,
@@ -1178,7 +1076,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
         .into(),
         DisplayRow::Definition { index, item, .. } => {
             let invalid = item.name_error.is_some();
-            let name = text_input("Attribute name", &item.name)
+            let name = text_input("Attribute name", &item.definition.name)
                 .id(definition_input_id(index))
                 .on_input(move |value| Event::Name(index, value))
                 .padding([8, 12])
@@ -1191,7 +1089,8 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
                     style
                 })
                 .width(Fill);
-            let name = stdwidget_dialog::observe_blur(name, Event::NameBlur(item.name_key));
+            let name =
+                stdwidget_dialog::observe_blur(name, Event::NameBlur(item.definition.id));
             let name = selectable_input(name, true, Event::Select(index));
             let mut field = column![name].spacing_field();
             if let Some(error) = &item.name_error {
@@ -1208,7 +1107,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
 fn type_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
-        DisplayRow::Definition { index, item, .. } => mouse_area(type_selector(index, item.kind))
+        DisplayRow::Definition { index, item, .. } => mouse_area(type_selector(index, item.kind()))
             .on_right_press(Event::OpenMenu(index))
             .on_release(Event::Drop(index))
             .into(),
@@ -1239,7 +1138,7 @@ fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Definition { index, item, .. }
             if matches!(
-                item.kind,
+                item.kind(),
                 DraftKind::Integer
                     | DraftKind::YesNo
                     | DraftKind::Choice
@@ -1266,7 +1165,7 @@ fn visible_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Menu => Space::new().into(),
         DisplayRow::Definition { index, item, .. } => {
-            mouse_area(visibility_control(index, item.visible))
+            mouse_area(visibility_control(index, item.definition.visible))
                 .on_release(Event::Drop(index))
                 .into()
         }
@@ -1383,7 +1282,7 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert_eq!(state.rows[0].default_value, "Yes");
+        assert_eq!(state.rows[0].definition.default_value, "Yes");
         assert!(matches!(state.active_settings, SettingsDialog::Closed));
         assert_eq!(state.active_settings.index(), None);
         assert!(matches!(
@@ -1405,15 +1304,11 @@ mod tests {
         assert_eq!(state.rows.len(), 1);
         assert_eq!(state.selected, Some(0));
         let row = &state.rows[0];
-        assert_eq!(row.id, None);
-        assert_eq!(row.name, "");
+        assert_eq!(row.definition.name, "");
         assert!(!row.name_touched);
         assert_eq!(row.name_error, None);
-        assert!(row.visible);
-        assert_eq!(row.kind, DraftKind::Text);
-        assert_eq!(row.precision, "2");
-        assert_eq!(row.currency, CurrencyChoice(iso_currency::Currency::USD));
-        assert_eq!(row.currency_format, CurrencyFormatChoice::Symbol);
+        assert!(row.definition.visible);
+        assert_eq!(row.kind(), DraftKind::Text);
         assert_eq!(state.initial_focus_index(), Some(0));
         assert!(definitions.as_slice().is_empty());
     }
@@ -1429,7 +1324,29 @@ mod tests {
         assert_eq!(state.rows.len(), 2);
         assert_eq!(state.selected, None);
         assert_eq!(state.initial_focus_index(), None);
-        assert!(state.rows.iter().all(|row| row.id.is_some()));
+        assert!(state.rows.iter().all(|row| definitions
+            .as_slice()
+            .iter()
+            .any(|definition| definition.id == row.definition.id)));
+    }
+
+    #[test]
+    fn editor_keeps_hidden_settings_canonical_until_the_child_opens() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Amount").unwrap();
+        definitions
+            .set_number_settings(0, 2, Some("-1.50".parse().unwrap()), None, "1.24".into())
+            .unwrap();
+
+        let mut state = State::with_locale(&definitions, Err("locale unavailable".into()));
+
+        assert_eq!(state.error, None);
+        assert_eq!(state.rows[0].definition, definitions.as_slice()[0]);
+        assert!(matches!(
+            state.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl(number_settings::PRECISION_INPUT_ID)
+        ));
+        assert!(matches!(state.active_settings, SettingsDialog::Number(..)));
     }
 
     #[test]
@@ -1437,7 +1354,7 @@ mod tests {
         let definitions = AttributeDefinitions::default();
         let mut state = State::new(&definitions);
 
-        let key = state.rows[0].name_key;
+        let key = state.rows[0].definition.id;
         state.update(Event::NameBlur(key));
         assert_eq!(
             state.rows[0].name_error.as_deref(),
@@ -1472,25 +1389,23 @@ mod tests {
         assert!(matches!(state.update(Event::Insert), Outcome::FocusName(1)));
         assert_eq!(state.rows.len(), inserted + 1);
         let row = &state.rows[1];
-        assert_eq!(row.id, None);
-        assert_eq!(row.name, "");
+        assert_eq!(row.definition.name, "");
         assert!(!row.name_touched);
-        assert!(row.visible);
-        assert_eq!(row.kind, DraftKind::Text);
-        assert_eq!(row.precision, "2");
-        assert_eq!(row.default_value, "");
+        assert!(row.definition.visible);
+        assert_eq!(row.kind(), DraftKind::Text);
+        assert_eq!(row.definition.default_value, "");
     }
 
     #[test]
     fn reopening_empty_definitions_creates_a_fresh_draft_key() {
         let definitions = AttributeDefinitions::default();
         let first = State::new(&definitions);
-        let first_key = first.rows[0].name_key;
+        let first_key = first.rows[0].definition.id;
         let second = State::new(&definitions);
 
-        assert_ne!(first_key, second.rows[0].name_key);
+        assert_ne!(first_key, second.rows[0].definition.id);
         assert_eq!(second.rows.len(), 1);
-        assert_eq!(second.rows[0].name, "");
+        assert_eq!(second.rows[0].definition.name, "");
         assert!(!second.rows[0].name_touched);
     }
 
@@ -1503,22 +1418,22 @@ mod tests {
 
         state.update(Event::Name(0, "   ".into()));
         assert!(state.rows[0].name_error.is_none());
-        state.update(Event::NameBlur(state.rows[0].name_key));
+        state.update(Event::NameBlur(state.rows[0].definition.id));
         assert_eq!(
             state.rows[0].name_error.as_deref(),
             Some("Attribute name cannot be empty.")
         );
         state.update(Event::Name(0, " Second ".into()));
-        state.update(Event::NameBlur(state.rows[1].name_key));
+        state.update(Event::NameBlur(state.rows[1].definition.id));
         assert!(state.rows.iter().all(|row| row.name_error.is_some()));
         state.update(Event::Name(1, "Other".into()));
         assert!(state.rows.iter().all(|row| row.name_error.is_none()));
         state.update(Event::Name(0, String::new()));
-        let moved_key = state.rows[0].name_key;
+        let moved_key = state.rows[0].definition.id;
         state.update(Event::Select(0));
         state.update(Event::Reorder(false));
         state.update(Event::NameBlur(moved_key));
-        assert_eq!(state.rows[1].name, "");
+        assert_eq!(state.rows[1].definition.name, "");
         assert!(state.rows[1].name_error.is_some());
         assert!(state.rows[0].name_error.is_none());
     }
@@ -1543,7 +1458,7 @@ mod tests {
         definitions.insert_text(0, "First").unwrap();
         definitions.insert_text(1, "Second").unwrap();
         let mut state = State::new(&definitions);
-        let key = state.rows[0].name_key;
+        let key = state.rows[0].definition.id;
         state.update(Event::Name(0, String::new()));
         state.update(Event::Reorder(false));
         state.update(Event::NameBlur(key));
@@ -1564,7 +1479,7 @@ mod tests {
         state.update(Event::Name(0, String::new()));
         state.update(Event::Kind(0, DraftKind::YesNo));
         state.update(Event::OpenTypeSettings(0));
-        state.update(Event::NameBlur(state.rows[0].name_key));
+        state.update(Event::NameBlur(state.rows[0].definition.id));
         assert!(matches!(state.active_settings, SettingsDialog::Boolean(..)));
         assert!(state.rows[0].name_error.is_some());
     }
@@ -1719,7 +1634,7 @@ mod tests {
         definitions.insert_text(1, "Second").unwrap();
         let mut state = State::with_locale(&definitions, NumberLocale::new("en-US"));
         state.update(choose(type_selector(1, DraftKind::Text), 4));
-        assert_eq!(state.rows[1].kind, DraftKind::Currency);
+        assert_eq!(state.rows[1].kind(), DraftKind::Currency);
         assert_eq!(state.selected, Some(1));
 
         state.update(Event::OpenTypeSettings(1));
@@ -1741,8 +1656,14 @@ mod tests {
             ))),
             Outcome::FocusName(1)
         ));
-        assert_eq!(state.rows[1].currency, second);
-        assert_eq!(state.rows[1].currency_format, CurrencyFormatChoice::Code);
+        assert!(matches!(
+            state.rows[1].definition.kind,
+            AttributeType::Currency {
+                currency,
+                format: CurrencyFormat::Code,
+                ..
+            } if CurrencyChoice(currency) == second
+        ));
         assert!(matches!(state.update(Event::Cancel), Outcome::Cancel));
         assert!(matches!(
             definitions.as_slice()[1].kind,
@@ -1774,10 +1695,13 @@ mod tests {
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Date(..)));
-        assert_eq!(
-            draft.rows[0].date_settings.presentation,
-            DatePresentation::Medium
-        );
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Date {
+                presentation: DatePresentation::Medium,
+                ..
+            }
+        ));
         draft.update(Event::DateSettings(date_settings::Event::Pattern(
             "mmm/yy".into(),
         )));
@@ -1822,10 +1746,13 @@ mod tests {
             }
         );
         let restored = State::new(&saved);
-        assert_eq!(
-            restored.rows[0].date_settings.presentation,
-            DatePresentation::Custom("mmm/yy".into())
-        );
+        assert!(matches!(
+            restored.rows[0].definition.kind,
+            AttributeType::Date {
+                presentation: DatePresentation::Custom(ref pattern),
+                ..
+            } if pattern == "mmm/yy"
+        ));
     }
 
     #[test]
@@ -1902,7 +1829,7 @@ mod tests {
             AttributeType::Date { .. }
         ));
         assert_eq!(saved.as_slice()[0].default_value, "");
-        assert_eq!(State::new(&saved).rows[0].kind, DraftKind::Date);
+        assert_eq!(State::new(&saved).rows[0].kind(), DraftKind::Date);
     }
 
     #[test]
@@ -1959,7 +1886,7 @@ mod tests {
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Boolean(..)));
-        assert_eq!(draft.rows[0].default_value, "No");
+        assert_eq!(draft.rows[0].definition.default_value, "No");
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(matches!(
             draft.update(Event::BooleanSettings(boolean_settings::Event::Dialog(
@@ -1967,7 +1894,7 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert_eq!(draft.rows[0].default_value, "No");
+        assert_eq!(draft.rows[0].definition.default_value, "No");
 
         draft.update(Event::OpenTypeSettings(0));
         draft.update(Event::BooleanSettings(boolean_settings::Event::Default(
@@ -1979,7 +1906,7 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert_eq!(draft.rows[0].default_value, "Yes");
+        assert_eq!(draft.rows[0].definition.default_value, "Yes");
         assert_eq!(definitions.as_slice()[0].default_value, "No");
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid Boolean settings should save: {:?}", draft.error);
@@ -2020,7 +1947,10 @@ mod tests {
             ))),
             Outcome::FocusName(1)
         ));
-        assert_eq!(draft.rows[1].integer_max, "5");
+        assert!(matches!(
+            draft.rows[1].definition.kind,
+            AttributeType::Integer { max: Some(5), .. }
+        ));
         assert!(matches!(
             draft.key_event(
                 &keyboard::Key::Named(keyboard::key::Named::F3),
@@ -2068,7 +1998,10 @@ mod tests {
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Integer(..)));
-        assert_eq!(draft.rows[0].integer_min, "0");
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Integer { min: Some(0), .. }
+        ));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(matches!(
             draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
@@ -2080,7 +2013,10 @@ mod tests {
             draft.notice,
             Some("Settings cancelled; previous settings retained.")
         );
-        assert_eq!(draft.rows[0].integer_min, "0");
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Integer { min: Some(0), .. }
+        ));
 
         draft.update(Event::OpenTypeSettings(0));
         draft.update(Event::IntegerSettings(integer_settings::Event::Minimum(
@@ -2099,8 +2035,14 @@ mod tests {
             draft.notice,
             Some("Settings staged. Save Attributes to apply them.")
         );
-        assert_eq!(draft.rows[0].integer_min, "4");
-        assert_eq!(draft.rows[0].default_value, "5");
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Integer {
+                min: Some(4),
+                max: Some(10)
+            }
+        ));
+        assert_eq!(draft.rows[0].definition.default_value, "5");
         assert_eq!(definitions.as_slice()[0].default_value, "2");
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid integer settings should save: {:?}", draft.error);
@@ -2237,7 +2179,7 @@ mod tests {
                 definitions.set_yes_no_settings(0, boolean.into()).unwrap();
                 let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
                 draft.update(Event::Kind(0, kind));
-                assert_eq!(draft.rows[0].default_value, numeric);
+                assert_eq!(draft.rows[0].definition.default_value, numeric);
                 match kind {
                     DraftKind::Integer => {
                         draft.update(Event::OpenTypeSettings(0));
@@ -2291,7 +2233,7 @@ mod tests {
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Number(..)));
-        assert_eq!(draft.rows[0].default_value, "No");
+        assert_eq!(draft.rows[0].definition.default_value, "No");
 
         definitions
             .set_text_settings(0, None, None, "invalid".into())
@@ -2299,7 +2241,7 @@ mod tests {
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
         draft.update(Event::Kind(0, DraftKind::YesNo));
         draft.update(Event::Kind(0, DraftKind::Integer));
-        assert_eq!(draft.rows[0].default_value, "invalid");
+        assert_eq!(draft.rows[0].definition.default_value, "invalid");
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
             draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
@@ -2345,7 +2287,10 @@ mod tests {
             Outcome::None
         ));
         assert!(matches!(draft.active_settings, SettingsDialog::Choice(..)));
-        assert!(draft.rows[0].choices.is_empty());
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Choice { ref choices } if choices.is_empty()
+        ));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
             " Open, Done ".into(),
@@ -2378,12 +2323,18 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert_eq!(draft.rows[0].choices, "Open, Done");
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Choice { ref choices } if choices == &["Open", "Done"]
+        ));
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid choices should save: {:?}", draft.error);
         };
         assert_eq!(saved.as_slice()[0].default_value, "Done");
-        assert_eq!(State::new(&saved).rows[0].choices, "Open, Done");
+        assert!(matches!(
+            State::new(&saved).rows[0].definition.kind,
+            AttributeType::Choice { ref choices } if choices == &["Open", "Done"]
+        ));
         assert!(matches!(draft.update(Event::Cancel), Outcome::Cancel));
         assert!(matches!(
             definitions.as_slice()[0].kind,
@@ -2400,7 +2351,7 @@ mod tests {
             .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
         draft.update(Event::Kind(0, DraftKind::Choice));
-        assert_eq!(draft.rows[0].default_value, "");
+        assert_eq!(draft.rows[0].definition.default_value, "");
         draft.update(Event::OpenTypeSettings(0));
         draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
             "Open, Done".into(),
@@ -2473,7 +2424,7 @@ mod tests {
             }
         );
         let restored = State::with_locale(&saved, NumberLocale::new("de-DE"));
-        assert_eq!(restored.rows[0].default_value, "1,24");
+        assert_eq!(restored.rows[0].definition.default_value, "1.24");
         let mut cancelled = restored.clone();
         cancelled.update(Event::OpenTypeSettings(0));
         cancelled.update(Event::CurrencySettings(currency_settings::Event::Currency(
@@ -2488,11 +2439,14 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert_eq!(
-            cancelled.rows[0].currency,
-            CurrencyChoice(iso_currency::Currency::EUR)
-        );
-        assert_eq!(cancelled.rows[0].default_value, "1,24");
+        assert!(matches!(
+            cancelled.rows[0].definition.kind,
+            AttributeType::Currency {
+                currency: iso_currency::Currency::EUR,
+                ..
+            }
+        ));
+        assert_eq!(cancelled.rows[0].definition.default_value, "1.24");
         assert_eq!(saved.as_slice()[0].default_value, "1.24");
     }
 
@@ -2536,14 +2490,18 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert_eq!(draft.rows[0].default_value, "1,24");
+        assert_eq!(draft.rows[0].definition.default_value, "1.24");
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid Number settings should save: {:?}", draft.error);
         };
         assert_eq!(saved.as_slice()[0].default_value, "1.24");
         let restored = State::with_locale(&saved, NumberLocale::new("de-DE"));
-        assert_eq!(restored.rows[0].number_min, "-1,50");
-        assert_eq!(restored.rows[0].default_value, "1,24");
+        assert!(matches!(
+            restored.rows[0].definition.kind,
+            AttributeType::Number { min: Some(ref min), .. }
+                if min.to_string() == "-1.50"
+        ));
+        assert_eq!(restored.rows[0].definition.default_value, "1.24");
         let mut invalid = restored.clone();
         invalid.update(Event::OpenTypeSettings(0));
         invalid.update(Event::NumberSettings(number_settings::Event::Precision(
@@ -2578,8 +2536,12 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert_eq!(invalid.rows[0].number_min, "-1,50");
-        assert_eq!(invalid.rows[0].default_value, "1,24");
+        assert!(matches!(
+            invalid.rows[0].definition.kind,
+            AttributeType::Number { min: Some(ref min), .. }
+                if min.to_string() == "-1.50"
+        ));
+        assert_eq!(invalid.rows[0].definition.default_value, "1.24");
     }
 
     #[test]
@@ -2621,7 +2583,10 @@ mod tests {
             ))),
             Outcome::FocusName(0)
         ));
-        assert!(draft.rows[0].number_min.is_empty());
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Number { min: None, .. }
+        ));
     }
 
     #[test]
@@ -2787,23 +2752,18 @@ mod tests {
     }
 
     #[test]
-    fn text_settings_are_validated_in_the_draft() {
+    fn text_defaults_are_validated_in_the_draft() {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Name").unwrap();
         let mut draft = State::new(&definitions);
-        // Text settings no longer have inline editor events.
-        draft.rows[0].min_length = "bad".into();
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        assert!(draft.error.as_deref().unwrap().contains("whole numbers"));
-        draft.rows[0].min_length = "3".into();
-        draft.rows[0].max_length = "2".into();
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        assert!(draft.error.as_deref().unwrap().contains("minimum length"));
-        draft.rows[0].max_length = "5".into();
-        draft.rows[0].default_value = "x".into();
+        draft.rows[0].definition.kind = AttributeType::Text {
+            min_length: Some(3),
+            max_length: Some(5),
+        };
+        draft.rows[0].definition.default_value = "x".into();
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(draft.error.as_deref().unwrap().contains("default"));
-        draft.rows[0].default_value = "Good".into();
+        draft.rows[0].definition.default_value = "Good".into();
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
             panic!("valid text settings should save")
         };

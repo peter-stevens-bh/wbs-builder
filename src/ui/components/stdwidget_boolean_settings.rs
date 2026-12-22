@@ -9,7 +9,6 @@ use iced::widget::{Space, column, row, text};
 use iced::{Element, Fill, Task};
 
 pub(crate) const DEFAULT_INPUT_ID: &str = "boolean-settings-default";
-pub(crate) const SCOPE: &str = "boolean-settings-dialog";
 const HELP_TEXT: &str = "Use Yes, No, true, false, 1, or 0; leave empty for no default.\n\nSave stages these settings; save Attributes to apply them. Escape cancels.";
 
 #[derive(Debug, Clone)]
@@ -44,6 +43,8 @@ impl DialogHandler for State {
 }
 
 impl State {
+    const SCOPE: &str = "boolean-settings-dialog";
+
     pub(crate) fn new(draft: BooleanSettingsDraft) -> Self {
         Self {
             draft,
@@ -96,7 +97,7 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            SCOPE,
+            Self::SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
             Event::Dialog,
@@ -105,7 +106,7 @@ impl State {
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(SCOPE, reverse)
+    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 

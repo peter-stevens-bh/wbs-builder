@@ -12,7 +12,6 @@ use iced::{Element, Task};
 const EXAMPLE_PATTERN: &str = "d/mm/yyyy";
 const EXAMPLE_DATE: &str = "2004-02-09";
 pub(crate) const FORMAT_INPUT_ID: &str = "date-settings-format";
-pub(crate) const SCOPE: &str = "date-settings-dialog";
 pub(crate) const PATTERN_INPUT_ID: &str = "date-settings-pattern";
 pub(crate) const MINIMUM_INPUT_ID: &str = "date-settings-min";
 const MAXIMUM_INPUT_ID: &str = "date-settings-max";
@@ -75,6 +74,8 @@ impl DialogHandler for State {
 }
 
 impl State {
+    const SCOPE: &str = "date-settings-dialog";
+
     pub(crate) fn new(draft: DateSettingsDraft) -> Self {
         Self {
             draft,
@@ -316,7 +317,7 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            SCOPE,
+            Self::SCOPE,
             Style::DIALOG_STANDARD_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
             Event::Dialog,
@@ -325,7 +326,7 @@ impl State {
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(SCOPE, reverse)
+    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 #[cfg(test)]

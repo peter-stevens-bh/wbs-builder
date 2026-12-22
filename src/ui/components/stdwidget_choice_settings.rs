@@ -9,7 +9,6 @@ use iced::widget::{column, row, text};
 use iced::{Element, Task};
 
 pub(crate) const CHOICES_INPUT_ID: &str = "choice-settings-choices";
-pub(crate) const SCOPE: &str = "choice-settings-dialog";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -59,6 +58,8 @@ impl DialogHandler for State {
 }
 
 impl State {
+    const SCOPE: &str = "choice-settings-dialog";
+
     /// Creates a dialog around an independent single-choice settings draft.
     pub(crate) fn new(draft: ChoiceSettingsDraft) -> Self {
         Self {
@@ -166,7 +167,7 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            SCOPE,
+            Self::SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
             Event::Dialog,
@@ -176,7 +177,7 @@ impl State {
 
 /// Keeps text-input focus within the choice settings dialog.
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(SCOPE, reverse)
+    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 #[cfg(test)]

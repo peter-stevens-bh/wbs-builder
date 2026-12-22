@@ -8,7 +8,6 @@ use iced::widget::{Space, column, row, text};
 use iced::{Element, Fill, Task, color};
 
 pub(crate) const DEFAULT_INPUT_ID: &str = "TEMPLATE-settings-default";
-pub(crate) const SCOPE: &str = "template-settings-dialog";
 const HELP_TEXT: &str = "TEMPLATE HELP\n\nSave stages these settings; save Attributes to apply them. Escape cancels.";
 
 #[derive(Debug, Clone)]
@@ -60,6 +59,8 @@ impl DialogHandler for State {
 }
 
 impl State {
+    const SCOPE: &str = "template-settings-dialog";
+
     pub(crate) fn new(draft: TEMPLATESettingsDraft) -> Self {
         Self {
             draft,
@@ -114,7 +115,7 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            SCOPE,
+            Self::SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
             Event::Dialog,
@@ -123,7 +124,7 @@ impl State {
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(SCOPE, reverse)
+    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 

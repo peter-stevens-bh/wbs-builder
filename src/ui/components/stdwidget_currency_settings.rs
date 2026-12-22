@@ -10,7 +10,6 @@ use iced::{Element, Task};
 use iso_currency::IntoEnumIterator;
 
 pub(crate) const CURRENCY_INPUT_ID: &str = "currency-settings-currency";
-pub(crate) const SCOPE: &str = "currency-settings-dialog";
 const FORMAT_INPUT_ID: &str = "currency-settings-format";
 const PRECISION_INPUT_ID: &str = "currency-settings-precision";
 const DEFAULT_INPUT_ID: &str = "currency-settings-default";
@@ -107,6 +106,8 @@ impl DialogHandler for State {
 }
 
 impl State {
+    const SCOPE: &str = "currency-settings-dialog";
+
     pub(crate) fn new(draft: Draft, locale: Result<NumberLocale, String>) -> Self {
         Self {
             draft,
@@ -233,7 +234,7 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            SCOPE,
+            Self::SCOPE,
             Style::DIALOG_STANDARD_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
             Event::Dialog,
@@ -264,7 +265,7 @@ pub(super) fn format_selector<Renderer: iced::advanced::text::Renderer + 'static
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(SCOPE, reverse)
+    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 #[cfg(test)]
