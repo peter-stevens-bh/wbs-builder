@@ -359,7 +359,7 @@ impl<'a> ValueEditorView<'a> {
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
         };
         let mut content =
-            column![text(title).size(22).color_ink()].spacing_section();
+            column![text(title).dialog_title()].spacing_section();
         if let AttributeTarget::Package { values, code } = editor.target {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
@@ -382,7 +382,7 @@ impl<'a> ValueEditorView<'a> {
             );
         }
         if let Some(error) = error {
-            content = content.push(text(error).size(14).color_error());
+            content = content.push(text(error).dialog_error());
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::PACKAGE_SCOPE,
@@ -424,7 +424,7 @@ fn package_editor_fields(
                 ]
                 .spacing_field_detail();
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color_error());
+                    field = field.push(text(error.to_owned()).dialog_error());
                 }
                 fields = fields.push(field);
             } else if let AttributeType::Choice { choices } = &definition.kind {
@@ -448,7 +448,7 @@ fn package_editor_fields(
                 ]
                 .spacing_field_detail();
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color_error());
+                    field = field.push(text(error.to_owned()).dialog_error());
                 }
                 fields = fields.push(field);
             } else if definition.kind == AttributeType::YesNo {
@@ -486,7 +486,7 @@ fn package_editor_fields(
                 ]
                 .spacing_field_detail();
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color_error());
+                    field = field.push(text(error.to_owned()).dialog_error());
                 }
                 fields = fields.push(field);
             } else {
@@ -549,7 +549,7 @@ fn package_attribute_field(
     ]
     .spacing_field_detail();
     if let Some(error) = error {
-        field = field.push(text(error.to_owned()).size(14).color_error());
+        field = field.push(text(error.to_owned()).dialog_error());
     }
     field.into()
 }

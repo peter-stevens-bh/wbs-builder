@@ -114,3 +114,26 @@ padding.
 Only refactor direct fluent calls that can be expressed as an extension
 method. Preserve panel function arguments, arithmetic, comparisons, and
 non-widget measurements that still need the constant value.
+
+When a fluent chain repeats as a semantic dialog text style, collapse the
+whole chain into one higher-level method instead of retaining several
+individual extension calls. Define repeated text sizes as named `Style`
+constants and apply size, width, and color inside the semantic method:
+
+```rust
+text("Format").dialog_label()
+text("Date settings").dialog_title()
+text("Use ISO dates").dialog_detail()
+text(error).dialog_error()
+```
+
+For example, `.dialog_label()` encapsulates:
+
+```rust
+.width(Style::DIALOG_LABEL_WIDTH)
+.size(Style::DIALOG_LABEL_TEXT_SIZE)
+.color(Style::INK)
+```
+
+Do not convert unrelated text merely because it shares one property such as
+the same size or color. The complete role and chain must match.

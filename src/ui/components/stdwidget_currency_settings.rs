@@ -4,7 +4,7 @@ use crate::model::{CurrencyFormat, CurrencySettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{ DialogStyleExt, Style, TextStyleExt };
+use crate::ui::style::{ DialogStyleExt, Style };
 use iced::widget::{column, row, text};
 use iced::{Element, Task, color};
 use iso_currency::IntoEnumIterator;
@@ -193,24 +193,20 @@ impl State {
 
     pub(crate) fn view(&self) -> Element<'static, Event> {
         let mut content = column![
-            text("Currency settings").size(22).color_ink(),
+            text("Currency settings").dialog_title(),
             text("Precision is 0 or 2 decimal places. Use regional number separators.")
-                .size(13)
-                .color_ink(),
+                .dialog_detail(),
             text("Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.")
-                .size(13)
-                .color_ink(),
+                .dialog_detail(),
             row![
                 text("Currency")
-                    .width_dialog_label()
-                    .size(14)
-                    .color_ink(),
+                    .dialog_label(),
                 currency_selector(self.draft.currency),
             ]
             .spacing_field()
             .align_y(iced::Alignment::Center),
             row![
-                text("Format").width_dialog_label().size(14).color_ink(),
+                text("Format").dialog_label(),
                 format_selector(self.draft.format),
             ]
             .spacing_field()

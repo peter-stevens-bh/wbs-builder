@@ -1021,12 +1021,11 @@ fn panel(state: &State) -> Element<'static, Event> {
         },
     );
     let mut content = column![
-        text("Attributes").size(22).color_ink(),
+        text("Attributes").dialog_title(),
         text(
             "Ctrl+Up/Down selects; Ctrl+Shift+Up/Down reorders; F2 inserts; F3 opens type settings; F4 removes; F9 saves."
         )
-        .size(13)
-        .color_ink(),
+        .dialog_detail(),
         definition_button(
             "Type settings", 14, [8, 12],
             state.selected
@@ -1059,7 +1058,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         content = content.push(text(notice).size(14).color_ink());
     }
     if let Some(error) = &state.error {
-        content = content.push(text(error.clone()).size(14).color_error());
+        content = content.push(text(error.clone()).dialog_error());
     }
     let parent = stdwidget_dialog::panel(
         stdwidget_dialog::DEFINITIONS_SCOPE,
@@ -1126,13 +1125,13 @@ fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'s
         Style::DIALOG_STANDARD_WIDTH,
         Style::DIALOG_INFO_HEIGHT,
         column![
-            text("Remove attribute?").size(22).color_ink(),
+            text("Remove attribute?").dialog_title(),
             text(format!(
                 "Remove '{name}' and its work-package values? Changes take effect only when you save."
             ))
             .size(15)
             .color_ink(),
-            text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color_ink(),
+            text("Tab or Enter moves; Space selects; Escape cancels.").dialog_detail(),
         ]
         .spacing_section(),
         row![
@@ -1198,7 +1197,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
             let name = selectable_input(name, true, Event::Select(index));
             let mut field = column![name].spacing_field();
             if let Some(error) = &item.name_error {
-                field = field.push(text(error.clone()).size(14).color_error());
+                field = field.push(text(error.clone()).dialog_error());
             }
             mouse_area(field)
                 .on_right_press(Event::OpenMenu(index))

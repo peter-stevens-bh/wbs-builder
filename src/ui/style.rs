@@ -37,13 +37,16 @@ impl Style {
     pub const DIALOG_INPUT_PADDING: u16 = 8;
     pub const DIALOG_ACTION_PADDING: [u16; 2] = [10, 16];
     pub const DIALOG_ACTION_RESERVED_HEIGHT: f32 = 48.0;
+    pub const DIALOG_TITLE_TEXT_SIZE: u32 = 22;
+    pub const DIALOG_DETAIL_TEXT_SIZE: u32 = 13;
+    pub const DIALOG_LABEL_TEXT_SIZE: u32 = 14;
+    pub const DIALOG_ERROR_TEXT_SIZE: u32 = 14;
 }
 
 pub(crate) trait TextStyleExt {
     fn color_ink(self) -> Self;
     fn color_muted(self) -> Self;
     fn color_accent(self) -> Self;
-    fn color_error(self) -> Self;
 }
 
 impl<'a, Theme, Renderer> TextStyleExt for iced::widget::Text<'a, Theme, Renderer>
@@ -64,9 +67,6 @@ where
         self.color(Style::ACCENT)
     }
 
-    fn color_error(self) -> Self {
-        self.color(Style::ERROR)
-    }
 }
 
 pub(crate) struct FieldSpacing;
@@ -75,10 +75,13 @@ pub(crate) struct SectionSpacing;
 pub(crate) struct ActionSpacing;
 pub(crate) struct ContentHeight;
 pub(crate) struct DefinitionsWidth;
-pub(crate) struct LabelWidth;
 pub(crate) struct InputPadding;
 pub(crate) struct ActionPadding;
 pub(crate) struct DialogPadding;
+pub(crate) struct DialogTitle;
+pub(crate) struct DialogDetail;
+pub(crate) struct DialogLabel;
+pub(crate) struct DialogError;
 
 pub(crate) trait ApplyDialogStyle<Marker> {
     fn apply_dialog_style(self) -> Self;
@@ -127,13 +130,6 @@ pub(crate) trait DialogStyleExt: Sized {
         self.apply_dialog_style()
     }
 
-    fn width_dialog_label(self) -> Self
-    where
-        Self: ApplyDialogStyle<LabelWidth>,
-    {
-        self.apply_dialog_style()
-    }
-
     fn padding_dialog_input(self) -> Self
     where
         Self: ApplyDialogStyle<InputPadding>,
@@ -151,6 +147,34 @@ pub(crate) trait DialogStyleExt: Sized {
     fn padding_dialog(self) -> Self
     where
         Self: ApplyDialogStyle<DialogPadding>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn dialog_title(self) -> Self
+    where
+        Self: ApplyDialogStyle<DialogTitle>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn dialog_detail(self) -> Self
+    where
+        Self: ApplyDialogStyle<DialogDetail>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn dialog_label(self) -> Self
+    where
+        Self: ApplyDialogStyle<DialogLabel>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn dialog_error(self) -> Self
+    where
+        Self: ApplyDialogStyle<DialogError>,
     {
         self.apply_dialog_style()
     }
@@ -226,14 +250,53 @@ where
     }
 }
 
-impl<'a, Theme, Renderer> ApplyDialogStyle<LabelWidth>
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogTitle>
     for iced::widget::Text<'a, Theme, Renderer>
 where
     Theme: iced::widget::text::Catalog,
     Renderer: iced::advanced::text::Renderer,
+    Theme::Class<'a>: From<iced::widget::text::StyleFn<'a, Theme>>,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.size(Style::DIALOG_TITLE_TEXT_SIZE).color(Style::INK)
+    }
+}
+
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogDetail>
+    for iced::widget::Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+    Theme::Class<'a>: From<iced::widget::text::StyleFn<'a, Theme>>,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.size(Style::DIALOG_DETAIL_TEXT_SIZE).color(Style::INK)
+    }
+}
+
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogLabel>
+    for iced::widget::Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+    Theme::Class<'a>: From<iced::widget::text::StyleFn<'a, Theme>>,
 {
     fn apply_dialog_style(self) -> Self {
         self.width(Style::DIALOG_LABEL_WIDTH)
+            .size(Style::DIALOG_LABEL_TEXT_SIZE)
+            .color(Style::INK)
+    }
+}
+
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogError>
+    for iced::widget::Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+    Theme::Class<'a>: From<iced::widget::text::StyleFn<'a, Theme>>,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.size(Style::DIALOG_ERROR_TEXT_SIZE).color(Style::ERROR)
     }
 }
 

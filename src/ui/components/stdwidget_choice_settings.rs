@@ -3,7 +3,7 @@
 use crate::model::{ChoiceSettings, ChoiceSettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{ DialogStyleExt, Style, TextStyleExt,
+use crate::ui::style::{ DialogStyleExt, Style,
 };
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
@@ -135,22 +135,18 @@ impl State {
         )]
         .spacing_field();
         if let Some(error) = default_error {
-            default_field = default_field.push(text(error).size(14).color_error());
+            default_field = default_field.push(text(error).dialog_error());
         }
         let mut content = column![
-            text("Choice settings").size(22).color_ink(),
+            text("Choice settings").dialog_title(),
             text("Enter distinct choices separated by commas.")
-                .size(13)
-                .color_ink(),
+                .dialog_detail(),
             text("The default must match a choice, or be empty.")
-                .size(13)
-                .color_ink(),
+                .dialog_detail(),
             text("Choose a default from the list; Ctrl+Enter saves; Escape cancels.")
-                .size(13)
-                .color_ink(),
+                .dialog_detail(),
             text("Save stages these settings; save Attributes to apply them.")
-                .size(13)
-                .color_ink(),
+                .dialog_detail(),
             stdwidget_dialog::text_field(
                 "Choices",
                 ""
@@ -163,9 +159,7 @@ impl State {
             ),
             row![
                 text("Default")
-                    .width_dialog_label()
-                    .size(14)
-                    .color_ink(),
+                    .dialog_label(),
                 default_field,
             ]
             .spacing_field()
@@ -173,7 +167,7 @@ impl State {
         ]
         .spacing_field();
         if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color_error());
+            content = content.push(text(error.clone()).dialog_error());
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::CHOICE_SCOPE,
