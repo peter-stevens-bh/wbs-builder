@@ -6,7 +6,7 @@ use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{ Style,
 };
 use iced::widget::{column, row, text};
-use iced::{Element, Task, color};
+use iced::{Element, Task};
 
 pub(crate) const CHOICES_INPUT_ID: &str = "choice-settings-choices";
 

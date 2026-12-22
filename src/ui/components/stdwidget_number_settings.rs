@@ -6,7 +6,7 @@ use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, Dialo
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{Style};
 use iced::widget::{column, text};
-use iced::{Element, Task, color};
+use iced::{Element, Task};
 
 pub(crate) const PRECISION_INPUT_ID: &str = "number-settings-precision";
 const MINIMUM_INPUT_ID: &str = "number-settings-min";

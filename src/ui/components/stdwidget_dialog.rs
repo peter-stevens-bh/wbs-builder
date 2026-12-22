@@ -4,7 +4,7 @@ use crate::ui::style::{
     Style,
     ACCENT_FOCUS, DIALOG_ACTION_PADDING, DIALOG_ACTION_RESERVED_HEIGHT, DIALOG_ACTION_SPACING,
     DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_PADDING,
-    DIALOG_SECTION_SPACING, ERROR, attribute_input_style, control_style, panel_style,
+    DIALOG_SECTION_SPACING, attribute_input_style, control_style, panel_style,
 };
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{

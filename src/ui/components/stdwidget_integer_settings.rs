@@ -5,7 +5,7 @@ use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, Style};
 use iced::widget::{column, text};
-use iced::{Element, Task, color};
+use iced::{Element, Task};
 
 pub(crate) const MINIMUM_INPUT_ID: &str = "integer-settings-min";
 const MAXIMUM_INPUT_ID: &str = "integer-settings-max";

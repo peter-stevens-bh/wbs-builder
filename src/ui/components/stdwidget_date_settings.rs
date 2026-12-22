@@ -4,10 +4,10 @@ use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
-    Style, ERROR,
+    Style
 };
 use iced::widget::{column, row, text};
-use iced::{Element, Task, color};
+use iced::{Element, Task};
 
 const EXAMPLE_PATTERN: &str = "d/mm/yyyy";
 const EXAMPLE_DATE: &str = "2004-02-09";

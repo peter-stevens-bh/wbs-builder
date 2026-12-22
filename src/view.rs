@@ -407,7 +407,7 @@ fn workspace_content(
 mod tests {
     use super::*;
     use crate::ui::components::stdwidget_menu_bar::{CHECKMARK, command_status};
-    use crate::ui::style::{ACCENT_FOCUS, DISABLED, MENU_BAR_HIGHLIGHT, menu_bar_style};
+    use crate::ui::style::{ACCENT_FOCUS, MENU_BAR_HIGHLIGHT, menu_bar_style};
     use crate::ui::{CommandId, MenuId, ShellState};
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn disabled_controls_use_the_disabled_palette() {
         let style = control_style(button::Status::Disabled, false, false);
-        assert_eq!(style.text_color, DISABLED);
+        assert_eq!(style.text_color, Style::DISABLED);
         assert_eq!(style.background, None);
     }
 

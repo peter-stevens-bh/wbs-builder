@@ -11,7 +11,7 @@ use crate::ui::style::{
     DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR,  attribute_input_style,
 };
 use iced::widget::{checkbox, column, container, text, text_input};
-use iced::{Element, color, keyboard};
+use iced::{Element, keyboard};
 use std::collections::HashMap;
 
 const PACKAGE_INPUT_ID_PREFIX: &str = "package-attribute-";
