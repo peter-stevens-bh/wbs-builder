@@ -32,7 +32,7 @@ use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, scrollable, stack, text,
     text_input,
 };
-use iced::{Color, Element, Fill, keyboard};
+use iced::{Color, Element, Fill, Task, keyboard};
 
 pub(crate) fn definition_input_id(index: usize) -> String {
     format!("definition-input-{index}")
@@ -149,12 +149,7 @@ pub(crate) enum Outcome {
     None,
     FocusName(usize),
     FocusControl(&'static str),
-    MoveIntegerFocus(bool),
-    MoveChoiceFocus(bool),
-    MoveBooleanFocus(bool),
-    MoveNumberFocus(bool),
-    MoveCurrencyFocus(bool),
-    MoveDateFocus(bool),
+    MoveSettingsFocus(bool),
     MoveDefinitionsFocus(bool),
     MoveConfirmationFocus(bool),
     OpenConfirmation,
@@ -228,6 +223,10 @@ impl State {
         (self.original.as_slice().is_empty() && !self.rows.is_empty()).then_some(0)
     }
 
+    pub(crate) fn move_settings_focus(&self, reverse: bool) -> Task<Event> {
+        self.active_settings.move_focus(reverse)
+    }
+
     #[cfg(test)]
     pub(crate) fn row_count(&self) -> usize {
         self.rows.len()
@@ -264,6 +263,458 @@ impl State {
         }
     }
 
+    fn update_name_blur_handler(&mut self, key: AttributeId) -> Outcome {
+        if let Some(row) = self.rows.iter_mut().find(|row| row.definition.id == key) {
+            row.name_touched = true;
+            self.refresh_name_errors();
+        }
+        Outcome::None
+    }
+
+    fn update_date_settings_handler(&mut self, event: date_settings::Event) -> Outcome {
+        let SettingsDialog::Date(index, editor) = &mut self.active_settings else {
+            return Outcome::None;
+        };
+        let index = *index;
+        match editor.update(event) {
+            date_settings::Outcome::None => Outcome::None,
+            date_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
+            date_settings::Outcome::Cancel => self.finish_settings_cancel(index),
+            date_settings::Outcome::Save(definition) => self.finish_settings_save(index, definition),
+        }
+    }
+
+    fn update_integer_settings_handler(&mut self, event: integer_settings::Event) -> Outcome {
+        let SettingsDialog::Integer(index, editor) = &mut self.active_settings else {
+            return Outcome::None;
+        };
+        let index = *index;
+        match editor.update(event) {
+            integer_settings::Outcome::None => Outcome::None,
+            integer_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
+            integer_settings::Outcome::Cancel => self.finish_settings_cancel(index),
+            integer_settings::Outcome::Save(definition) => {
+                self.finish_settings_save(index, definition)
+            }
+        }
+    }
+
+    fn update_boolean_settings_handler(&mut self, event: boolean_settings::Event) -> Outcome {
+        let SettingsDialog::Boolean(index, editor) = &mut self.active_settings else {
+            return Outcome::None;
+        };
+        let index = *index;
+        match editor.update(event) {
+            boolean_settings::Outcome::None => Outcome::None,
+            boolean_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
+            boolean_settings::Outcome::Cancel => self.finish_settings_cancel(index),
+            boolean_settings::Outcome::Save(definition) => {
+                self.finish_settings_save(index, definition)
+            }
+        }
+    }
+
+    fn update_choice_settings_handler(&mut self, event: choice_settings::Event) -> Outcome {
+        let SettingsDialog::Choice(index, editor) = &mut self.active_settings else {
+            return Outcome::None;
+        };
+        let index = *index;
+        match editor.update(event) {
+            choice_settings::Outcome::None => Outcome::None,
+            choice_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
+            choice_settings::Outcome::Cancel => self.finish_settings_cancel(index),
+            choice_settings::Outcome::Save(definition) => {
+                self.finish_settings_save(index, definition)
+            }
+        }
+    }
+
+    fn update_number_settings_handler(&mut self, event: number_settings::Event) -> Outcome {
+        let SettingsDialog::Number(index, editor) = &mut self.active_settings else {
+            return Outcome::None;
+        };
+        let index = *index;
+        match editor.update(event) {
+            number_settings::Outcome::None => Outcome::None,
+            number_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
+            number_settings::Outcome::Cancel => self.finish_settings_cancel(index),
+            number_settings::Outcome::Save(definition) => {
+                self.finish_settings_save(index, definition)
+            }
+        }
+    }
+
+    fn update_currency_settings_handler(&mut self, event: currency_settings::Event) -> Outcome {
+        let SettingsDialog::Currency(index, editor) = &mut self.active_settings else {
+            return Outcome::None;
+        };
+        let index = *index;
+        match editor.update(event) {
+            currency_settings::Outcome::None => Outcome::None,
+            currency_settings::Outcome::MoveFocus(reverse) => {
+                Outcome::MoveSettingsFocus(reverse)
+            }
+            currency_settings::Outcome::Cancel => self.finish_settings_cancel(index),
+            currency_settings::Outcome::Save(definition) => {
+                self.finish_settings_save(index, definition)
+            }
+        }
+    }
+
+    fn finish_settings_cancel(&mut self, index: usize) -> Outcome {
+        self.active_settings.close();
+        self.notice = Some("Settings cancelled; previous settings retained.");
+        Outcome::FocusName(index)
+    }
+
+    fn finish_settings_save(&mut self, index: usize, definition: AttributeDefinition) -> Outcome {
+        self.rows[index].definition = definition;
+        self.active_settings.close();
+        self.error = None;
+        self.notice = Some("Settings staged. Save Attributes to apply them.");
+        Outcome::FocusName(index)
+    }
+
+    fn update_select_handler(&mut self, index: usize) -> Outcome {
+        if index < self.rows.len() {
+            self.selected = Some(index);
+            self.menu = None;
+        }
+        Outcome::None
+    }
+
+    fn update_open_menu_handler(&mut self, index: usize) -> Outcome {
+        if index < self.rows.len() {
+            self.selected = Some(index);
+            self.menu = Some(index);
+        }
+        Outcome::None
+    }
+
+    fn update_move_handler(&mut self, reverse: bool) -> Outcome {
+        if self.rows.is_empty() {
+            return Outcome::None;
+        }
+        let index = match self.selected {
+            Some(index) if reverse => index.checked_sub(1).unwrap_or(self.rows.len() - 1),
+            Some(index) => (index + 1) % self.rows.len(),
+            None if reverse => self.rows.len() - 1,
+            None => 0,
+        };
+        self.selected = Some(index);
+        self.menu = None;
+        Outcome::FocusName(index)
+    }
+
+    fn update_insert_handler(&mut self) -> Outcome {
+        let index = self.selected.map_or(self.rows.len(), |index| index + 1);
+        self.rows.insert(index, DraftRow::empty_text());
+        self.selected = Some(index);
+        self.menu = None;
+        self.error = None;
+        Outcome::FocusName(index)
+    }
+
+    fn update_remove_handler(&mut self) -> Outcome {
+        let Some(index) = self.selected else {
+            return Outcome::None;
+        };
+        self.confirming_removal = Some(index);
+        self.menu = None;
+        Outcome::OpenConfirmation
+    }
+
+    fn update_move_focus_handler(&mut self, reverse: bool) -> Outcome {
+        if self.confirming_removal.is_some() {
+            Outcome::MoveConfirmationFocus(reverse)
+        } else {
+            Outcome::MoveDefinitionsFocus(reverse)
+        }
+    }
+
+    fn update_confirm_remove_handler(&mut self) -> Outcome {
+        let Some(index) = self.confirming_removal else {
+            return Outcome::None;
+        };
+        self.rows.remove(index);
+        self.refresh_name_errors();
+        self.confirming_removal = None;
+        self.error = None;
+        self.notice = Some("Removal staged. Save Attributes to apply it.");
+        self.selected = if self.rows.is_empty() {
+            None
+        } else {
+            Some(index.min(self.rows.len() - 1))
+        };
+        self.selected.map_or(Outcome::None, Outcome::FocusName)
+    }
+
+    fn update_cancel_remove_handler(&mut self) -> Outcome {
+        let Some(index) = self.confirming_removal.take() else {
+            return Outcome::None;
+        };
+        self.notice = Some("Removal cancelled.");
+        Outcome::FocusName(index)
+    }
+
+    fn update_name_handler(&mut self, index: usize, name: String) -> Outcome {
+        if index < self.rows.len() {
+            self.rows[index].definition.name = name;
+            self.selected = Some(index);
+            self.error = None;
+            self.refresh_name_errors();
+        }
+        Outcome::None
+    }
+
+    fn update_visible_handler(&mut self, index: usize, visible: bool) -> Outcome {
+        if index < self.rows.len() {
+            self.rows[index].definition.visible = visible;
+            self.selected = Some(index);
+            self.menu = None;
+            self.error = None;
+        }
+        Outcome::None
+    }
+
+    fn update_kind_handler(&mut self, index: usize, kind: DraftKind) -> Outcome {
+        if index >= self.rows.len() {
+            return Outcome::None;
+        }
+        let row = &mut self.rows[index];
+        let previous = row.kind();
+        if previous == DraftKind::YesNo
+            && matches!(
+                kind,
+                DraftKind::Integer | DraftKind::Number | DraftKind::Currency
+            )
+        {
+            match row.definition.default_value.trim().to_ascii_lowercase().as_str() {
+                "no" | "false" => row.definition.default_value = "0".to_owned(),
+                "yes" | "true" => row.definition.default_value = "1".to_owned(),
+                _ => {}
+            }
+        }
+        if kind == DraftKind::Choice
+            && matches!(
+                previous,
+                DraftKind::Integer | DraftKind::Number | DraftKind::Currency
+            )
+        {
+            row.definition.default_value.clear();
+        }
+        if kind == DraftKind::Date && previous != kind {
+            row.definition.default_value.clear();
+        }
+        if kind == DraftKind::YesNo
+            && previous != kind
+            && row.definition.default_value.is_empty()
+        {
+            row.definition.default_value = "No".to_owned();
+        }
+        if previous != kind {
+            row.definition.kind = match kind {
+                DraftKind::Text => AttributeType::Text {
+                    min_length: None,
+                    max_length: None,
+                },
+                DraftKind::YesNo => AttributeType::YesNo,
+                DraftKind::Integer => AttributeType::Integer {
+                    min: None,
+                    max: None,
+                },
+                DraftKind::Number => AttributeType::Number {
+                    precision: 2,
+                    min: None,
+                    max: None,
+                },
+                DraftKind::Currency => AttributeType::Currency {
+                    currency: iso_currency::Currency::USD,
+                    format: CurrencyFormat::Code,
+                    precision: 2,
+                },
+                DraftKind::Choice => AttributeType::Choice { choices: Vec::new() },
+                DraftKind::Date => AttributeType::Date {
+                    presentation: Default::default(),
+                    min: None,
+                    max: None,
+                },
+            };
+        }
+        self.selected = Some(index);
+        self.error = None;
+        Outcome::None
+    }
+
+    fn update_reorder_handler(&mut self, up: bool) -> Outcome {
+        let Some(from) = self.selected else {
+            return Outcome::None;
+        };
+        let to = if up {
+            from.checked_sub(1)
+        } else {
+            (from + 1 < self.rows.len()).then_some(from + 1)
+        };
+        let Some(to) = to else {
+            return Outcome::None;
+        };
+        self.rows.swap(from, to);
+        self.selected = Some(to);
+        self.menu = None;
+        Outcome::FocusName(to)
+    }
+
+    fn update_drag_start_handler(&mut self, index: usize) -> Outcome {
+        if index < self.rows.len() {
+            self.drag = Some(index);
+            self.selected = Some(index);
+            self.menu = None;
+        }
+        Outcome::None
+    }
+
+    fn update_drop_handler(&mut self, to: usize) -> Outcome {
+        if to < self.rows.len()
+            && let Some(from) = self.drag.take()
+        {
+            let item = self.rows.remove(from);
+            self.rows.insert(to, item);
+            self.selected = Some(to);
+        }
+        Outcome::None
+    }
+
+    fn update_cancel_drag_handler(&mut self) -> Outcome {
+        self.drag = None;
+        Outcome::None
+    }
+
+    fn update_open_type_settings_handler(&mut self, index: usize) -> Outcome {
+        let Some(row) = self.rows.get(index) else {
+            return Outcome::None;
+        };
+        let focus = match &row.definition.kind {
+            AttributeType::Integer { .. } => {
+                self.active_settings = SettingsDialog::Integer(
+                    index,
+                    integer_settings::State::new(row.definition.clone()),
+                );
+                integer_settings::MINIMUM_INPUT_ID
+            }
+            AttributeType::YesNo => {
+                self.active_settings = SettingsDialog::Boolean(
+                    index,
+                    boolean_settings::State::new(row.definition.clone()),
+                );
+                boolean_settings::DEFAULT_INPUT_ID
+            }
+            AttributeType::Choice { .. } => {
+                self.active_settings = SettingsDialog::Choice(
+                    index,
+                    choice_settings::State::new(row.definition.clone()),
+                );
+                choice_settings::CHOICES_INPUT_ID
+            }
+            AttributeType::Number { .. } => {
+                self.active_settings = SettingsDialog::Number(
+                    index,
+                    number_settings::State::new(row.definition.clone(), self.locale.clone()),
+                );
+                number_settings::PRECISION_INPUT_ID
+            }
+            AttributeType::Currency { .. } => {
+                self.active_settings = SettingsDialog::Currency(
+                    index,
+                    currency_settings::State::new(row.definition.clone(), self.locale.clone()),
+                );
+                currency_settings::CURRENCY_INPUT_ID
+            }
+            AttributeType::Date { .. } => {
+                self.active_settings =
+                    SettingsDialog::Date(index, date_settings::State::new(row.definition.clone()));
+                date_settings::FORMAT_INPUT_ID
+            }
+            AttributeType::Text { .. } => return Outcome::None,
+        };
+        self.selected = Some(index);
+        self.menu = None;
+        Outcome::FocusControl(focus)
+    }
+
+    fn update_save_handler(&mut self) -> Outcome {
+        for row in &mut self.rows {
+            row.name_touched = true;
+        }
+        self.refresh_name_errors();
+        if let Some(index) = self.rows.iter().position(|row| row.name_error.is_some()) {
+            return Outcome::FocusName(index);
+        }
+        let mut definitions_to_save = Vec::with_capacity(self.rows.len());
+        for row in &self.rows {
+            let default_value = match row
+                .definition
+                .normalize_value(&row.definition.default_value)
+            {
+                Ok(default_value) => default_value,
+                Err(error) => {
+                    self.error = Some(format!("'{}' default: {error}", row.definition.name));
+                    return Outcome::None;
+                }
+            };
+            let mut definition = row.definition.clone();
+            definition.default_value = default_value;
+            if let Err(error) = definition.validate_value(&definition.default_value) {
+                self.error = Some(format!("'{}' default: {error}", definition.name));
+                return Outcome::None;
+            }
+            definitions_to_save.push(definition);
+        }
+        let removed = self
+            .original
+            .as_slice()
+            .iter()
+            .filter(|definition| {
+                !self
+                    .rows
+                    .iter()
+                    .any(|row| row.definition.id == definition.id)
+            })
+            .map(|definition| definition.id)
+            .collect();
+        let mut definitions = AttributeDefinitions::default();
+        if let Err(error) = definitions.replace_all(definitions_to_save) {
+            self.error = Some(error.to_string());
+            return Outcome::None;
+        }
+        Outcome::Save(definitions, removed)
+    }
+
+    fn update_cancel_handler(&mut self) -> Outcome {
+        match &self.active_settings {
+            SettingsDialog::Date(..) => self.update_date_settings_handler(
+                date_settings::Event::Dialog(DialogAction::Cancel),
+            ),
+            SettingsDialog::Integer(..) => self.update_integer_settings_handler(
+                integer_settings::Event::Dialog(DialogAction::Cancel),
+            ),
+            SettingsDialog::Boolean(..) => self.update_boolean_settings_handler(
+                boolean_settings::Event::Dialog(DialogAction::Cancel),
+            ),
+            SettingsDialog::Choice(..) => self.update_choice_settings_handler(
+                choice_settings::Event::Dialog(DialogAction::Cancel),
+            ),
+            SettingsDialog::Number(..) => self.update_number_settings_handler(
+                number_settings::Event::Dialog(DialogAction::Cancel),
+            ),
+            SettingsDialog::Currency(..) => self.update_currency_settings_handler(
+                currency_settings::Event::Dialog(DialogAction::Cancel),
+            ),
+            SettingsDialog::Closed if self.confirming_removal.is_some() => {
+                self.update_cancel_remove_handler()
+            }
+            SettingsDialog::Closed => Outcome::Cancel,
+        }
+    }
 }
 
 impl DefinitionsEditor for State {
@@ -304,468 +755,60 @@ impl DefinitionsEditor for State {
     }
 
     fn update(&mut self, event: Event) -> Outcome {
-        if let Event::NameBlur(key) = event {
-            if let Some(row) = self
-                .rows
-                .iter_mut()
-                .find(|row| row.definition.id == key)
-            {
-                row.name_touched = true;
-                self.refresh_name_errors();
-            }
+        if !matches!(self.active_settings, SettingsDialog::Closed)
+            && !matches!(
+                event,
+                Event::NameBlur(_)
+                    | Event::Cancel
+                    | Event::DateSettings(_)
+                    | Event::IntegerSettings(_)
+                    | Event::BooleanSettings(_)
+                    | Event::ChoiceSettings(_)
+                    | Event::NumberSettings(_)
+                    | Event::CurrencySettings(_)
+            )
+        {
             return Outcome::None;
         }
-        if let SettingsDialog::Date(index, editor) = &mut self.active_settings {
-            let event = match event {
-                Event::DateSettings(event) => event,
-                Event::Cancel => date_settings::Event::Dialog(DialogAction::Cancel),
-                _ => return Outcome::None,
-            };
-            let index = *index;
-            match editor.update(event) {
-                date_settings::Outcome::None => return Outcome::None,
-                date_settings::Outcome::MoveFocus(reverse) => {
-                    return Outcome::MoveDateFocus(reverse);
-                }
-                date_settings::Outcome::Cancel => {
-                    self.active_settings.close();
-                    self.notice = Some("Settings cancelled; previous settings retained.");
-                    return Outcome::FocusName(index);
-                }
-                date_settings::Outcome::Save(definition) => {
-                    self.rows[index].definition = definition;
-                    self.active_settings.close();
-                    self.error = None;
-                    self.notice = Some("Settings staged. Save Attributes to apply them.");
-                    return Outcome::FocusName(index);
-                }
-            }
-        }
-        if let SettingsDialog::Integer(index, editor) = &mut self.active_settings {
-            let event = match event {
-                Event::IntegerSettings(event) => event,
-                Event::Cancel => integer_settings::Event::Dialog(DialogAction::Cancel),
-                _ => return Outcome::None,
-            };
-            let index = *index;
-            return match editor.update(event) {
-                integer_settings::Outcome::None => Outcome::None,
-                integer_settings::Outcome::MoveFocus(reverse) => Outcome::MoveIntegerFocus(reverse),
-                integer_settings::Outcome::Cancel => {
-                    self.active_settings.close();
-                    self.notice = Some("Settings cancelled; previous settings retained.");
-                    Outcome::FocusName(index)
-                }
-                integer_settings::Outcome::Save(definition) => {
-                    self.rows[index].definition = definition;
-                    self.active_settings.close();
-                    self.error = None;
-                    self.notice = Some("Settings staged. Save Attributes to apply them.");
-                    Outcome::FocusName(index)
-                }
-            };
-        }
-        if let SettingsDialog::Boolean(index, editor) = &mut self.active_settings {
-            let event = match event {
-                Event::BooleanSettings(event) => event,
-                Event::Cancel => boolean_settings::Event::Dialog(DialogAction::Cancel),
-                _ => return Outcome::None,
-            };
-            let index = *index;
-            return match editor.update(event) {
-                boolean_settings::Outcome::None => Outcome::None,
-                boolean_settings::Outcome::MoveFocus(reverse) => Outcome::MoveBooleanFocus(reverse),
-                boolean_settings::Outcome::Cancel => {
-                    self.active_settings.close();
-                    self.notice = Some("Settings cancelled; previous settings retained.");
-                    Outcome::FocusName(index)
-                }
-                boolean_settings::Outcome::Save(definition) => {
-                    self.rows[index].definition = definition;
-                    self.active_settings.close();
-                    self.error = None;
-                    self.notice = Some("Settings staged. Save Attributes to apply them.");
-                    Outcome::FocusName(index)
-                }
-            };
-        }
-        if let SettingsDialog::Choice(index, editor) = &mut self.active_settings {
-            let event = match event {
-                Event::ChoiceSettings(event) => event,
-                Event::Cancel => choice_settings::Event::Dialog(DialogAction::Cancel),
-                _ => return Outcome::None,
-            };
-            let index = *index;
-            return match editor.update(event) {
-                choice_settings::Outcome::None => Outcome::None,
-                choice_settings::Outcome::MoveFocus(reverse) => Outcome::MoveChoiceFocus(reverse),
-                choice_settings::Outcome::Cancel => {
-                    self.active_settings.close();
-                    self.notice = Some("Settings cancelled; previous settings retained.");
-                    Outcome::FocusName(index)
-                }
-                choice_settings::Outcome::Save(definition) => {
-                    self.rows[index].definition = definition;
-                    self.active_settings.close();
-                    self.error = None;
-                    self.notice = Some("Settings staged. Save Attributes to apply them.");
-                    Outcome::FocusName(index)
-                }
-            };
-        }
-        if let SettingsDialog::Number(index, editor) = &mut self.active_settings {
-            let event = match event {
-                Event::NumberSettings(event) => event,
-                Event::Cancel => number_settings::Event::Dialog(DialogAction::Cancel),
-                _ => return Outcome::None,
-            };
-            let index = *index;
-            return match editor.update(event) {
-                number_settings::Outcome::None => Outcome::None,
-                number_settings::Outcome::MoveFocus(reverse) => Outcome::MoveNumberFocus(reverse),
-                number_settings::Outcome::Cancel => {
-                    self.active_settings.close();
-                    self.notice = Some("Settings cancelled; previous settings retained.");
-                    Outcome::FocusName(index)
-                }
-                number_settings::Outcome::Save(definition) => {
-                    self.rows[index].definition = definition;
-                    self.active_settings.close();
-                    self.error = None;
-                    self.notice = Some("Settings staged. Save Attributes to apply them.");
-                    Outcome::FocusName(index)
-                }
-            };
-        }
-        if let SettingsDialog::Currency(index, editor) = &mut self.active_settings {
-            let event = match event {
-                Event::CurrencySettings(event) => event,
-                Event::Cancel => currency_settings::Event::Dialog(DialogAction::Cancel),
-                _ => return Outcome::None,
-            };
-            let index = *index;
-            return match editor.update(event) {
-                currency_settings::Outcome::None => Outcome::None,
-                currency_settings::Outcome::MoveFocus(reverse) => {
-                    Outcome::MoveCurrencyFocus(reverse)
-                }
-                currency_settings::Outcome::Cancel => {
-                    self.active_settings.close();
-                    self.notice = Some("Settings cancelled; previous settings retained.");
-                    Outcome::FocusName(index)
-                }
-                currency_settings::Outcome::Save(definition) => {
-                    self.rows[index].definition = definition;
-                    self.active_settings.close();
-                    self.error = None;
-                    self.notice = Some("Settings staged. Save Attributes to apply them.");
-                    Outcome::FocusName(index)
-                }
-            };
-        }
-        if let Some(index) = self.confirming_removal {
-            return match event {
-                Event::MoveFocus(reverse) => Outcome::MoveConfirmationFocus(reverse),
-                Event::ConfirmRemove => {
-                    self.rows.remove(index);
-                    self.refresh_name_errors();
-                    self.confirming_removal = None;
-                    self.error = None;
-                    self.notice = Some("Removal staged. Save Attributes to apply it.");
-                    self.selected = if self.rows.is_empty() {
-                        None
-                    } else {
-                        Some(index.min(self.rows.len() - 1))
-                    };
-                    self.selected.map_or(Outcome::None, Outcome::FocusName)
-                }
-                Event::CancelRemove | Event::Cancel => {
-                    self.confirming_removal = None;
-                    self.notice = Some("Removal cancelled.");
-                    Outcome::FocusName(index)
-                }
-                _ => Outcome::None,
-            };
+        if self.confirming_removal.is_some()
+            && !matches!(
+                event,
+                Event::NameBlur(_)
+                    | Event::MoveFocus(_)
+                    | Event::ConfirmRemove
+                    | Event::CancelRemove
+                    | Event::Cancel
+            )
+        {
+            return Outcome::None;
         }
         match event {
-            Event::Select(index) if index < self.rows.len() => {
-                self.selected = Some(index);
-                self.menu = None;
-            }
-            Event::OpenMenu(index) if index < self.rows.len() => {
-                self.selected = Some(index);
-                self.menu = Some(index);
-            }
-            Event::Move(reverse) if !self.rows.is_empty() => {
-                let index = match self.selected {
-                    Some(index) if reverse => index.checked_sub(1).unwrap_or(self.rows.len() - 1),
-                    Some(index) => (index + 1) % self.rows.len(),
-                    None if reverse => self.rows.len() - 1,
-                    None => 0,
-                };
-                self.selected = Some(index);
-                self.menu = None;
-                return Outcome::FocusName(index);
-            }
-            Event::Insert => {
-                let index = self.selected.map_or(self.rows.len(), |index| index + 1);
-                self.rows.insert(index, DraftRow::empty_text());
-                self.selected = Some(index);
-                self.menu = None;
-                self.error = None;
-                return Outcome::FocusName(index);
-            }
-            Event::Remove => {
-                if let Some(index) = self.selected {
-                    self.confirming_removal = Some(index);
-                    self.menu = None;
-                    return Outcome::OpenConfirmation;
-                }
-            }
-            Event::MoveFocus(reverse) => return Outcome::MoveDefinitionsFocus(reverse),
-            Event::Name(index, name) if index < self.rows.len() => {
-                self.rows[index].definition.name = name;
-                self.selected = Some(index);
-                self.error = None;
-                self.refresh_name_errors();
-            }
-            Event::Visible(index, visible) if index < self.rows.len() => {
-                self.rows[index].definition.visible = visible;
-                self.selected = Some(index);
-                self.menu = None;
-                self.error = None;
-            }
-
-            Event::Kind(index, kind) if index < self.rows.len() => {
-                let row = &mut self.rows[index];
-                let previous = row.kind();
-                if previous == DraftKind::YesNo
-                    && matches!(
-                        kind,
-                        DraftKind::Integer | DraftKind::Number | DraftKind::Currency
-                    )
-                {
-                    match row
-                        .definition
-                        .default_value
-                        .trim()
-                        .to_ascii_lowercase()
-                        .as_str()
-                    {
-                        "no" | "false" => row.definition.default_value = "0".to_owned(),
-                        "yes" | "true" => row.definition.default_value = "1".to_owned(),
-                        _ => {}
-                    }
-                }
-                if kind == DraftKind::Choice
-                    && matches!(
-                        previous,
-                        DraftKind::Integer | DraftKind::Number | DraftKind::Currency
-                    )
-                {
-                    row.definition.default_value.clear();
-                }
-                if kind == DraftKind::Date && previous != kind {
-                    row.definition.default_value.clear();
-                }
-                if kind == DraftKind::YesNo
-                    && previous != kind
-                    && row.definition.default_value.is_empty()
-                {
-                    row.definition.default_value = "No".to_owned();
-                }
-                if previous != kind {
-                    row.definition.kind = match kind {
-                        DraftKind::Text => AttributeType::Text {
-                            min_length: None,
-                            max_length: None,
-                        },
-                        DraftKind::YesNo => AttributeType::YesNo,
-                        DraftKind::Integer => AttributeType::Integer {
-                            min: None,
-                            max: None,
-                        },
-                        DraftKind::Number => AttributeType::Number {
-                            precision: 2,
-                            min: None,
-                            max: None,
-                        },
-                        DraftKind::Currency => AttributeType::Currency {
-                            currency: iso_currency::Currency::USD,
-                            format: CurrencyFormat::Code,
-                            precision: 2,
-                        },
-                        DraftKind::Choice => AttributeType::Choice { choices: Vec::new() },
-                        DraftKind::Date => AttributeType::Date {
-                            presentation: Default::default(),
-                            min: None,
-                            max: None,
-                        },
-                    };
-                }
-                self.selected = Some(index);
-                self.error = None;
-            }
-            Event::Reorder(up) => {
-                if let Some(from) = self.selected {
-                    let to = if up {
-                        from.checked_sub(1)
-                    } else {
-                        (from + 1 < self.rows.len()).then_some(from + 1)
-                    };
-                    if let Some(to) = to {
-                        self.rows.swap(from, to);
-                        self.selected = Some(to);
-                        self.menu = None;
-                        return Outcome::FocusName(to);
-                    }
-                }
-            }
-            Event::DragStart(index) if index < self.rows.len() => {
-                self.drag = Some(index);
-                self.selected = Some(index);
-                self.menu = None;
-            }
-            Event::Drop(to) if to < self.rows.len() => {
-                if let Some(from) = self.drag.take() {
-                    let item = self.rows.remove(from);
-                    self.rows.insert(to, item);
-                    self.selected = Some(to);
-                }
-            }
-            Event::CancelDrag => self.drag = None,
-            Event::OpenTypeSettings(index) => {
-                if let Some(row) = self.rows.get(index) {
-                    let focus = match &row.definition.kind {
-                        AttributeType::Integer { min, max } => {
-                            let _ = (min, max);
-                            self.active_settings =
-                                SettingsDialog::Integer(
-                                    index,
-                                    integer_settings::State::new(row.definition.clone()),
-                                );
-                            integer_settings::MINIMUM_INPUT_ID
-                        }
-                        AttributeType::YesNo => {
-                            self.active_settings =
-                                SettingsDialog::Boolean(
-                                    index,
-                                    boolean_settings::State::new(row.definition.clone()),
-                                );
-                            boolean_settings::DEFAULT_INPUT_ID
-                        }
-                        AttributeType::Choice { .. } => {
-                            self.active_settings =
-                                SettingsDialog::Choice(
-                                    index,
-                                    choice_settings::State::new(row.definition.clone()),
-                                );
-                            choice_settings::CHOICES_INPUT_ID
-                        }
-                        AttributeType::Number {
-                            precision,
-                            min,
-                            max,
-                        } => {
-                            let _ = (precision, min, max);
-                            self.active_settings = SettingsDialog::Number(
-                                index,
-                                number_settings::State::new(
-                                    row.definition.clone(),
-                                    self.locale.clone(),
-                                ),
-                            );
-                            number_settings::PRECISION_INPUT_ID
-                        }
-                        AttributeType::Currency {
-                            currency,
-                            format,
-                            precision,
-                        } => {
-                            let _ = (currency, format, precision);
-                            self.active_settings = SettingsDialog::Currency(
-                                index,
-                                currency_settings::State::new(
-                                    row.definition.clone(),
-                                    self.locale.clone(),
-                                ),
-                            );
-                            currency_settings::CURRENCY_INPUT_ID
-                        }
-                        AttributeType::Date {
-                            ..
-                        } => {
-                            self.active_settings =
-                                SettingsDialog::Date(
-                                    index,
-                                    date_settings::State::new(row.definition.clone()),
-                                );
-                            date_settings::FORMAT_INPUT_ID
-                        }
-                        AttributeType::Text { .. } => return Outcome::None,
-                    };
-                    self.selected = Some(index);
-                    self.menu = None;
-                    return Outcome::FocusControl(focus);
-                }
-            }
-            Event::Save => {
-                for row in &mut self.rows {
-                    row.name_touched = true;
-                }
-                self.refresh_name_errors();
-                if let Some(index) = self.rows.iter().position(|row| row.name_error.is_some()) {
-                    return Outcome::FocusName(index);
-                }
-                let mut definitions_to_save = Vec::with_capacity(self.rows.len());
-                for row in &self.rows {
-                    let default_value = match row
-                        .definition
-                        .normalize_value(&row.definition.default_value)
-                    {
-                        Ok(default_value) => default_value,
-                        Err(error) => {
-                            self.error = Some(format!(
-                                "'{}' default: {error}",
-                                row.definition.name
-                            ));
-                            return Outcome::None;
-                        }
-                    };
-                    let mut definition = row.definition.clone();
-                    definition.default_value = default_value;
-                    if let Err(error) = definition.validate_value(&definition.default_value) {
-                        self.error = Some(format!(
-                            "'{}' default: {error}",
-                            definition.name
-                        ));
-                        return Outcome::None;
-                    }
-                    definitions_to_save.push(definition);
-                }
-                let removed = self
-                    .original
-                    .as_slice()
-                    .iter()
-                    .filter(|definition| {
-                        !self
-                            .rows
-                            .iter()
-                            .any(|row| row.definition.id == definition.id)
-                    })
-                    .map(|definition| definition.id)
-                    .collect();
-                let mut definitions = AttributeDefinitions::default();
-                if let Err(error) = definitions.replace_all(definitions_to_save) {
-                    self.error = Some(error.to_string());
-                    return Outcome::None;
-                }
-                return Outcome::Save(definitions, removed);
-            }
-            Event::Cancel => return Outcome::Cancel,
-            _ => {}
+            Event::NameBlur(key) => self.update_name_blur_handler(key),
+            Event::DateSettings(event) => self.update_date_settings_handler(event),
+            Event::IntegerSettings(event) => self.update_integer_settings_handler(event),
+            Event::BooleanSettings(event) => self.update_boolean_settings_handler(event),
+            Event::ChoiceSettings(event) => self.update_choice_settings_handler(event),
+            Event::NumberSettings(event) => self.update_number_settings_handler(event),
+            Event::CurrencySettings(event) => self.update_currency_settings_handler(event),
+            Event::MoveFocus(reverse) => self.update_move_focus_handler(reverse),
+            Event::ConfirmRemove => self.update_confirm_remove_handler(),
+            Event::CancelRemove => self.update_cancel_remove_handler(),
+            Event::Select(index) => self.update_select_handler(index),
+            Event::OpenMenu(index) => self.update_open_menu_handler(index),
+            Event::Move(reverse) => self.update_move_handler(reverse),
+            Event::Insert => self.update_insert_handler(),
+            Event::Remove => self.update_remove_handler(),
+            Event::Name(index, name) => self.update_name_handler(index, name),
+            Event::Visible(index, visible) => self.update_visible_handler(index, visible),
+            Event::Kind(index, kind) => self.update_kind_handler(index, kind),
+            Event::Reorder(up) => self.update_reorder_handler(up),
+            Event::DragStart(index) => self.update_drag_start_handler(index),
+            Event::Drop(index) => self.update_drop_handler(index),
+            Event::CancelDrag => self.update_cancel_drag_handler(),
+            Event::OpenTypeSettings(index) => self.update_open_type_settings_handler(index),
+            Event::Save => self.update_save_handler(),
+            Event::Cancel => self.update_cancel_handler(),
         }
-        Outcome::None
     }
 }
 
@@ -1869,7 +1912,7 @@ mod tests {
             draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
                 DialogAction::MoveFocus(false)
             ))),
-            Outcome::MoveIntegerFocus(false)
+            Outcome::MoveSettingsFocus(false)
         ));
         draft.update(Event::IntegerSettings(integer_settings::Event::Minimum(
             "4".into(),
@@ -1970,13 +2013,8 @@ mod tests {
             ] {
                 let event = draft.key_event(&Key::Named(key), modifiers).unwrap();
                 let outcome = draft.update(event);
-                assert!(match (kind, outcome) {
-                    (DraftKind::Integer, Outcome::MoveIntegerFocus(actual))
-                    | (DraftKind::Number, Outcome::MoveNumberFocus(actual)) => actual == reverse,
-                    (DraftKind::Currency, Outcome::MoveCurrencyFocus(actual)) => actual == reverse,
-                    (DraftKind::YesNo, Outcome::MoveBooleanFocus(actual)) => actual == reverse,
-                    (DraftKind::Choice, Outcome::MoveChoiceFocus(actual)) => actual == reverse,
-                    (DraftKind::Date, Outcome::MoveDateFocus(actual)) => actual == reverse,
+                assert!(match outcome {
+                    Outcome::MoveSettingsFocus(actual) => actual == reverse,
                     _ => false,
                 });
             }
@@ -2158,7 +2196,7 @@ mod tests {
             draft.update(Event::ChoiceSettings(choice_settings::Event::Dialog(
                 DialogAction::MoveFocus(false)
             ))),
-            Outcome::MoveChoiceFocus(false)
+            Outcome::MoveSettingsFocus(false)
         ));
         draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
             " Open, OPEN ".into(),
@@ -2356,7 +2394,7 @@ mod tests {
             draft.update(Event::NumberSettings(number_settings::Event::Dialog(
                 DialogAction::MoveFocus(true)
             ))),
-            Outcome::MoveNumberFocus(true)
+            Outcome::MoveSettingsFocus(true)
         ));
         draft.update(Event::NumberSettings(number_settings::Event::Minimum(
             "-1,50".into(),

@@ -69,36 +69,9 @@ impl WorkspaceState {
                     crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
                 ))
                 .map(Message::Definition),
-            definitions_editor::Outcome::MoveIntegerFocus(reverse) => {
-                crate::ui::components::stdwidget_integer_settings::move_focus(reverse)
-                    .map(definitions_editor::Event::IntegerSettings)
-                    .map(Message::Definition)
-            }
-            definitions_editor::Outcome::MoveChoiceFocus(reverse) => {
-                crate::ui::components::stdwidget_choice_settings::move_focus(reverse)
-                    .map(definitions_editor::Event::ChoiceSettings)
-                    .map(Message::Definition)
-            }
-            definitions_editor::Outcome::MoveBooleanFocus(reverse) => {
-                crate::ui::components::stdwidget_boolean_settings::move_focus(reverse)
-                    .map(definitions_editor::Event::BooleanSettings)
-                    .map(Message::Definition)
-            }
-            definitions_editor::Outcome::MoveNumberFocus(reverse) => {
-                crate::ui::components::stdwidget_number_settings::move_focus(reverse)
-                    .map(definitions_editor::Event::NumberSettings)
-                    .map(Message::Definition)
-            }
-            definitions_editor::Outcome::MoveCurrencyFocus(reverse) => {
-                crate::ui::components::stdwidget_currency_settings::move_focus(reverse)
-                    .map(definitions_editor::Event::CurrencySettings)
-                    .map(Message::Definition)
-            }
-            definitions_editor::Outcome::MoveDateFocus(reverse) => {
-                crate::ui::components::stdwidget_date_settings::move_focus(reverse)
-                    .map(definitions_editor::Event::DateSettings)
-                    .map(Message::Definition)
-            }
+            definitions_editor::Outcome::MoveSettingsFocus(reverse) => draft
+                .move_settings_focus(reverse)
+                .map(Message::Definition),
             definitions_editor::Outcome::MoveDefinitionsFocus(reverse) => {
                 crate::ui::components::stdwidget_dialog::move_focus(
                     crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,

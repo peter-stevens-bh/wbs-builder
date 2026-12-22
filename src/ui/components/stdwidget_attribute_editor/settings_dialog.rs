@@ -3,6 +3,7 @@ use super::{
     number_settings, stdwidget_dialog,
 };
 use iced::keyboard::{self, Key, key::Named};
+use iced::Task;
 use stdwidget_dialog::DialogAction;
 
 #[derive(Debug, Clone)]
@@ -36,6 +37,18 @@ impl SettingsDialog {
 
     pub(super) fn close(&mut self) {
         *self = Self::Closed;
+    }
+
+    pub(super) fn move_focus(&self, reverse: bool) -> Task<Event> {
+        match self {
+            Self::Integer(..) => integer_settings::move_focus(reverse).map(Event::IntegerSettings),
+            Self::Boolean(..) => boolean_settings::move_focus(reverse).map(Event::BooleanSettings),
+            Self::Choice(..) => choice_settings::move_focus(reverse).map(Event::ChoiceSettings),
+            Self::Number(..) => number_settings::move_focus(reverse).map(Event::NumberSettings),
+            Self::Currency(..) => currency_settings::move_focus(reverse).map(Event::CurrencySettings),
+            Self::Date(..) => date_settings::move_focus(reverse).map(Event::DateSettings),
+            Self::Closed => Task::none(),
+        }
     }
 
     pub(super) fn index(&self) -> Option<usize> {
