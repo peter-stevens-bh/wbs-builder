@@ -1,9 +1,10 @@
 //! Shared content-sized dialog layout and actions.
 
 use crate::ui::style::{
+    Style,
     ACCENT_FOCUS, DIALOG_ACTION_PADDING, DIALOG_ACTION_RESERVED_HEIGHT, DIALOG_ACTION_SPACING,
     DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_PADDING,
-    DIALOG_SECTION_SPACING, ERROR, INK, attribute_input_style, control_style, panel_style,
+    DIALOG_SECTION_SPACING, ERROR, attribute_input_style, control_style, panel_style,
 };
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
@@ -396,17 +397,17 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
         .style(move |theme, status| {
             let mut style = attribute_input_style(theme, status);
             if invalid {
-                style.border.color = ERROR;
+                style.border.color = Style::ERROR;
             }
             style
         })
         .width(Fill);
     let mut field = column![observe_blur(input, on_blur)].spacing(DIALOG_FIELD_SPACING);
     if let Some(error) = error {
-        field = field.push(text(error.to_owned()).size(14).color(ERROR));
+        field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
     }
     row![
-        text(label).width(DIALOG_LABEL_WIDTH).size(14).color(INK),
+        text(label).width(DIALOG_LABEL_WIDTH).size(14).color(Style::INK),
         field,
     ]
     .spacing(DIALOG_FIELD_SPACING)

@@ -4,7 +4,7 @@ use crate::model::NumberSettingsDraft;
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
+use crate::ui::style::{Style};
 use iced::widget::{column, text};
 use iced::{Element, Task, color};
 
@@ -206,19 +206,19 @@ impl State {
     /// Builds the number settings dialog and emits its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
         let mut content = column![
-            text("Number settings").size(22).color(INK),
+            text("Number settings").size(22).color(Style::INK),
             text("Precision is 0–9 decimal places. Bounds are inclusive and optional.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Use regional number separators. Leave the default empty for no default.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Save stages these settings; save Attributes to apply them.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             stdwidget_dialog::text_field(
                 "Precision",
                 "",
@@ -256,14 +256,14 @@ impl State {
                 self.field_errors[Field::Default.index()].as_deref()
             ),
         ]
-        .spacing(DIALOG_FIELD_SPACING);
+        .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
+            content = content.push(text(error.clone()).size(14).color(Style::ERROR));
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::NUMBER_SCOPE,
-            DIALOG_SETTINGS_WIDTH,
-            DIALOG_SETTINGS_HEIGHT,
+            Style::DIALOG_SETTINGS_WIDTH,
+            Style:: DIALOG_SETTINGS_HEIGHT,
             content,
             stdwidget_dialog::save_cancel(
                 Event::Dialog(DialogAction::Save),

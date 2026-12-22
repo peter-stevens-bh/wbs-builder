@@ -4,9 +4,7 @@ use crate::model::{CurrencyFormat, CurrencySettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{
-    DIALOG_FIELD_SPACING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, INK,
-};
+use crate::ui::style::{ Style };
 use iced::widget::{column, row, text};
 use iced::{Element, Task, color};
 use iso_currency::IntoEnumIterator;
@@ -195,27 +193,27 @@ impl State {
 
     pub(crate) fn view(&self) -> Element<'static, Event> {
         let mut content = column![
-            text("Currency settings").size(22).color(INK),
+            text("Currency settings").size(22).color(Style::INK),
             text("Precision is 0 or 2 decimal places. Use regional number separators.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             row![
                 text("Currency")
-                    .width(DIALOG_LABEL_WIDTH)
+                    .width(Style::DIALOG_LABEL_WIDTH)
                     .size(14)
-                    .color(INK),
+                    .color(Style::INK),
                 currency_selector(self.draft.currency),
             ]
-            .spacing(DIALOG_FIELD_SPACING)
+            .spacing(Style::DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center),
             row![
-                text("Format").width(DIALOG_LABEL_WIDTH).size(14).color(INK),
+                text("Format").width(Style::DIALOG_LABEL_WIDTH).size(14).color(Style::INK),
                 format_selector(self.draft.format),
             ]
-            .spacing(DIALOG_FIELD_SPACING)
+            .spacing(Style::DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center),
             stdwidget_dialog::text_field(
                 "Precision",
@@ -236,14 +234,14 @@ impl State {
                 self.field_errors[Field::Default.index()].as_deref()
             ),
         ]
-        .spacing(DIALOG_FIELD_SPACING);
+        .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::CURRENCY_SCOPE,
-            DIALOG_STANDARD_WIDTH,
-            DIALOG_SETTINGS_HEIGHT,
+            Style::DIALOG_STANDARD_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
             content,
             stdwidget_dialog::save_cancel(
                 Event::Dialog(DialogAction::Save),

@@ -1,7 +1,7 @@
 //! Lays out and renders the work-package hierarchy as an interactive chart.
 
 use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
-use crate::ui::style::{ACCENT, INK, PANEL, control_style};
+use crate::ui::style::{Style,ACCENT,  PANEL, control_style};
 use iced::widget::{Space, button, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
@@ -167,7 +167,7 @@ fn chart_node(
     let code = container(
         text(node.package.hierarchy_code.to_string())
             .size(12)
-            .color(INK),
+            .color(Style::INK),
     )
     .align_bottom(Fill)
     .width(Fill);
@@ -195,7 +195,7 @@ fn package_label(
             .unwrap_or_else(|error| format!("Display error: {error}")),
         None => value.to_owned(),
     };
-    container(text(label).size(14).color(INK))
+    container(text(label).size(14).color(Style::INK))
         .center_x(Fill)
         .center_y(Fill)
         .clip(true)

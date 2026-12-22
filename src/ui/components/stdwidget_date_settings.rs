@@ -4,8 +4,7 @@ use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
-    DIALOG_FIELD_SPACING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR,
-    INK,
+    Style, ERROR,
 };
 use iced::widget::{column, row, text};
 use iced::{Element, Task, color};
@@ -258,22 +257,22 @@ impl State {
     pub(crate) fn view(&self) -> Element<'static, Event> {
         let format_invalid = self.field_error(Field::Format).is_some();
         let mut content = column![
-            text("Date settings").size(22).color(INK),
+            text("Date settings").size(22).color(Style::INK),
             text("Dates use the Gregorian calendar. Short, medium and long follow your locale.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Ctrl+Enter applies; Escape cancels.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Save stages these settings; save Attributes to apply them.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             row![
-                text("Format").width(DIALOG_LABEL_WIDTH).size(14).color(INK),
+                text("Format").width(Style::DIALOG_LABEL_WIDTH).size(14).color(Style::INK),
                 {
                     let choice = stdwidget_choice::focusable_invalid(
                         vec![
-                            DateFormat::Short,
+                            DateFormat::Short,  
                             DateFormat::Medium,
                             DateFormat::Long,
                             DateFormat::Custom,
@@ -286,12 +285,12 @@ impl State {
                     stdwidget_dialog::observe_blur(choice, Event::Blur(Field::Format))
                 },
             ]
-            .spacing(DIALOG_FIELD_SPACING)
+            .spacing(Style::DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center),
         ]
-        .spacing(DIALOG_FIELD_SPACING);
+        .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = self.field_error(Field::Format) {
-            content = content.push(text(error.to_owned()).size(14).color(ERROR));
+            content = content.push(text(error.to_owned()).size(14).color(Style::ERROR));
         }
         if self.draft.format == DateFormat::Custom {
             content = content.push(stdwidget_dialog::text_field(
@@ -309,24 +308,24 @@ impl State {
                     Err(error) => format!("Example unavailable: {error}"),
                 })
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             ).push(
                 text("Use d, dd, mm, mmm, yy or yyyy, separated by - or /. Each component may appear once.")
-                    .size(13).color(INK),
+                    .size(13).color(Style::INK),
             );
         }
         content = content
-            .push(text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.").size(13).color(INK))
+            .push(text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.").size(13).color(Style::INK))
             .push(stdwidget_dialog::text_field("Minimum", "Optional date", &self.draft.min, MINIMUM_INPUT_ID, Event::Minimum, Event::Blur(Field::Minimum), self.field_error(Field::Minimum)))
             .push(stdwidget_dialog::text_field("Maximum", "Optional date", &self.draft.max, MAXIMUM_INPUT_ID, Event::Maximum, Event::Blur(Field::Maximum), self.field_error(Field::Maximum)))
             .push(stdwidget_dialog::text_field("Default", "Optional date", &self.draft.default_value, DEFAULT_INPUT_ID, Event::Default, Event::Blur(Field::Default), self.field_error(Field::Default)));
         if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
+            content = content.push(text(error.clone()).size(14).color(Style::ERROR));
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::DATE_SCOPE,
-            DIALOG_STANDARD_WIDTH,
-            DIALOG_SETTINGS_HEIGHT,
+            Style::DIALOG_STANDARD_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
             content,
             stdwidget_dialog::save_cancel(
                 Event::Dialog(DialogAction::Save),

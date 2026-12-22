@@ -7,8 +7,8 @@ use crate::model::{
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
-    DIALOG_FIELD_DETAIL_SPACING, DIALOG_FIELD_SPACING, DIALOG_SECTION_SPACING,
-    DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR, INK, MUTED, attribute_input_style,
+    Style, DIALOG_FIELD_DETAIL_SPACING, DIALOG_FIELD_SPACING, DIALOG_SECTION_SPACING,
+    DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR,  attribute_input_style,
 };
 use iced::widget::{checkbox, column, container, text, text_input};
 use iced::{Element, color, keyboard};
@@ -361,12 +361,12 @@ impl<'a> ValueEditorView<'a> {
             AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
         };
-        let mut content = column![text(title).size(22).color(INK)].spacing(DIALOG_SECTION_SPACING);
+        let mut content = column![text(title).size(22).color(Style::INK)].spacing(DIALOG_SECTION_SPACING);
         if let AttributeTarget::Package { values, code } = editor.target {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
                     .size(14)
-                    .color(MUTED),
+                    .color(Style::MUTED),
             );
             let editor_id = state
                 .package_editor_id()
@@ -384,7 +384,7 @@ impl<'a> ValueEditorView<'a> {
             );
         }
         if let Some(error) = error {
-            content = content.push(text(error).size(14).color(color!(0xf14c4c)));
+            content = content.push(text(error).size(14).color(Style::ERROR));
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::PACKAGE_SCOPE,
@@ -419,10 +419,10 @@ fn package_editor_fields(
                 let display = crate::ui::number_locale::display(&definition.kind, value)
                     .unwrap_or_else(|error| format!("Date display error: {error}"));
                 let mut field = column![
-                    text(definition.name.clone()).size(14).color(INK),
+                    text(definition.name.clone()).size(14).color(Style::INK),
                     text(format!("{display} (Date editing is not yet supported)"))
                         .size(14)
-                        .color(MUTED),
+                        .color(Style::MUTED),
                 ]
                 .spacing(DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
@@ -439,7 +439,7 @@ fn package_editor_fields(
                         },
                     );
                 let mut field = column![
-                    text(definition.name.clone()).size(14).color(INK),
+                    text(definition.name.clone()).size(14).color(Style::INK),
                     stdwidget_dialog::observe_blur(
                         choice,
                         Event::PackageBlur {
@@ -464,7 +464,7 @@ fn package_editor_fields(
                     }))
                     .style(move |_| container::Style {
                         border: iced::Border {
-                            color: ERROR,
+                            color: Style::ERROR,
                             width: if invalid { 1.0 } else { 0.0 },
                             ..iced::Border::default()
                         },
@@ -477,7 +477,7 @@ fn package_editor_fields(
                     },
                 );
                 let mut field = column![
-                    text(definition.name.clone()).size(14).color(INK),
+                    text(definition.name.clone()).size(14).color(Style::INK),
                     stdwidget_dialog::observe_blur(
                         input,
                         Event::PackageBlur {
@@ -488,7 +488,7 @@ fn package_editor_fields(
                 ]
                 .spacing(DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color(ERROR));
+                    field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
                 }
                 fields = fields.push(field);
             } else {
@@ -505,7 +505,7 @@ fn package_editor_fields(
         }
     }
     if values.is_empty() {
-        fields = fields.push(text("No attributes. Use Add attribute to create one.").color(MUTED));
+        fields = fields.push(text("No attributes. Use Add attribute to create one.").color(Style::MUTED));
     }
     fields.into()
 }
@@ -535,12 +535,12 @@ fn package_attribute_field(
         .style(move |theme, status| {
             let mut style = attribute_input_style(theme, status);
             if invalid {
-                style.border.color = ERROR;
+                style.border.color = Style::ERROR;
             }
             style
         });
     let mut field = column![
-        text(name.to_owned()).size(14).color(INK),
+        text(name.to_owned()).size(14).color(Style::INK),
         stdwidget_dialog::observe_blur(
             input,
             Event::PackageBlur {
@@ -551,7 +551,7 @@ fn package_attribute_field(
     ]
     .spacing(DIALOG_FIELD_DETAIL_SPACING);
     if let Some(error) = error {
-        field = field.push(text(error.to_owned()).size(14).color(ERROR));
+        field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
     }
     field.into()
 }

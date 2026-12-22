@@ -3,9 +3,7 @@
 use crate::model::{ChoiceSettings, ChoiceSettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{
-    DIALOG_FIELD_SPACING, DIALOG_LABEL_WIDTH, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, ERROR,
-    INK,
+use crate::ui::style::{ Style,
 };
 use iced::widget::{column, row, text};
 use iced::{Element, Task, color};
@@ -135,27 +133,28 @@ impl State {
             choice,
             Event::Blur(Field::Default)
         )]
-        .spacing(DIALOG_FIELD_SPACING);
+        .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = default_error {
-            default_field = default_field.push(text(error).size(14).color(ERROR));
+            default_field = default_field.push(text(error).size(14).color(Style::ERROR));
         }
         let mut content = column![
-            text("Choice settings").size(22).color(INK),
+            text("Choice settings").size(22).color(Style::INK),
             text("Enter distinct choices separated by commas.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("The default must match a choice, or be empty.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Choose a default from the list; Ctrl+Enter saves; Escape cancels.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             text("Save stages these settings; save Attributes to apply them.")
                 .size(13)
-                .color(INK),
+                .color(Style::INK),
             stdwidget_dialog::text_field(
                 "Choices",
-                "",
+                ""
+                ,
                 &self.draft.choices,
                 CHOICES_INPUT_ID,
                 Event::Choices,
@@ -164,22 +163,22 @@ impl State {
             ),
             row![
                 text("Default")
-                    .width(DIALOG_LABEL_WIDTH)
+                    .width(Style::DIALOG_LABEL_WIDTH)
                     .size(14)
-                    .color(INK),
+                    .color(Style::INK),
                 default_field,
             ]
-            .spacing(DIALOG_FIELD_SPACING)
+            .spacing(Style::DIALOG_FIELD_SPACING)
             .align_y(iced::Alignment::Center),
         ]
-        .spacing(DIALOG_FIELD_SPACING);
+        .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
+            content = content.push(text(error.clone()).size(14).color(Style::ERROR));
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::CHOICE_SCOPE,
-            DIALOG_SETTINGS_WIDTH,
-            DIALOG_SETTINGS_HEIGHT,
+            Style::DIALOG_SETTINGS_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
             content,
             stdwidget_dialog::save_cancel(
                 Event::Dialog(DialogAction::Save),

@@ -8,8 +8,7 @@ use crate::ui::components::{
     stdwidget_wbs_table,
 };
 use crate::ui::style::{
-    ACCENT, BAR, DIALOG_ABOUT_WIDTH, DIALOG_INFO_HEIGHT, DIALOG_PADDING, DIALOG_SECTION_SPACING,
-    INK, LINE, MUTED, OVERLAY, PAGE, control_style, panel_style,
+    Style, control_style, panel_style,
 };
 use crate::ui::{Action, ViewMode};
 #[cfg(target_os = "windows")]
@@ -167,7 +166,7 @@ fn shell(
     ])
     .width(Fill)
     .height(Fill)
-    .style(|_| container::Style::default().background(PAGE));
+    .style(|_| container::Style::default().background(Style::PAGE));
 
     let mut layers = stack![base].width(Fill).height(Fill);
     if let Some(position) = workspace.table.context_menu {
@@ -219,19 +218,19 @@ fn shell(
 
 fn footer(feedback: Option<&'static str>) -> Element<'static, Event> {
     container(row![
-        text("Foundation").size(12).color(MUTED),
+        text("Foundation").size(12).color(Style::MUTED),
         Space::new().width(Fill),
         text(feedback.unwrap_or("A space to build your next plan"))
             .size(12)
-            .color(MUTED),
+            .color(Style::MUTED),
     ])
     .padding([12, 24])
     .width(Fill)
     .style(|_| container::Style {
-        background: Some(BAR.into()),
-        text_color: Some(MUTED),
+        background: Some(Style::BAR.into()),
+        text_color: Some(Style::MUTED),
         border: Border {
-            color: LINE,
+            color: Style::LINE,
             width: 1.0,
             ..Border::default()
         },
@@ -244,18 +243,18 @@ fn about_panel() -> Element<'static, Event> {
     let close = stdwidget_dialog::action("Close", Event::Action(Action::CloseAbout), true);
     let panel = stdwidget_dialog::panel(
         stdwidget_dialog::ABOUT_SCOPE,
-        DIALOG_ABOUT_WIDTH,
-        DIALOG_INFO_HEIGHT,
+        Style::DIALOG_ABOUT_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
         column![
-            text("About WBS Builder").size(25).color(INK),
+            text("About WBS Builder").size(25).color(Style::INK),
             text("A foundation for thoughtful project planning.")
                 .size(16)
-                .color(MUTED),
+                .color(Style::MUTED),
             text("Import a work breakdown to manage custom attributes.")
                 .size(15)
-                .color(MUTED),
+                .color(Style::MUTED),
         ]
-        .spacing(DIALOG_SECTION_SPACING),
+        .spacing(Style::DIALOG_SECTION_SPACING),
         row![Space::new().width(Fill), close],
     );
     modal_overlay(panel)
@@ -266,10 +265,10 @@ fn modal_overlay(panel: impl Into<Element<'static, Event>>) -> Element<'static, 
         container(opaque(panel))
             .center_x(Fill)
             .center_y(Fill)
-            .padding(DIALOG_PADDING)
+            .padding(Style::DIALOG_PADDING)
             .style(|_| {
                 container::Style::default()
-                    .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
+                    .background(Color::from_rgba(Style::OVERLAY.r, Style::OVERLAY.g, Style::OVERLAY.b, 0.68))
             }),
     )
 }
@@ -331,12 +330,12 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Event> {
         Some(iced::widget::Id::new(ADD_ATTRIBUTE_BUTTON_ID)),
     );
     let mut content = column![
-        container(text("YOUR PLANNING WORKSPACE").size(12).color(ACCENT)).padding([0, 0]),
-        text("A clear start for complex work.").size(30).color(INK),
-        text("Your workspace is ready.").size(17).color(MUTED),
+        container(text("YOUR PLANNING WORKSPACE").size(12).color(Style::ACCENT)).padding([0, 0]),
+        text("A clear start for complex work.").size(30).color(Style::INK),
+        text("Your workspace is ready.").size(17).color(Style::MUTED),
         text("Import an .xls work breakdown to begin.")
             .size(15)
-            .color(MUTED),
+            .color(Style::MUTED),
         add_attribute,
     ]
     .spacing(16)
@@ -378,9 +377,9 @@ fn workspace_content(
     };
     let mut content = column![
         row![
-            text("IMPORT WORK BREAKDOWN").size(12).color(ACCENT),
+            text("IMPORT WORK BREAKDOWN").size(12).color(Style::ACCENT),
             Space::new().width(Fill),
-            text(hint.to_owned()).size(12).color(MUTED),
+            text(hint.to_owned()).size(12).color(Style::MUTED),
             Space::new().width(16),
             add_attribute,
         ]
@@ -475,6 +474,6 @@ mod tests {
         let open = control_style(button::Status::Active, false, true);
         assert!(hover.background.is_some());
         assert_eq!(hover.background, open.background);
-        assert_eq!(open.border.color, ACCENT);
+        assert_eq!(open.border.color, Style::ACCENT);
     }
 }

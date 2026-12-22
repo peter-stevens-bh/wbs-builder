@@ -20,10 +20,8 @@ use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{
-    ACCENT_HOVER, DIALOG_ACTION_PADDING, DIALOG_ACTION_SPACING, DIALOG_CONTENT_HEIGHT,
-    DIALOG_DEFINITIONS_HEIGHT, DIALOG_DEFINITIONS_WIDTH, DIALOG_FIELD_SPACING, DIALOG_INFO_HEIGHT,
-    DIALOG_SECTION_SPACING, DIALOG_STANDARD_WIDTH, ERROR, INK, OVERLAY, attribute_input_style,
+use crate::ui::style::{ Style,
+    ACCENT_HOVER, ERROR,  OVERLAY, attribute_input_style,
     control_style,
 };
 use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
@@ -31,7 +29,7 @@ use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, scrollable, stack, text,
     text_input,
 };
-use iced::{Color, Element, Fill, color, keyboard};
+use iced::{Color, Element, Fill, keyboard};
 
 pub(crate) fn definition_input_id(index: usize) -> String {
     format!("definition-input-{index}")
@@ -1023,12 +1021,12 @@ fn panel(state: &State) -> Element<'static, Event> {
         },
     );
     let mut content = column![
-        text("Attributes").size(22).color(INK),
+        text("Attributes").size(22).color(Style::INK),
         text(
             "Ctrl+Up/Down selects; Ctrl+Shift+Up/Down reorders; F2 inserts; F3 opens type settings; F4 removes; F9 saves."
         )
         .size(13)
-        .color(INK),
+        .color(Style::INK),
         definition_button(
             "Type settings", 14, [8, 12],
             state.selected
@@ -1040,11 +1038,11 @@ fn panel(state: &State) -> Element<'static, Event> {
                 vertical: scrollable::Scrollbar::default(),
                 horizontal: scrollable::Scrollbar::default(),
             })
-            .height(DIALOG_CONTENT_HEIGHT)
+            .height(Style::DIALOG_CONTENT_HEIGHT)
             .width(Fill),
         row![
-            definition_button("Insert", 15, DIALOG_ACTION_PADDING, Some(Event::Insert)),
-            definition_button("Remove", 15, DIALOG_ACTION_PADDING, state.selected.map(|_| Event::Remove)),
+            definition_button("Insert", 15, Style::DIALOG_ACTION_PADDING, Some(Event::Insert)),
+            definition_button("Remove", 15, Style::DIALOG_ACTION_PADDING, state.selected.map(|_| Event::Remove)),
             definition_button(
                 "Up", 15, [10, 8],
                 state.selected.filter(|index| *index > 0).map(|_| Event::Reorder(true)),
@@ -1054,19 +1052,19 @@ fn panel(state: &State) -> Element<'static, Event> {
                 state.selected.filter(|index| *index + 1 < state.rows.len()).map(|_| Event::Reorder(false)),
             ),
         ]
-        .spacing(DIALOG_ACTION_SPACING),
+        .spacing(Style::DIALOG_ACTION_SPACING),
     ]
-    .spacing(DIALOG_SECTION_SPACING);
+    .spacing(Style::DIALOG_SECTION_SPACING);
     if let Some(notice) = state.notice {
-        content = content.push(text(notice).size(14).color(INK));
+        content = content.push(text(notice).size(14).color(Style::INK));
     }
     if let Some(error) = &state.error {
-        content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
+        content = content.push(text(error.clone()).size(14).color(Style::ERROR));
     }
     let parent = stdwidget_dialog::panel(
         stdwidget_dialog::DEFINITIONS_SCOPE,
-        DIALOG_DEFINITIONS_WIDTH,
-        DIALOG_DEFINITIONS_HEIGHT,
+        Style::DIALOG_DEFINITIONS_WIDTH,
+        Style::DIALOG_DEFINITIONS_HEIGHT,
         content,
         stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
     );
@@ -1088,7 +1086,7 @@ fn panel(state: &State) -> Element<'static, Event> {
                     .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
             });
         stack![parent, opaque(overlay)]
-            .width(DIALOG_DEFINITIONS_WIDTH)
+            .width(Style::DIALOG_DEFINITIONS_WIDTH)
             .into()
     } else {
         parent
@@ -1125,24 +1123,24 @@ fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'s
     let name = &state.rows[index].name;
     Some(stdwidget_dialog::panel(
         stdwidget_dialog::CONFIRM_SCOPE,
-        DIALOG_STANDARD_WIDTH,
-        DIALOG_INFO_HEIGHT,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
         column![
-            text("Remove attribute?").size(22).color(INK),
+            text("Remove attribute?").size(22).color(Style::INK),
             text(format!(
                 "Remove '{name}' and its work-package values? Changes take effect only when you save."
             ))
             .size(15)
-            .color(INK),
-            text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color(INK),
+            .color(Style::INK),
+            text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color(Style::INK),
         ]
-        .spacing(DIALOG_SECTION_SPACING),
+        .spacing(Style::DIALOG_SECTION_SPACING),
         row![
             Space::new().width(Fill),
             stdwidget_dialog::action("Yes", Event::ConfirmRemove, true),
             stdwidget_dialog::action("No", Event::CancelRemove, false),
         ]
-        .spacing(DIALOG_ACTION_SPACING),
+        .spacing(Style::DIALOG_ACTION_SPACING),
     ))
 }
 
@@ -1198,7 +1196,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
                 .width(Fill);
             let name = stdwidget_dialog::observe_blur(name, Event::NameBlur(item.name_key));
             let name = selectable_input(name, true, Event::Select(index));
-            let mut field = column![name].spacing(DIALOG_FIELD_SPACING);
+            let mut field = column![name].spacing(Style::DIALOG_FIELD_SPACING);
             if let Some(error) = &item.name_error {
                 field = field.push(text(error.clone()).size(14).color(ERROR));
             }
@@ -1296,7 +1294,7 @@ fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
         DisplayRow::Definition {
             index, selected, ..
         } => mouse_area(
-            container(text("::").size(16).color(INK))
+            container(text("::").size(16).color(Style::INK))
                 .padding([8, 10])
                 .width(Fill)
                 .style(move |_| {
@@ -1312,42 +1310,6 @@ fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
         .interaction(iced::mouse::Interaction::Grab)
         .into(),
     }
-}
-
-fn setting_cell(
-    row: DisplayRow,
-    get: impl FnOnce(&DraftRow) -> &str,
-    event: fn(usize, String) -> Event,
-) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Menu => Space::new().into(),
-        DisplayRow::Definition { index, item, .. } => mouse_area(
-            text_input("", get(&item))
-                .on_input(move |value| event(index, value))
-                .padding([8, 12])
-                .size(14)
-                .style(attribute_input_style)
-                .width(Fill),
-        )
-        .on_release(Event::Drop(index))
-        .on_right_press(Event::OpenMenu(index))
-        .into(),
-    }
-}
-
-
-fn type_setting_cell(index: usize, value: &str) -> Element<'static, Event> {
-    let label = if value.is_empty() {
-        "Set...".to_owned()
-    } else {
-        value.to_owned()
-    };
-    button(text(label).size(14))
-        .padding([8, 12])
-        .width(Fill)
-        .style(|_, status| control_style(status, false, false))
-        .on_press(Event::OpenTypeSettings(index))
-        .into()
 }
 
 

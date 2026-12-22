@@ -10,7 +10,7 @@ use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::style::{
-    ACCENT, ACCENT_HOVER, INK, attribute_input_style, control_style, panel_style,
+    Style,ACCENT, ACCENT_HOVER,attribute_input_style, control_style, panel_style,
 };
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
@@ -527,7 +527,7 @@ fn table_input_style(theme: &Theme, status: text_input::Status, active: bool) ->
     if !active {
         style.background = iced::Color::TRANSPARENT.into();
         style.border.width = 0.0;
-        style.value = INK;
+        style.value = Style::INK;
     }
     style
 }

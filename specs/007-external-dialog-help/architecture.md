@@ -67,13 +67,13 @@ Composition contract:
    its existing local message type and is mapped with the existing
    `Event::BooleanSettings` (and equivalent mappings for later child types).
    Do not include an active settings child inside the parent panel's
-   `DIALOG_DEFINITIONS_WIDTH` stack.
+   `Style::DIALOG_DEFINITIONS_WIDTH` stack.
 2. At `src/view.rs::shell`, compose the definitions parent, active child,
    optional help panel and barriers in one viewport-level widget inside the
    existing `modal_overlay`'s padded content area. The existing outer opaque
    overlay remains full-window and blocks the application background; the
    composite receives its actual available `Limits` (conservatively inset by
-   `DIALOG_PADDING`). Its `layout` measures the actual parent and
+   `Style::DIALOG_PADDING`). Its `layout` measures the actual parent and
    child panel nodes and the help panel node under candidate-available
    limits. It then positions the nodes and returns their bounds in the same
    root-local coordinate space. The runtime `Layout` offsets these to
@@ -85,9 +85,9 @@ Composition contract:
    child panel; for below, center the unchanged child panel above a separate
    help rectangle. A candidate is rejected unless both complete panel
    rectangles are inside the actual available bounds and do not intersect.
-   Use `DIALOG_SECTION_SPACING` (16 logical pixels) between panels and an
-   initial preferred `DIALOG_HELP_WIDTH` of 320 logical pixels; cap help
-   height at `DIALOG_SETTINGS_HEIGHT` (520) and at the candidate's actual
+   Use `Style::DIALOG_SECTION_SPACING` (16 logical pixels) between panels and an
+   initial preferred `Style::DIALOG_HELP_WIDTH` of 320 logical pixels; cap help
+   height at `Style::DIALOG_SETTINGS_HEIGHT` (520) and at the candidate's actual
    available height. These are modest component sizing defaults, not viewport
    thresholds or fit evidence. Measure the resulting candidate help node
    under those constraints; verify from its returned child `Layout`s that
@@ -219,11 +219,11 @@ must prove the measured component layout before it is called implemented.
   just be appended inside it and assumed to fit.
 - `stdwidget_dialog::panel` fixes width, caps a scrollable content area, and
   keeps actions outside that scrollable; `src/ui/style.rs` owns dimensions
-  and styles. The Yes/No panel uses `DIALOG_SETTINGS_WIDTH` (440 logical
-  pixels) and a maximum height of `DIALOG_SETTINGS_HEIGHT` (520); the
-  definitions stack is `DIALOG_DEFINITIONS_WIDTH` (560). These declared
+  and styles. The Yes/No panel uses `Style::DIALOG_SETTINGS_WIDTH` (440 logical
+  pixels) and a maximum height of `Style::DIALOG_SETTINGS_HEIGHT` (520); the
+  definitions stack is `Style::DIALOG_DEFINITIONS_WIDTH` (560). These declared
   dimensions are constraints, not evidence of final layout or fit. The outer
-  `modal_overlay` uses `DIALOG_PADDING` (24) around its content, which is the
+  `modal_overlay` uses `Style::DIALOG_PADDING` (24) around its content, which is the
   actual limits region available to the measured composite. `observe_blur`,
   `collect_blurs`, `focus_first`, `move_focus`
   and `FocusableAction` implement existing focus and validation conventions.
