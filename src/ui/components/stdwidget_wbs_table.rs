@@ -10,7 +10,7 @@ use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::style::{
-    Style,ACCENT, ACCENT_HOVER,attribute_input_style, control_style, panel_style,
+    Style,attribute_input_style, control_style, panel_style,
 };
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
@@ -345,7 +345,7 @@ fn hierarchy_code_cell(
             hierarchy_connector(depth),
             text(package.hierarchy_code.to_string())
                 .size(14)
-                .color(ACCENT),
+                .color(Style::ACCENT),
         ]
         .align_y(iced::Center)
         .spacing(8),
@@ -473,7 +473,7 @@ fn attribute_cell(
 
 fn row_style(selected: bool) -> container::Style {
     if selected {
-        container::Style::default().background(ACCENT_HOVER)
+        container::Style::default().background(Style::ACCENT_HOVER)
     } else {
         container::Style::default()
     }
@@ -535,7 +535,7 @@ fn table_input_style(theme: &Theme, status: text_input::Status, active: bool) ->
 fn hierarchy_connector(depth: usize) -> iced::widget::Row<'static, Event> {
     let line = |width, height| {
         container(Space::new().width(width).height(height))
-            .style(|_| container::Style::default().background(ACCENT))
+            .style(|_| container::Style::default().background(Style::ACCENT))
     };
     let mut connector = row![].height(17);
     for _ in 0..depth.saturating_sub(1) {

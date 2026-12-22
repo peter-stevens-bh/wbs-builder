@@ -27,7 +27,7 @@
 //! to [`TableOptions::new`] to disable resize hit-testing, for example while
 //! editing a cell. See `ui::components::stdwidget_wbs_table` for the WBS adapter.
 
-use crate::ui::style::{ACCENT, PANEL};
+use crate::ui::style::{Style};
 use iced::advanced::Renderer as _;
 use iced::advanced::Widget;
 use iced::advanced::widget::{Operation, Tree};
@@ -80,13 +80,13 @@ impl<'a, Message> TableOptions<'a, Message> {
 /// Creates the standard styled header for a column of the given pixel width.
 pub(crate) fn column_header<'a, Message: 'a>(name: &str, width: f32) -> Element<'a, Message> {
     container(
-        container(text(name.to_owned()).size(14).color(ACCENT))
+        container(text(name.to_owned()).size(14).color(Style::ACCENT))
             .padding([0, 16])
             .width(Fill),
     )
     .width(width)
     .padding([8, 0])
-    .style(|_| container::Style::default().background(PANEL))
+    .style(|_| container::Style::default().background(Style::PANEL))
     .clip(true)
     .into()
 }

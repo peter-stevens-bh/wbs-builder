@@ -3,28 +3,19 @@
 use iced::widget::{button, container, text_input};
 use iced::{Border, Color, Shadow, Theme, Vector, color};
 
-pub(crate) const ACCENT: Color = color!(0x0078d4);
-pub(crate) const ACCENT_HOVER: Color = color!(0x094771);
-pub(crate) const ACCENT_FOCUS: Color = color!(0x3794ff);
 pub(crate) const BAR: Color = color!(0x181818);
 pub(crate) const MENU_BAR_HIGHLIGHT: Color = color!(0x303030);
-pub(crate) const PANEL: Color = color!(0x252526);
 pub(crate) const LINE: Color = color!(0x454545);
 pub(crate) const ERROR: Color = color!(0xf14c4c);
-pub(crate) const OVERLAY: Color = color!(0x000000);
+
 
 pub(crate) const DIALOG_SETTINGS_WIDTH: f32 = 440.0;
 pub(crate) const DIALOG_STANDARD_WIDTH: f32 = 480.0;
 pub(crate) const DIALOG_SETTINGS_HEIGHT: f32 = 520.0;
-pub(crate) const DIALOG_PADDING: u16 = 24;
+
 pub(crate) const DIALOG_FIELD_SPACING: f32 = 12.0;
 pub(crate) const DIALOG_FIELD_DETAIL_SPACING: f32 = 4.0;
 pub(crate) const DIALOG_SECTION_SPACING: f32 = 16.0;
-pub(crate) const DIALOG_ACTION_SPACING: f32 = 8.0;
-pub(crate) const DIALOG_LABEL_WIDTH: f32 = 100.0;
-pub(crate) const DIALOG_INPUT_PADDING: u16 = 8;
-pub(crate) const DIALOG_ACTION_PADDING: [u16; 2] = [10, 16];
-pub(crate) const DIALOG_ACTION_RESERVED_HEIGHT: f32 = 48.0;
 
 
 pub struct Style;

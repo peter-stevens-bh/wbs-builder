@@ -21,7 +21,7 @@ use crate::ui::components::stdwidget_table::{
 };
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{ Style,
-    ACCENT_HOVER, ERROR,  OVERLAY, attribute_input_style,
+    attribute_input_style,
     control_style,
 };
 use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
@@ -1083,7 +1083,7 @@ fn panel(state: &State) -> Element<'static, Event> {
             .center_y(Fill)
             .style(|_| {
                 container::Style::default()
-                    .background(Color::from_rgba(OVERLAY.r, OVERLAY.g, OVERLAY.b, 0.68))
+                    .background(Color::from_rgba(Style::OVERLAY.r, Style::OVERLAY.g, Style::OVERLAY.b, 0.68))
             });
         stack![parent, opaque(overlay)]
             .width(Style::DIALOG_DEFINITIONS_WIDTH)
@@ -1189,7 +1189,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
                 .style(move |theme, status| {
                     let mut style = attribute_input_style(theme, status);
                     if invalid {
-                        style.border.color = ERROR;
+                        style.border.color = Style::ERROR;
                     }
                     style
                 })
@@ -1198,7 +1198,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
             let name = selectable_input(name, true, Event::Select(index));
             let mut field = column![name].spacing(Style::DIALOG_FIELD_SPACING);
             if let Some(error) = &item.name_error {
-                field = field.push(text(error.clone()).size(14).color(ERROR));
+                field = field.push(text(error.clone()).size(14).color(Style::ERROR));
             }
             mouse_area(field)
                 .on_right_press(Event::OpenMenu(index))
@@ -1299,7 +1299,7 @@ fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
                 .width(Fill)
                 .style(move |_| {
                     if selected {
-                        container::Style::default().background(ACCENT_HOVER)
+                        container::Style::default().background(Style::ACCENT_HOVER)
                     } else {
                         container::Style::default()
                     }

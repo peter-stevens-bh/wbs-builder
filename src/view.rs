@@ -407,7 +407,7 @@ fn workspace_content(
 mod tests {
     use super::*;
     use crate::ui::components::stdwidget_menu_bar::{CHECKMARK, command_status};
-    use crate::ui::style::{ACCENT_FOCUS, MENU_BAR_HIGHLIGHT, menu_bar_style};
+    use crate::ui::style::{ MENU_BAR_HIGHLIGHT, menu_bar_style};
     use crate::ui::{CommandId, MenuId, ShellState};
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn focused_controls_use_the_visible_accent() {
         let style = control_style(button::Status::Active, true, false);
-        assert_eq!(style.border.color, ACCENT_FOCUS);
+        assert_eq!(style.border.color, Style::ACCENT_FOCUS);
         assert_eq!(style.border.width, 1.0);
         assert_eq!(style.border.radius, 2.0.into());
     }

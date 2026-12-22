@@ -1,7 +1,7 @@
 //! Lays out and renders the work-package hierarchy as an interactive chart.
 
 use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
-use crate::ui::style::{Style,ACCENT,  PANEL, control_style};
+use crate::ui::style::{Style, control_style};
 use iced::widget::{Space, button, container, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
@@ -210,9 +210,9 @@ fn package_label_text(package: &WorkPackageData, first: Option<AttributeId>) -> 
 
 fn node_style(_: &Theme) -> container::Style {
     container::Style {
-        background: Some(PANEL.into()),
+        background: Some(Style::PANEL.into()),
         border: Border {
-            color: ACCENT,
+            color: Style::ACCENT,
             width: 1.0,
             radius: 4.0.into(),
         },

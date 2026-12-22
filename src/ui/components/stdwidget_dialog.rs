@@ -1,10 +1,7 @@
 //! Shared content-sized dialog layout and actions.
 
 use crate::ui::style::{
-    Style,
-    ACCENT_FOCUS, DIALOG_ACTION_PADDING, DIALOG_ACTION_RESERVED_HEIGHT, DIALOG_ACTION_SPACING,
-    DIALOG_FIELD_SPACING, DIALOG_INPUT_PADDING, DIALOG_LABEL_WIDTH, DIALOG_PADDING,
-    DIALOG_SECTION_SPACING, attribute_input_style, control_style, panel_style,
+    Style,attribute_input_style, control_style, panel_style,
 };
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
@@ -393,7 +390,7 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
     let input = text_input(placeholder, value)
         .id(id)
         .on_input(on_input)
-        .padding(DIALOG_INPUT_PADDING)
+        .padding(Style::DIALOG_INPUT_PADDING)
         .style(move |theme, status| {
             let mut style = attribute_input_style(theme, status);
             if invalid {
@@ -402,15 +399,15 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
             style
         })
         .width(Fill);
-    let mut field = column![observe_blur(input, on_blur)].spacing(DIALOG_FIELD_SPACING);
+    let mut field = column![observe_blur(input, on_blur)].spacing(Style::DIALOG_FIELD_SPACING);
     if let Some(error) = error {
         field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
     }
     row![
-        text(label).width(DIALOG_LABEL_WIDTH).size(14).color(Style::INK),
+        text(label).width(Style::DIALOG_LABEL_WIDTH).size(14).color(Style::INK),
         field,
     ]
-    .spacing(DIALOG_FIELD_SPACING)
+    .spacing(Style::DIALOG_FIELD_SPACING)
     .align_y(iced::Alignment::Center)
     .into()
 }
@@ -577,7 +574,7 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
                 renderer::Quad {
                     bounds: layout.bounds(),
                     border: Border {
-                        color: ACCENT_FOCUS,
+                        color: Style::ACCENT_FOCUS,
                         width: 1.0,
                         radius: 2.0.into(),
                     },
@@ -612,7 +609,7 @@ pub(crate) fn action<Message: Clone + 'static, Renderer: TextRenderer + 'static>
     primary: bool,
 ) -> Element<'static, Message, Theme, Renderer> {
     let content = button(text(label))
-        .padding(DIALOG_ACTION_PADDING)
+        .padding(Style::DIALOG_ACTION_PADDING)
         .style(move |_, status| control_style(status, false, primary))
         .on_press(message.clone())
         .into();
@@ -665,17 +662,17 @@ pub(crate) fn reading_panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
         column![
             container(reading.into()).max_height(
                 (max_height
-                    - f32::from(DIALOG_PADDING) * 2.0
-                    - DIALOG_SECTION_SPACING
-                    - DIALOG_ACTION_RESERVED_HEIGHT)
+                    - f32::from(Style::DIALOG_PADDING) * 2.0
+                    - Style::DIALOG_SECTION_SPACING
+                    - Style::DIALOG_ACTION_RESERVED_HEIGHT)
                     .max(0.0)
             ),
             actions.into()
         ]
-        .spacing(DIALOG_SECTION_SPACING),
+        .spacing(Style::DIALOG_SECTION_SPACING),
     )
     .id(scope)
-    .padding(DIALOG_PADDING)
+    .padding(Style::DIALOG_PADDING)
     .width(width)
     .max_height(max_height)
     .height(Length::Shrink)
@@ -692,7 +689,7 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
         action("Save", save, true),
         action("Cancel", cancel, false),
     ]
-    .spacing(DIALOG_ACTION_SPACING)
+    .spacing(Style::DIALOG_ACTION_SPACING)
     .into()
 }
 
@@ -936,7 +933,7 @@ mod tests {
         assert_eq!(footer.bounds().height, 40.0);
         assert_eq!(
             inner.bounds().y + footer.bounds().y + footer.bounds().height,
-            node.size().height - f32::from(DIALOG_PADDING)
+            node.size().height - f32::from(Style::DIALOG_PADDING)
         );
         assert_eq!(dialog.as_widget().size().height, Length::Shrink);
     }
