@@ -381,16 +381,15 @@ impl<'a> ValueEditorView<'a> {
                     .style(attribute_input_style),
             );
         }
-        if let Some(error) = error {
-            content = content.push(text(error).dialog_error());
-        }
-        stdwidget_dialog::panel(
-            stdwidget_dialog::PACKAGE_SCOPE,
-            Style::DIALOG_STANDARD_WIDTH,
-            Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
-        )
+        content
+            .dialog_error_message(error.as_deref())
+            .into_save_cancel_panel(
+                stdwidget_dialog::PACKAGE_SCOPE,
+                Style::DIALOG_STANDARD_WIDTH,
+                Style::DIALOG_SETTINGS_HEIGHT,
+                Event::Save,
+                Event::Cancel,
+            )
     }
 }
 

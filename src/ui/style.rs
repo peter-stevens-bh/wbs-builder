@@ -87,6 +87,28 @@ pub(crate) trait ApplyDialogStyle<Marker> {
     fn apply_dialog_style(self) -> Self;
 }
 
+pub(crate) trait ApplyDialogHelp {
+    fn apply_dialog_help<I, S>(self, lines: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>;
+}
+
+pub(crate) trait ApplyDialogError {
+    fn apply_dialog_error(self, error: Option<&str>) -> Self;
+}
+
+pub(crate) trait ApplySaveCancelPanel<'a, Message, Renderer> {
+    fn apply_save_cancel_panel(
+        self,
+        scope: &'static str,
+        width: f32,
+        max_height: f32,
+        save: Message,
+        cancel: Message,
+    ) -> iced::Element<'a, Message, Theme, Renderer>;
+}
+
 pub(crate) trait DialogStyleExt: Sized {
     fn spacing_field(self) -> Self
     where
@@ -178,6 +200,36 @@ pub(crate) trait DialogStyleExt: Sized {
     {
         self.apply_dialog_style()
     }
+
+    fn dialog_help<I, S>(self, lines: I) -> Self
+    where
+        Self: ApplyDialogHelp,
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.apply_dialog_help(lines)
+    }
+
+    fn dialog_error_message(self, error: Option<&str>) -> Self
+    where
+        Self: ApplyDialogError,
+    {
+        self.apply_dialog_error(error)
+    }
+
+    fn into_save_cancel_panel<'a, Message, Renderer>(
+        self,
+        scope: &'static str,
+        width: f32,
+        max_height: f32,
+        save: Message,
+        cancel: Message,
+    ) -> iced::Element<'a, Message, Theme, Renderer>
+    where
+        Self: ApplySaveCancelPanel<'a, Message, Renderer>,
+    {
+        self.apply_save_cancel_panel(scope, width, max_height, save, cancel)
+    }
 }
 
 impl<T> DialogStyleExt for T {}
@@ -228,6 +280,67 @@ macro_rules! impl_dialog_layout_style {
 
 impl_dialog_layout_style!(Column);
 impl_dialog_layout_style!(Row);
+
+impl<'a, Message, Theme, Renderer> ApplyDialogHelp
+    for iced::widget::Column<'a, Message, Theme, Renderer>
+where
+    Message: 'a,
+    Theme: iced::widget::text::Catalog + 'a,
+    Renderer: iced::advanced::Renderer + iced::advanced::text::Renderer + 'a,
+    Theme::Class<'a>: From<iced::widget::text::StyleFn<'a, Theme>>,
+{
+    fn apply_dialog_help<I, S>(self, lines: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        lines.into_iter().fold(self, |column, line| {
+            column.push(
+                iced::widget::Text::<'a, Theme, Renderer>::new(line.into()).dialog_detail(),
+            )
+        })
+    }
+}
+
+impl<'a, Message, Renderer> ApplyDialogError
+    for iced::widget::Column<'a, Message, Theme, Renderer>
+where
+    Message: 'a,
+    Renderer: iced::advanced::Renderer + iced::advanced::text::Renderer + 'a,
+{
+    fn apply_dialog_error(self, error: Option<&str>) -> Self {
+        match error {
+            Some(error) => self.push(
+                iced::widget::Text::<'a, Theme, Renderer>::new(error.to_owned()).dialog_error(),
+            ),
+            None => self,
+        }
+    }
+}
+
+impl<'a, Message, Renderer> ApplySaveCancelPanel<'a, Message, Renderer>
+    for iced::widget::Column<'a, Message, Theme, Renderer>
+where
+    Message: Clone + 'static,
+    Renderer: iced::advanced::text::Renderer + 'static,
+{
+    fn apply_save_cancel_panel(
+        self,
+        scope: &'static str,
+        width: f32,
+        max_height: f32,
+        save: Message,
+        cancel: Message,
+    ) -> iced::Element<'a, Message, Theme, Renderer> {
+        crate::ui::components::stdwidget_dialog::panel(
+            scope,
+            width,
+            max_height,
+            self,
+            crate::ui::components::stdwidget_dialog::save_cancel(save, cancel),
+        )
+    }
+}
 
 impl<'a, Message, Theme, Renderer> ApplyDialogStyle<ContentHeight>
     for iced::widget::Scrollable<'a, Message, Theme, Renderer>

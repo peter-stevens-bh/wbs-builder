@@ -1057,16 +1057,15 @@ fn panel(state: &State) -> Element<'static, Event> {
     if let Some(notice) = state.notice {
         content = content.push(text(notice).size(14).color_ink());
     }
-    if let Some(error) = &state.error {
-        content = content.push(text(error.clone()).dialog_error());
-    }
-    let parent = stdwidget_dialog::panel(
-        stdwidget_dialog::DEFINITIONS_SCOPE,
-        Style::DIALOG_DEFINITIONS_WIDTH,
-        Style::DIALOG_DEFINITIONS_HEIGHT,
-        content,
-        stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
-    );
+    let parent = content
+        .dialog_error_message(state.error.as_deref())
+        .into_save_cancel_panel(
+            stdwidget_dialog::DEFINITIONS_SCOPE,
+            Style::DIALOG_DEFINITIONS_WIDTH,
+            Style::DIALOG_DEFINITIONS_HEIGHT,
+            Event::Save,
+            Event::Cancel,
+        );
     let child = match &state.active_settings {
         SettingsDialog::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
         SettingsDialog::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),

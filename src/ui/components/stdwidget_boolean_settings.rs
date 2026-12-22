@@ -6,9 +6,10 @@ use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::style::{DialogStyleExt, Style};
 use iced::widget::{Space, column, row, text};
-use iced::{Element, Fill, Task, color};
+use iced::{Element, Fill, Task};
 
 pub(crate) const DEFAULT_INPUT_ID: &str = "boolean-settings-default";
+pub(crate) const SCOPE: &str = "boolean-settings-dialog";
 const HELP_TEXT: &str = "Use Yes, No, true, false, 1, or 0; leave empty for no default.\n\nSave stages these settings; save Attributes to apply them. Escape cancels.";
 
 #[derive(Debug, Clone)]
@@ -76,7 +77,7 @@ impl State {
     pub(crate) fn view<Renderer: iced::advanced::text::Renderer + 'static>(
         &self,
     ) -> Element<'static, Event, iced::Theme, Renderer> {
-        let mut content = column![
+        let content = column![
             row![
                 text("Yes/No settings").dialog_title(),
                 Space::new().width(Fill)
@@ -92,25 +93,20 @@ impl State {
             ),
         ]
         .spacing_field();
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
-        }
-
-        stdwidget_dialog::panel(
-            stdwidget_dialog::BOOLEAN_SCOPE,
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::BOOLEAN_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 

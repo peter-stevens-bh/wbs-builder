@@ -8,6 +8,7 @@ use iced::widget::{Space, column, row, text};
 use iced::{Element, Fill, Task, color};
 
 pub(crate) const DEFAULT_INPUT_ID: &str = "TEMPLATE-settings-default";
+pub(crate) const SCOPE: &str = "template-settings-dialog";
 const HELP_TEXT: &str = "TEMPLATE HELP\n\nSave stages these settings; save Attributes to apply them. Escape cancels.";
 
 #[derive(Debug, Clone)]
@@ -110,26 +111,20 @@ impl State {
             ),
         ]
         .spacing_field();
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
-        }
-
-        //
-        stdwidget_dialog::panel(
-            stdwidget_dialog::TEMPLATE_SCOPE,
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::TEMPLATE_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 

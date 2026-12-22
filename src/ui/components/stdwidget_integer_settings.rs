@@ -8,6 +8,7 @@ use iced::widget::{column, text};
 use iced::{Element, Task};
 
 pub(crate) const MINIMUM_INPUT_ID: &str = "integer-settings-min";
+pub(crate) const SCOPE: &str = "integer-settings-dialog";
 const MAXIMUM_INPUT_ID: &str = "integer-settings-max";
 const DEFAULT_INPUT_ID: &str = "integer-settings-default";
 
@@ -118,15 +119,13 @@ impl State {
 
     /// Builds the integer settings dialog and emits its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        let mut content = column![
-            text("Integer settings").dialog_title(),
-            text("Bounds are inclusive; leave them empty for no limit.")
-                .dialog_detail(),
-            text("Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.")
-                .dialog_detail(),
-            text("Save stages these settings; save Attributes to apply them.")
-                .dialog_detail(),
-            stdwidget_dialog::text_field(
+        let content = column![text("Integer settings").dialog_title()]
+            .dialog_help([
+                "Bounds are inclusive; leave them empty for no limit.",
+                "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ])
+            .push(stdwidget_dialog::text_field(
                 "Minimum",
                 "",
                 &self.draft.min,
@@ -134,8 +133,8 @@ impl State {
                 Event::Minimum,
                 Event::Blur(Field::Minimum),
                 self.field_errors[Field::Minimum.index()].as_deref()
-            ),
-            stdwidget_dialog::text_field(
+            ))
+            .push(stdwidget_dialog::text_field(
                 "Maximum",
                 "",
                 &self.draft.max,
@@ -143,8 +142,8 @@ impl State {
                 Event::Maximum,
                 Event::Blur(Field::Maximum),
                 self.field_errors[Field::Maximum.index()].as_deref()
-            ),
-            stdwidget_dialog::text_field(
+            ))
+            .push(stdwidget_dialog::text_field(
                 "Default",
                 "",
                 &self.draft.default_value,
@@ -152,29 +151,23 @@ impl State {
                 Event::Default,
                 Event::Blur(Field::Default),
                 self.field_errors[Field::Default.index()].as_deref()
-            ),
-        ]
-        .spacing_field();
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).dialog_error());
-        }
-
-        stdwidget_dialog::panel(
-            stdwidget_dialog::INTEGER_SCOPE,
+            ))
+            .spacing_field();
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
 
 /// Moves focus among dialog fields without entering the parent dialog.
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::INTEGER_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 #[cfg(test)]

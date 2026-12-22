@@ -9,6 +9,7 @@ use iced::widget::{column, row, text};
 use iced::{Element, Task};
 
 pub(crate) const CHOICES_INPUT_ID: &str = "choice-settings-choices";
+pub(crate) const SCOPE: &str = "choice-settings-dialog";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -137,17 +138,14 @@ impl State {
         if let Some(error) = default_error {
             default_field = default_field.push(text(error).dialog_error());
         }
-        let mut content = column![
-            text("Choice settings").dialog_title(),
-            text("Enter distinct choices separated by commas.")
-                .dialog_detail(),
-            text("The default must match a choice, or be empty.")
-                .dialog_detail(),
-            text("Choose a default from the list; Ctrl+Enter saves; Escape cancels.")
-                .dialog_detail(),
-            text("Save stages these settings; save Attributes to apply them.")
-                .dialog_detail(),
-            stdwidget_dialog::text_field(
+        let content = column![text("Choice settings").dialog_title()]
+            .dialog_help([
+                "Enter distinct choices separated by commas.",
+                "The default must match a choice, or be empty.",
+                "Choose a default from the list; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ])
+            .push(stdwidget_dialog::text_field(
                 "Choices",
                 ""
                 ,
@@ -156,35 +154,30 @@ impl State {
                 Event::Choices,
                 Event::Blur(Field::Choices),
                 self.field_errors[Field::Choices.index()].as_deref(),
-            ),
-            row![
+            ))
+            .push(row![
                 text("Default")
                     .dialog_label(),
                 default_field,
             ]
             .spacing_field()
-            .align_y(iced::Alignment::Center),
-        ]
-        .spacing_field();
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).dialog_error());
-        }
-        stdwidget_dialog::panel(
-            stdwidget_dialog::CHOICE_SCOPE,
+            .align_y(iced::Alignment::Center))
+            .spacing_field();
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
 
 /// Keeps text-input focus within the choice settings dialog.
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::CHOICE_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 #[cfg(test)]

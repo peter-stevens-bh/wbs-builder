@@ -12,6 +12,7 @@ use iced::widget::{column, text};
 use iced::{Element, Task, color};
 
 pub(crate) const FIRST_INPUT_ID: &str = "template-settings-first"; // CUSTOMIZE
+pub(crate) const SCOPE: &str = "template-settings-dialog"; // CUSTOMIZE
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -125,25 +126,20 @@ impl State {
         ]
         .spacing_field();
 
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
-        }
-
-        stdwidget_dialog::panel(
-            stdwidget_dialog::TEMPLATE_SCOPE, // CUSTOMIZE: declare dialog scope
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::TEMPLATE_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 #[cfg(test)]

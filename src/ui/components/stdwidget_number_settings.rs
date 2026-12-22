@@ -9,6 +9,7 @@ use iced::widget::{column, text};
 use iced::{Element, Task};
 
 pub(crate) const PRECISION_INPUT_ID: &str = "number-settings-precision";
+pub(crate) const SCOPE: &str = "number-settings-dialog";
 const MINIMUM_INPUT_ID: &str = "number-settings-min";
 const MAXIMUM_INPUT_ID: &str = "number-settings-max";
 const DEFAULT_INPUT_ID: &str = "number-settings-default";
@@ -205,17 +206,14 @@ impl State {
 
     /// Builds the number settings dialog and emits its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        let mut content = column![
-            text("Number settings").dialog_title(),
-            text("Precision is 0–9 decimal places. Bounds are inclusive and optional.")
-                .dialog_detail(),
-            text("Use regional number separators. Leave the default empty for no default.")
-                .dialog_detail(),
-            text("Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.")
-                .dialog_detail(),
-            text("Save stages these settings; save Attributes to apply them.")
-                .dialog_detail(),
-            stdwidget_dialog::text_field(
+        let content = column![text("Number settings").dialog_title()]
+            .dialog_help([
+                "Precision is 0–9 decimal places. Bounds are inclusive and optional.",
+                "Use regional number separators. Leave the default empty for no default.",
+                "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ])
+            .push(stdwidget_dialog::text_field(
                 "Precision",
                 "",
                 &self.draft.precision,
@@ -223,8 +221,8 @@ impl State {
                 Event::Precision,
                 Event::Blur(Field::Precision),
                 self.field_errors[Field::Precision.index()].as_deref()
-            ),
-            stdwidget_dialog::text_field(
+            ))
+            .push(stdwidget_dialog::text_field(
                 "Minimum",
                 "",
                 &self.draft.min,
@@ -232,8 +230,8 @@ impl State {
                 Event::Minimum,
                 Event::Blur(Field::Minimum),
                 self.field_errors[Field::Minimum.index()].as_deref()
-            ),
-            stdwidget_dialog::text_field(
+            ))
+            .push(stdwidget_dialog::text_field(
                 "Maximum",
                 "",
                 &self.draft.max,
@@ -241,8 +239,8 @@ impl State {
                 Event::Maximum,
                 Event::Blur(Field::Maximum),
                 self.field_errors[Field::Maximum.index()].as_deref()
-            ),
-            stdwidget_dialog::text_field(
+            ))
+            .push(stdwidget_dialog::text_field(
                 "Default",
                 "",
                 &self.draft.default_value,
@@ -250,28 +248,23 @@ impl State {
                 Event::Default,
                 Event::Blur(Field::Default),
                 self.field_errors[Field::Default.index()].as_deref()
-            ),
-        ]
-        .spacing_field();
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).dialog_error());
-        }
-        stdwidget_dialog::panel(
-            stdwidget_dialog::NUMBER_SCOPE,
+            ))
+            .spacing_field();
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style:: DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
 
 /// Moves focus among dialog fields without entering the parent dialog.
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::NUMBER_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 #[cfg(test)]

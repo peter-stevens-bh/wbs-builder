@@ -6,10 +6,11 @@ use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{ DialogStyleExt, Style };
 use iced::widget::{column, row, text};
-use iced::{Element, Task, color};
+use iced::{Element, Task};
 use iso_currency::IntoEnumIterator;
 
 pub(crate) const CURRENCY_INPUT_ID: &str = "currency-settings-currency";
+pub(crate) const SCOPE: &str = "currency-settings-dialog";
 const FORMAT_INPUT_ID: &str = "currency-settings-format";
 const PRECISION_INPUT_ID: &str = "currency-settings-precision";
 const DEFAULT_INPUT_ID: &str = "currency-settings-default";
@@ -192,26 +193,25 @@ impl State {
     }
 
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        let mut content = column![
-            text("Currency settings").dialog_title(),
-            text("Precision is 0 or 2 decimal places. Use regional number separators.")
-                .dialog_detail(),
-            text("Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.")
-                .dialog_detail(),
-            row![
+        let content = column![text("Currency settings").dialog_title()]
+            .dialog_help([
+                "Precision is 0 or 2 decimal places. Use regional number separators.",
+                "Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.",
+            ])
+            .push(row![
                 text("Currency")
                     .dialog_label(),
                 currency_selector(self.draft.currency),
             ]
             .spacing_field()
-            .align_y(iced::Alignment::Center),
-            row![
+            .align_y(iced::Alignment::Center))
+            .push(row![
                 text("Format").dialog_label(),
                 format_selector(self.draft.format),
             ]
             .spacing_field()
-            .align_y(iced::Alignment::Center),
-            stdwidget_dialog::text_field(
+            .align_y(iced::Alignment::Center))
+            .push(stdwidget_dialog::text_field(
                 "Precision",
                 "",
                 &self.draft.precision,
@@ -219,8 +219,8 @@ impl State {
                 Event::Precision,
                 Event::Blur(Field::Precision),
                 self.field_errors[Field::Precision.index()].as_deref()
-            ),
-            stdwidget_dialog::text_field(
+            ))
+            .push(stdwidget_dialog::text_field(
                 "Default",
                 "",
                 &self.draft.default_value,
@@ -228,21 +228,16 @@ impl State {
                 Event::Default,
                 Event::Blur(Field::Default),
                 self.field_errors[Field::Default.index()].as_deref()
-            ),
-        ]
-        .spacing_field();
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
-        }
-        stdwidget_dialog::panel(
-            stdwidget_dialog::CURRENCY_SCOPE,
+            ))
+            .spacing_field();
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_STANDARD_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
@@ -270,7 +265,7 @@ pub(super) fn format_selector<Renderer: iced::advanced::text::Renderer + 'static
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::CURRENCY_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 #[cfg(test)]

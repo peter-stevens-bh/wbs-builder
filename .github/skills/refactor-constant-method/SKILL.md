@@ -137,3 +137,38 @@ For example, `.dialog_label()` encapsulates:
 
 Do not convert unrelated text merely because it shares one property such as
 the same size or color. The complete role and chain must match.
+
+When several `dialog_detail()` lines form one contiguous help block, append
+them through a list-based helper instead of repeating the individual method:
+
+```rust
+let content = column![text("Number settings").dialog_title()].dialog_help([
+    "Use regional number separators.",
+    "Enter or Tab moves between fields.",
+]);
+```
+
+`dialog_help` belongs on the shared `DialogStyleExt` for `Column`. It accepts a
+list of lines and applies `.dialog_detail()` to each one. Keep isolated,
+dynamic, or non-contiguous detail text as individual calls; do not wrap
+unrelated controls in the help block.
+
+For a settings-dialog finishing sequence, use the two complementary methods:
+
+```rust
+content
+    .dialog_error_message(self.error.as_deref())
+    .into_save_cancel_panel(
+        stdwidget_dialog::DATE_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_SETTINGS_HEIGHT,
+        Event::Dialog(DialogAction::Save),
+        Event::Dialog(DialogAction::Cancel),
+    )
+```
+
+`dialog_error_message` adds one optional dialog-level error with
+`dialog_error()`. `into_save_cancel_panel` accepts the explicit scope,
+dimensions, and save/cancel messages and delegates to the shared panel
+helpers. Keep panel arguments explicit; do not infer widths, heights, scopes,
+or action messages.

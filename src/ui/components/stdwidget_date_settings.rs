@@ -12,6 +12,7 @@ use iced::{Element, Task};
 const EXAMPLE_PATTERN: &str = "d/mm/yyyy";
 const EXAMPLE_DATE: &str = "2004-02-09";
 pub(crate) const FORMAT_INPUT_ID: &str = "date-settings-format";
+pub(crate) const SCOPE: &str = "date-settings-dialog";
 pub(crate) const PATTERN_INPUT_ID: &str = "date-settings-pattern";
 pub(crate) const MINIMUM_INPUT_ID: &str = "date-settings-min";
 const MAXIMUM_INPUT_ID: &str = "date-settings-max";
@@ -256,15 +257,13 @@ impl State {
 
     pub(crate) fn view(&self) -> Element<'static, Event> {
         let format_invalid = self.field_error(Field::Format).is_some();
-        let mut content = column![
-            text("Date settings").dialog_title(),
-            text("Dates use the Gregorian calendar. Short, medium and long follow your locale.")
-                .dialog_detail(),
-            text("Ctrl+Enter applies; Escape cancels.")
-                .dialog_detail(),
-            text("Save stages these settings; save Attributes to apply them.")
-                .dialog_detail(),
-            row![
+        let mut content = column![text("Date settings").dialog_title()]
+            .dialog_help([
+                "Dates use the Gregorian calendar. Short, medium and long follow your locale.",
+                "Ctrl+Enter applies; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ])
+            .push(row![
                 text("Format").dialog_label(),
                 {
                     let choice = stdwidget_choice::focusable_invalid(
@@ -283,9 +282,8 @@ impl State {
                 },
             ]
             .spacing_field()
-            .align_y(iced::Alignment::Center),
-        ]
-        .spacing_field();
+            .align_y(iced::Alignment::Center))
+            .spacing_field();
         if let Some(error) = self.field_error(Field::Format) {
             content = content.push(text(error.to_owned()).dialog_error());
         }
@@ -299,40 +297,36 @@ impl State {
                 Event::Blur(Field::Pattern),
                 self.field_error(Field::Pattern),
             ));
-            content = content.push(
-                text(match self.example() {
-                    Ok((pattern, example)) => format!("Example ({pattern}, {EXAMPLE_DATE}): {example}"),
+            content = content.dialog_help([
+                match self.example() {
+                    Ok((pattern, example)) => {
+                        format!("Example ({pattern}, {EXAMPLE_DATE}): {example}")
+                    }
                     Err(error) => format!("Example unavailable: {error}"),
-                })
-                .dialog_detail(),
-            ).push(
-                text("Use d, dd, mm, mmm, yy or yyyy, separated by - or /. Each component may appear once.")
-                    .dialog_detail(),
-            );
+                },
+                "Use d, dd, mm, mmm, yy or yyyy, separated by - or /. Each component may appear once."
+                    .to_owned(),
+            ]);
         }
         content = content
             .push(text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.").dialog_detail())
             .push(stdwidget_dialog::text_field("Minimum", "Optional date", &self.draft.min, MINIMUM_INPUT_ID, Event::Minimum, Event::Blur(Field::Minimum), self.field_error(Field::Minimum)))
             .push(stdwidget_dialog::text_field("Maximum", "Optional date", &self.draft.max, MAXIMUM_INPUT_ID, Event::Maximum, Event::Blur(Field::Maximum), self.field_error(Field::Maximum)))
             .push(stdwidget_dialog::text_field("Default", "Optional date", &self.draft.default_value, DEFAULT_INPUT_ID, Event::Default, Event::Blur(Field::Default), self.field_error(Field::Default)));
-        if let Some(error) = &self.error {
-            content = content.push(text(error.clone()).dialog_error());
-        }
-        stdwidget_dialog::panel(
-            stdwidget_dialog::DATE_SCOPE,
+        content
+            .dialog_error_message(self.error.as_deref())
+            .into_save_cancel_panel(
+            SCOPE,
             Style::DIALOG_STANDARD_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
+            Event::Dialog(DialogAction::Save),
+            Event::Dialog(DialogAction::Cancel),
         )
     }
 }
 
 pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(stdwidget_dialog::DATE_SCOPE, reverse)
+    stdwidget_dialog::move_focus(SCOPE, reverse)
 }
 
 #[cfg(test)]
