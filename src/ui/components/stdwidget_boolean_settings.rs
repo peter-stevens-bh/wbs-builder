@@ -1,9 +1,10 @@
 //! Adapts the Boolean settings draft to a child settings dialog.
 
+
 use crate::model::{BooleanSettings, BooleanSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, INK};
+use crate::ui::style::{Style};
 use iced::widget::{Space, column, row, text};
 use iced::{Element, Fill, Task, color};
 
@@ -77,7 +78,7 @@ impl State {
     ) -> Element<'static, Event, iced::Theme, Renderer> {
         let mut content = column![
             row![
-                text("Yes/No settings").size(22).color(INK),
+                text("Yes/No settings").size(22).color(Style::INK),
                 Space::new().width(Fill)
             ],
             stdwidget_dialog::text_field(
@@ -90,15 +91,15 @@ impl State {
                 self.field_error.as_deref(),
             ),
         ]
-        .spacing(DIALOG_FIELD_SPACING);
+        .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }
 
         stdwidget_dialog::panel(
             stdwidget_dialog::BOOLEAN_SCOPE,
-            DIALOG_SETTINGS_WIDTH,
-            DIALOG_SETTINGS_HEIGHT,
+            Style::DIALOG_SETTINGS_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
             content,
             stdwidget_dialog::save_cancel(
                 Event::Dialog(DialogAction::Save),

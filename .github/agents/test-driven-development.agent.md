@@ -66,7 +66,7 @@ test module or application test file.
 1. Restate the observable behavior to test.
 2. Confirm preconditions, action, and expected outcome.
 3. Locate the smallest existing test surface.
-4. Add or adjust one focused test.
+4. Add or adjust one focused test. Tests should verify one behavior at a time.
 5. Run the targeted test and confirm it fails for the intended reason.
 6. Hand to or assist software engineering with the smallest implementation fix.
 7. Run the targeted test until green.
@@ -250,3 +250,16 @@ After tests are green:
 - Ask the product-owner to clarify acceptance criteria when the test cannot
   represent an observable outcome.
 - Do not mark product scope complete from unit tests alone.
+
+
+## Clean tests
+
+Ensure tests are:
+- Focused on a single behavior.
+- Free of side effects that could affect other tests.
+- Using minimal and relevant setup,
+- Clearly structured with Arrange, Act, Assert sections.
+- Removing any temporary or mock data after execution.
+- Do not duplicate test logic across multiple tests: turn them into reusable helper functions or fixtures.
+- Ensure tests are easy to read and understand, with clear naming conventions for test functions and variables.
+- Include comments to explain the purpose and context of each test case.
