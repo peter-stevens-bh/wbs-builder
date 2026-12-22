@@ -1,6 +1,6 @@
 //! Adapts currency settings to a localized child dialog.
 
-use crate::model::{CurrencyFormat, CurrencySettingsDraft};
+use crate::model::{AttributeDefinition, AttributeType, CurrencyFormat, CurrencySettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::number_locale::NumberLocale;
@@ -82,6 +82,7 @@ pub(crate) struct Draft {
 
 #[derive(Debug, Clone)]
 pub(crate) struct State {
+    definition: AttributeDefinition,
     draft: Draft,
     locale: Result<NumberLocale, String>,
     error: Option<String>,
@@ -89,15 +90,31 @@ pub(crate) struct State {
     field_errors: [Option<String>; 2],
 }
 
-pub(crate) type Outcome = DialogOutcome<Draft>;
+pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
 
 impl DialogHandler for State {
-    type Saved = Draft;
+    type Saved = AttributeDefinition;
 
-    fn save(&mut self) -> Result<Draft, String> {
+    fn save(&mut self) -> Result<AttributeDefinition, String> {
         self.touched.fill(true);
         self.refresh_field_errors();
-        self.validated()
+        let draft = self.validated()?;
+        let locale = self.locale.as_ref().map_err(Clone::clone)?;
+        let precision = draft.precision.parse::<u32>().map_err(|_| {
+            "precision must be 0 or 2.".to_owned()
+        })?;
+        let mut definition = self.definition.clone();
+        definition.kind = AttributeType::Currency {
+            currency: draft.currency.0,
+            format: draft.format.into(),
+            precision,
+        };
+        definition.default_value = locale.parse_currency(
+            draft.currency.0,
+            draft.format.into(),
+            &draft.default_value,
+        )?;
+        Ok(definition)
     }
 
     fn report_save_error(&mut self, error: String) {
@@ -108,14 +125,56 @@ impl DialogHandler for State {
 impl State {
     const SCOPE: &str = "currency-settings-dialog";
 
-    pub(crate) fn new(draft: Draft, locale: Result<NumberLocale, String>) -> Self {
+    pub(crate) fn new(
+        definition: AttributeDefinition,
+        locale: Result<NumberLocale, String>,
+    ) -> Self {
+        let AttributeType::Currency {
+            currency,
+            format,
+            precision,
+        } = &definition.kind
+        else {
+            panic!("Currency editor requires a Currency definition");
+        };
+        let draft = Draft {
+            currency: CurrencyChoice(*currency),
+            format: match format {
+                CurrencyFormat::Symbol => CurrencyFormatChoice::Symbol,
+                CurrencyFormat::Code => CurrencyFormatChoice::Code,
+            },
+            precision: precision.to_string(),
+            default_value: locale
+                .as_ref()
+                .ok()
+                .and_then(|locale| {
+                    locale
+                        .format_currency(*currency, *format, &definition.default_value)
+                        .ok()
+                })
+                .unwrap_or_else(|| definition.default_value.clone()),
+        };
+        Self::from_definition(definition, draft, locale)
+    }
+
+    fn from_definition(
+        definition: AttributeDefinition,
+        draft: Draft,
+        locale: Result<NumberLocale, String>,
+    ) -> Self {
         Self {
+            definition,
             draft,
             locale,
             error: None,
             touched: [false; 2],
             field_errors: Default::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_draft(draft: Draft, locale: Result<NumberLocale, String>) -> Self {
+        Self::from_definition(AttributeDefinition::text(String::new()), draft, locale)
     }
 
     fn canonical(&self, precision: &str, default_value: String) -> CurrencySettingsDraft {
@@ -283,7 +342,7 @@ mod tests {
 
     #[test]
     fn save_validates_untouched_fields_and_keeps_corrections() {
-        let mut state = State::new(
+        let mut state = State::new_draft(
             Draft {
                 precision: "1".into(),
                 default_value: "invalid".into(),
@@ -301,10 +360,10 @@ mod tests {
         state.update(Event::Precision("2".into()));
         state.update(Event::Default("1,235".into()));
         assert!(state.field_errors.iter().all(Option::is_none));
-        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
+        let Outcome::Save(definition) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("valid currency settings should save: {:?}", state.error);
         };
-        assert_eq!(settings.default_value, "1,24");
+        assert_eq!(definition.default_value, "1.24");
     }
 
     #[test]
@@ -313,7 +372,7 @@ mod tests {
         let input = locale
             .format_currency(iso_currency::Currency::EUR, CurrencyFormat::Code, "1.00")
             .unwrap();
-        let mut state = State::new(
+        let mut state = State::new_draft(
             Draft {
                 default_value: input,
                 ..draft()
@@ -330,7 +389,7 @@ mod tests {
 
     #[test]
     fn locale_failure_is_reported_without_discarding_the_draft() {
-        let mut state = State::new(draft(), Err("locale unavailable".into()));
+        let mut state = State::new_draft(draft(), Err("locale unavailable".into()));
         state.update(Event::Default("2".into()));
         assert!(matches!(
             state.update(Event::Dialog(DialogAction::Save)),

@@ -257,7 +257,7 @@ mod tests {
     use iced::{Element, Size, Theme};
 
     fn widget(request: bool) -> Element<'static, boolean::Event, Theme, ()> {
-        let mut state = boolean::State::new(BooleanSettingsDraft {
+        let mut state = boolean::State::new_draft(BooleanSettingsDraft {
             default_value: "maybe".into(),
         });
         state.update(boolean::Event::Blur);

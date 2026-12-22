@@ -4,10 +4,11 @@ mod settings_dialog;
 
 use self::settings_dialog::SettingsDialog;
 use crate::model::{
-    AttributeDefinition, AttributeDefinitionType, AttributeDefinitions, AttributeId,
-    AttributeType, BooleanType, ChoiceType, CurrencyFormat, DateSettings, DateType, DefinitionError,
-    IntegerType, NumberSettingsDraft,
+    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
+    DefinitionError,
 };
+#[cfg(test)]
+use crate::model::DateSettings;
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
@@ -25,6 +26,7 @@ use crate::ui::style::{ DialogStyleExt, Style, TextStyleExt,
     attribute_input_style,
     control_style,
 };
+#[cfg(test)]
 use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, scrollable, stack, text,
@@ -262,14 +264,6 @@ impl State {
         }
     }
 
-    fn format_number_for_draft(&self, value: impl std::fmt::Display) -> String {
-        let value = value.to_string();
-        self.locale
-            .as_ref()
-            .ok()
-            .and_then(|locale| locale.format(&value).ok())
-            .unwrap_or(value)
-    }
 }
 
 impl DefinitionsEditor for State {
@@ -338,13 +332,8 @@ impl DefinitionsEditor for State {
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     return Outcome::FocusName(index);
                 }
-                date_settings::Outcome::Save(settings) => {
-                    self.rows[index].definition.kind = AttributeType::Date {
-                        presentation: settings.presentation,
-                        min: settings.min,
-                        max: settings.max,
-                    };
-                    self.rows[index].definition.default_value = settings.default_value;
+                date_settings::Outcome::Save(definition) => {
+                    self.rows[index].definition = definition;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -367,13 +356,8 @@ impl DefinitionsEditor for State {
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
-                integer_settings::Outcome::Save(settings) => {
-                    let row = &mut self.rows[index];
-                    row.definition.kind = AttributeType::Integer {
-                        min: settings.min,
-                        max: settings.max,
-                    };
-                    row.definition.default_value = settings.default_value;
+                integer_settings::Outcome::Save(definition) => {
+                    self.rows[index].definition = definition;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -396,9 +380,8 @@ impl DefinitionsEditor for State {
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
-                boolean_settings::Outcome::Save(settings) => {
-                    self.rows[index].definition.kind = AttributeType::YesNo;
-                    self.rows[index].definition.default_value = settings.default_value;
+                boolean_settings::Outcome::Save(definition) => {
+                    self.rows[index].definition = definition;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -421,11 +404,8 @@ impl DefinitionsEditor for State {
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
-                choice_settings::Outcome::Save(settings) => {
-                    self.rows[index].definition.kind = AttributeType::Choice {
-                        choices: settings.choices,
-                    };
-                    self.rows[index].definition.default_value = settings.default_value;
+                choice_settings::Outcome::Save(definition) => {
+                    self.rows[index].definition = definition;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -448,44 +428,8 @@ impl DefinitionsEditor for State {
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
-                number_settings::Outcome::Save(settings) => {
-                    let result = (|| -> Result<_, String> {
-                        let locale = self.locale.as_ref().map_err(Clone::clone)?;
-                        let precision = settings
-                            .precision
-                            .trim()
-                            .parse::<u32>()
-                            .map_err(|_| "precision must be a whole number.".to_owned())?;
-                        let bound = |value: &str| -> Result<_, String> {
-                            if value.trim().is_empty() {
-                                Ok(None)
-                            } else {
-                                rust_decimal::Decimal::from_str_exact(&locale.parse(value)?)
-                                    .map(Some)
-                                    .map_err(|error| error.to_string())
-                            }
-                        };
-                        Ok((
-                            precision,
-                            bound(&settings.min)?,
-                            bound(&settings.max)?,
-                            locale.parse(&settings.default_value)?,
-                        ))
-                    })();
-                    let (precision, min, max, default_value) = match result {
-                        Ok(settings) => settings,
-                        Err(error) => {
-                            self.error = Some(error);
-                            return Outcome::None;
-                        }
-                    };
-                    let row = &mut self.rows[index];
-                    row.definition.kind = AttributeType::Number {
-                        precision,
-                        min,
-                        max,
-                    };
-                    row.definition.default_value = default_value;
+                number_settings::Outcome::Save(definition) => {
+                    self.rows[index].definition = definition;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -510,38 +454,8 @@ impl DefinitionsEditor for State {
                     self.notice = Some("Settings cancelled; previous settings retained.");
                     Outcome::FocusName(index)
                 }
-                currency_settings::Outcome::Save(settings) => {
-                    let result = (|| -> Result<(u32, String), String> {
-                        let precision = settings
-                            .precision
-                            .trim()
-                            .parse::<u32>()
-                            .map_err(|_| "precision must be 0 or 2.".to_owned())?;
-                        let default_value = self
-                            .locale
-                            .as_ref()
-                            .map_err(Clone::clone)?
-                            .parse_currency(
-                                settings.currency.0,
-                                settings.format.into(),
-                                &settings.default_value,
-                            )?;
-                        Ok((precision, default_value))
-                    })();
-                    let (precision, default_value) = match result {
-                        Ok(settings) => settings,
-                        Err(error) => {
-                            self.error = Some(error);
-                            return Outcome::None;
-                        }
-                    };
-                    let row = &mut self.rows[index];
-                    row.definition.kind = AttributeType::Currency {
-                        currency: settings.currency.0,
-                        format: settings.format.into(),
-                        precision,
-                    };
-                    row.definition.default_value = default_value;
+                currency_settings::Outcome::Save(definition) => {
+                    self.rows[index].definition = definition;
                     self.active_settings.close();
                     self.error = None;
                     self.notice = Some("Settings staged. Save Attributes to apply them.");
@@ -724,33 +638,28 @@ impl DefinitionsEditor for State {
                 if let Some(row) = self.rows.get(index) {
                     let focus = match &row.definition.kind {
                         AttributeType::Integer { min, max } => {
-                            let mut draft = IntegerType::default().edit_settings();
-                            draft.min = min.map(|value| value.to_string()).unwrap_or_default();
-                            draft.max = max.map(|value| value.to_string()).unwrap_or_default();
-                            draft
-                                .default_value
-                                .clone_from(&row.definition.default_value);
+                            let _ = (min, max);
                             self.active_settings =
-                                SettingsDialog::Integer(index, integer_settings::State::new(draft));
+                                SettingsDialog::Integer(
+                                    index,
+                                    integer_settings::State::new(row.definition.clone()),
+                                );
                             integer_settings::MINIMUM_INPUT_ID
                         }
                         AttributeType::YesNo => {
-                            let mut draft = BooleanType::default().edit_settings();
-                            draft
-                                .default_value
-                                .clone_from(&row.definition.default_value);
                             self.active_settings =
-                                SettingsDialog::Boolean(index, boolean_settings::State::new(draft));
+                                SettingsDialog::Boolean(
+                                    index,
+                                    boolean_settings::State::new(row.definition.clone()),
+                                );
                             boolean_settings::DEFAULT_INPUT_ID
                         }
-                        AttributeType::Choice { choices } => {
-                            let mut draft = ChoiceType::default().edit_settings();
-                            draft.choices = choices.join(", ");
-                            draft
-                                .default_value
-                                .clone_from(&row.definition.default_value);
+                        AttributeType::Choice { .. } => {
                             self.active_settings =
-                                SettingsDialog::Choice(index, choice_settings::State::new(draft));
+                                SettingsDialog::Choice(
+                                    index,
+                                    choice_settings::State::new(row.definition.clone()),
+                                );
                             choice_settings::CHOICES_INPUT_ID
                         }
                         AttributeType::Number {
@@ -758,22 +667,13 @@ impl DefinitionsEditor for State {
                             min,
                             max,
                         } => {
-                            let draft = NumberSettingsDraft {
-                                precision: precision.to_string(),
-                                min: min
-                                    .as_ref()
-                                    .map(|value| self.format_number_for_draft(value))
-                                    .unwrap_or_default(),
-                                max: max
-                                    .as_ref()
-                                    .map(|value| self.format_number_for_draft(value))
-                                    .unwrap_or_default(),
-                                default_value: self
-                                    .format_number_for_draft(&row.definition.default_value),
-                            };
+                            let _ = (precision, min, max);
                             self.active_settings = SettingsDialog::Number(
                                 index,
-                                number_settings::State::new(draft, self.locale.clone()),
+                                number_settings::State::new(
+                                    row.definition.clone(),
+                                    self.locale.clone(),
+                                ),
                             );
                             number_settings::PRECISION_INPUT_ID
                         }
@@ -782,41 +682,24 @@ impl DefinitionsEditor for State {
                             format,
                             precision,
                         } => {
-                            let default_value =
-                                self.format_number_for_draft(&row.definition.default_value);
-                            let draft = currency_settings::Draft {
-                                currency: CurrencyChoice(*currency),
-                                format: match format {
-                                    CurrencyFormat::Symbol => CurrencyFormatChoice::Symbol,
-                                    CurrencyFormat::Code => CurrencyFormatChoice::Code,
-                                },
-                                precision: precision.to_string(),
-                                default_value,
-                            };
+                            let _ = (currency, format, precision);
                             self.active_settings = SettingsDialog::Currency(
                                 index,
-                                currency_settings::State::new(draft, self.locale.clone()),
+                                currency_settings::State::new(
+                                    row.definition.clone(),
+                                    self.locale.clone(),
+                                ),
                             );
                             currency_settings::CURRENCY_INPUT_ID
                         }
                         AttributeType::Date {
-                            presentation,
-                            min,
-                            max,
+                            ..
                         } => {
-                            let mut date = DateType::default();
-                            if let Err(error) = date.load_settings(DateSettings {
-                                presentation: presentation.clone(),
-                                min: min.clone(),
-                                max: max.clone(),
-                                default_value: row.definition.default_value.clone(),
-                            }) {
-                                self.error = Some(error);
-                                return Outcome::None;
-                            }
-                            let draft = date.edit_settings();
                             self.active_settings =
-                                SettingsDialog::Date(index, date_settings::State::new(draft));
+                                SettingsDialog::Date(
+                                    index,
+                                    date_settings::State::new(row.definition.clone()),
+                                );
                             date_settings::FORMAT_INPUT_ID
                         }
                         AttributeType::Text { .. } => return Outcome::None,

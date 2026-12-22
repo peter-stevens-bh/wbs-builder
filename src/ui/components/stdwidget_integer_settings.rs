@@ -1,6 +1,6 @@
 //! Adapts the integer settings draft to a child settings dialog.
 
-use crate::model::{IntegerSettings, IntegerSettingsDraft};
+use crate::model::{AttributeDefinition, AttributeType, IntegerSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::style::{DialogStyleExt, Style};
@@ -39,21 +39,29 @@ impl Field {
 
 #[derive(Debug, Clone)]
 pub(crate) struct State {
+    definition: AttributeDefinition,
     draft: IntegerSettingsDraft,
     error: Option<String>,
     touched: [bool; 3],
     field_errors: [Option<String>; 3],
 }
 
-pub(crate) type Outcome = DialogOutcome<IntegerSettings>;
+pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
 
 impl DialogHandler for State {
-    type Saved = IntegerSettings;
+    type Saved = AttributeDefinition;
 
     fn save(&mut self) -> Result<Self::Saved, String> {
         self.touched.fill(true);
         self.refresh_field_errors();
-        self.draft.validated()
+        let settings = self.draft.validated()?;
+        let mut definition = self.definition.clone();
+        definition.kind = AttributeType::Integer {
+            min: settings.min,
+            max: settings.max,
+        };
+        definition.default_value = settings.default_value;
+        Ok(definition)
     }
 
     fn report_save_error(&mut self, error: String) {
@@ -65,13 +73,31 @@ impl State {
     const SCOPE: &str = "integer-settings-dialog";
 
     /// Creates a dialog around an independent integer settings draft.
-    pub(crate) fn new(draft: IntegerSettingsDraft) -> Self {
+    pub(crate) fn new(definition: AttributeDefinition) -> Self {
+        let AttributeType::Integer { min, max } = definition.kind else {
+            panic!("Integer editor requires an Integer definition");
+        };
+        let draft = IntegerSettingsDraft {
+            min: min.map(|value| value.to_string()).unwrap_or_default(),
+            max: max.map(|value| value.to_string()).unwrap_or_default(),
+            default_value: definition.default_value.clone(),
+        };
+        Self::from_definition(definition, draft)
+    }
+
+    fn from_definition(definition: AttributeDefinition, draft: IntegerSettingsDraft) -> Self {
         Self {
+            definition,
             draft,
             error: None,
             touched: [false; 3],
             field_errors: Default::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_draft(draft: IntegerSettingsDraft) -> Self {
+        Self::from_definition(AttributeDefinition::text(String::new()), draft)
     }
 
     fn refresh_field_errors(&mut self) {
@@ -176,7 +202,7 @@ mod tests {
 
     #[test]
     fn blur_reports_invalid_values_and_revalidates_dependent_fields() {
-        let mut state = State::new(IntegerSettingsDraft::default());
+        let mut state = State::new_draft(IntegerSettingsDraft::default());
         state.update(Event::Minimum("bad".into()));
         assert!(state.field_errors[Field::Minimum.index()].is_none());
         state.update(Event::Blur(Field::Minimum));
@@ -197,7 +223,7 @@ mod tests {
 
     #[test]
     fn saving_untouched_invalid_default_highlights_it_without_discarding_the_draft() {
-        let mut state = State::new(IntegerSettingsDraft {
+        let mut state = State::new_draft(IntegerSettingsDraft {
             default_value: "9223372036854775808".into(),
             ..IntegerSettingsDraft::default()
         });

@@ -1,6 +1,6 @@
 //! Adapts the single-choice settings draft to a child settings dialog.
 
-use crate::model::{ChoiceSettings, ChoiceSettingsDraft};
+use crate::model::{AttributeDefinition, AttributeType, ChoiceSettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{ DialogStyleExt, Style,
@@ -35,21 +35,28 @@ impl Field {
 
 #[derive(Debug, Clone)]
 pub(crate) struct State {
+    definition: AttributeDefinition,
     draft: ChoiceSettingsDraft,
     error: Option<String>,
     touched: [bool; 2],
     field_errors: [Option<String>; 2],
 }
 
-pub(crate) type Outcome = DialogOutcome<ChoiceSettings>;
+pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
 
 impl DialogHandler for State {
-    type Saved = ChoiceSettings;
+    type Saved = AttributeDefinition;
 
     fn save(&mut self) -> Result<Self::Saved, String> {
         self.touched.fill(true);
         self.refresh_field_errors();
-        self.draft.validated()
+        let settings = self.draft.validated()?;
+        let mut definition = self.definition.clone();
+        definition.kind = AttributeType::Choice {
+            choices: settings.choices,
+        };
+        definition.default_value = settings.default_value;
+        Ok(definition)
     }
 
     fn report_save_error(&mut self, error: String) {
@@ -61,13 +68,30 @@ impl State {
     const SCOPE: &str = "choice-settings-dialog";
 
     /// Creates a dialog around an independent single-choice settings draft.
-    pub(crate) fn new(draft: ChoiceSettingsDraft) -> Self {
+    pub(crate) fn new(definition: AttributeDefinition) -> Self {
+        let AttributeType::Choice { choices } = &definition.kind else {
+            panic!("Choice editor requires a Choice definition");
+        };
+        let draft = ChoiceSettingsDraft {
+            choices: choices.join(", "),
+            default_value: definition.default_value.clone(),
+        };
+        Self::from_definition(definition, draft)
+    }
+
+    fn from_definition(definition: AttributeDefinition, draft: ChoiceSettingsDraft) -> Self {
         Self {
+            definition,
             draft,
             error: None,
             touched: [false; 2],
             field_errors: Default::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_draft(draft: ChoiceSettingsDraft) -> Self {
+        Self::from_definition(AttributeDefinition::text(String::new()), draft)
     }
 
     fn refresh_field_errors(&mut self) {
@@ -186,7 +210,7 @@ mod tests {
 
     #[test]
     fn default_selection_and_removed_choices_are_validated() {
-        let mut state = State::new(ChoiceSettingsDraft {
+        let mut state = State::new_draft(ChoiceSettingsDraft {
             choices: "Open, Done, 0".into(),
             default_value: String::new(),
         });
@@ -216,7 +240,7 @@ mod tests {
 
     #[test]
     fn blur_and_save_validate_choices_and_revalidate_the_default() {
-        let mut state = State::new(ChoiceSettingsDraft {
+        let mut state = State::new_draft(ChoiceSettingsDraft {
             choices: "Open, open".into(),
             default_value: "Open".into(),
         });
@@ -230,7 +254,7 @@ mod tests {
         state.update(Event::Default("Done".into()));
         assert!(state.field_errors[Field::Default.index()].is_none());
 
-        let mut untouched = State::new(ChoiceSettingsDraft {
+        let mut untouched = State::new_draft(ChoiceSettingsDraft {
             choices: "One,".into(),
             default_value: String::new(),
         });

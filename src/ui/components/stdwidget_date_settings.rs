@@ -1,6 +1,9 @@
 //! Adapts the Date presentation draft to a child settings dialog.
 
-use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft};
+use crate::model::{
+    AttributeDefinition, AttributeType, DateFormat, DatePresentation, DateSettings,
+    DateSettingsDraft,
+};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
@@ -51,21 +54,30 @@ impl Field {
 
 #[derive(Debug, Clone)]
 pub(crate) struct State {
+    definition: AttributeDefinition,
     draft: DateSettingsDraft,
     error: Option<String>,
     touched: [bool; 5],
     field_errors: [Option<String>; 5],
 }
 
-pub(crate) type Outcome = DialogOutcome<DateSettings>;
+pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
 
 impl DialogHandler for State {
-    type Saved = DateSettings;
+    type Saved = AttributeDefinition;
 
     fn save(&mut self) -> Result<Self::Saved, String> {
         self.touched.fill(true);
         self.refresh_field_errors();
-        self.validated()
+        let settings = self.validated()?;
+        let mut definition = self.definition.clone();
+        definition.kind = AttributeType::Date {
+            presentation: settings.presentation,
+            min: settings.min,
+            max: settings.max,
+        };
+        definition.default_value = settings.default_value;
+        Ok(definition)
     }
 
     fn report_save_error(&mut self, error: String) {
@@ -76,13 +88,44 @@ impl DialogHandler for State {
 impl State {
     const SCOPE: &str = "date-settings-dialog";
 
-    pub(crate) fn new(draft: DateSettingsDraft) -> Self {
+    pub(crate) fn new(definition: AttributeDefinition) -> Self {
+        let AttributeType::Date {
+            presentation,
+            min,
+            max,
+        } = &definition.kind
+        else {
+            panic!("Date editor requires a Date definition");
+        };
+        let (format, custom_pattern) = match presentation {
+            DatePresentation::Short => (DateFormat::Short, String::new()),
+            DatePresentation::Medium => (DateFormat::Medium, String::new()),
+            DatePresentation::Long => (DateFormat::Long, String::new()),
+            DatePresentation::Custom(pattern) => (DateFormat::Custom, pattern.clone()),
+        };
+        let draft = DateSettingsDraft {
+            format,
+            custom_pattern,
+            min: min.clone().unwrap_or_default(),
+            max: max.clone().unwrap_or_default(),
+            default_value: definition.default_value.clone(),
+        };
+        Self::from_definition(definition, draft)
+    }
+
+    fn from_definition(definition: AttributeDefinition, draft: DateSettingsDraft) -> Self {
         Self {
+            definition,
             draft,
             error: None,
             touched: [false; 5],
             field_errors: [None, None, None, None, None],
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_draft(draft: DateSettingsDraft) -> Self {
+        Self::from_definition(AttributeDefinition::text(String::new()), draft)
     }
 
     fn canonical_fields(&self) -> ([Option<String>; 5], Option<String>) {
@@ -335,7 +378,7 @@ mod tests {
 
     #[test]
     fn blur_validates_pattern_bounds_and_default_and_corrections_clear_errors() {
-        let mut state = State::new(DateSettingsDraft {
+        let mut state = State::new_draft(DateSettingsDraft {
             format: DateFormat::Custom,
             custom_pattern: "dd//mm".into(),
             min: "2024-02-29".into(),
@@ -361,7 +404,7 @@ mod tests {
 
     #[test]
     fn save_marks_untouched_invalid_fields_and_keeps_the_draft() {
-        let mut state = State::new(DateSettingsDraft {
+        let mut state = State::new_draft(DateSettingsDraft {
             format: DateFormat::Custom,
             custom_pattern: "bad".into(),
             min: "not a date".into(),
@@ -389,7 +432,7 @@ mod tests {
 
     #[test]
     fn example_updates_with_the_pattern_and_reports_invalid_input() {
-        let mut state = State::new(DateSettingsDraft {
+        let mut state = State::new_draft(DateSettingsDraft {
             format: DateFormat::Custom,
             custom_pattern: String::new(),
             ..DateSettingsDraft::default()
@@ -406,7 +449,7 @@ mod tests {
 
     #[test]
     fn bounds_and_default_are_staged_and_validated() {
-        let mut state = State::new(DateSettingsDraft::default());
+        let mut state = State::new_draft(DateSettingsDraft::default());
         state.update(Event::Minimum("2024-02-29".into()));
         state.update(Event::Maximum("2024-03-01".into()));
         state.update(Event::Default("2024-03-02".into()));
@@ -417,11 +460,17 @@ mod tests {
         assert!(state.error.as_ref().unwrap().contains("Default"));
         assert_eq!(state.draft.default_value, "2024-03-02");
         state.update(Event::Default("2024-03-01".into()));
-        let Outcome::Save(settings) = state.update(Event::Dialog(DialogAction::Save)) else {
+        let Outcome::Save(definition) = state.update(Event::Dialog(DialogAction::Save)) else {
             panic!("valid inclusive dates should save: {:?}", state.error);
         };
-        assert_eq!(settings.min.as_deref(), Some("2024-02-29"));
-        assert_eq!(settings.max.as_deref(), Some("2024-03-01"));
-        assert_eq!(settings.default_value, "2024-03-01");
+        assert!(matches!(
+            definition.kind,
+            AttributeType::Date {
+                min: Some(ref min),
+                max: Some(ref max),
+                ..
+            } if min == "2024-02-29" && max == "2024-03-01"
+        ));
+        assert_eq!(definition.default_value, "2024-03-01");
     }
 }
