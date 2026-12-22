@@ -1,7 +1,7 @@
 //! Viewport-local composition of the active dialog and its optional help.
 
 use super::{Event, HELP_WIDTH};
-use crate::ui::style::{DIALOG_SECTION_SPACING, DIALOG_SETTINGS_HEIGHT, OVERLAY};
+use crate::ui::style::{Style, OVERLAY};
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
     text::Renderer as TextRenderer,
@@ -56,9 +56,12 @@ fn usable(node: &layout::Node) -> bool {
 /// Candidate positions use the measured dialog; neither panel is resized to fit.
 fn positions(viewport: Size, dialog: Rectangle, help: Size) -> [Point; 3] {
     [
-        Point::new(dialog.x + dialog.width + DIALOG_SECTION_SPACING, dialog.y),
-        Point::new(dialog.x - DIALOG_SECTION_SPACING - help.width, dialog.y),
-        Point::new((viewport.width - help.width) / 2.0, dialog.y + dialog.height + DIALOG_SECTION_SPACING),
+        Point::new(dialog.x + dialog.width + Style::DIALOG_SECTION_SPACING, dialog.y),
+        Point::new(dialog.x - Style::DIALOG_SECTION_SPACING - help.width, dialog.y),
+        Point::new(
+            (viewport.width - help.width) / 2.0,
+            dialog.y + dialog.height + Style::DIALOG_SECTION_SPACING,
+        ),
     ]
 }
 
@@ -98,20 +101,24 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
             // Side candidates share height constraints but are measured independently.
             for side in 0..3 {
                 let available_height = if side == 2 {
-                    size.height - dialog.size().height - DIALOG_SECTION_SPACING
+                    size.height - dialog.size().height - Style::DIALOG_SECTION_SPACING
                 } else {
                     size.height - dialog.bounds().y
                 };
                 if available_height <= 0.0 { continue; }
                 let candidate = help.as_widget_mut().layout(
                     &mut tree.children[2], renderer,
-                    &layout::Limits::new(Size::ZERO, Size::new(HELP_WIDTH, available_height.min(DIALOG_SETTINGS_HEIGHT))),
+                    &layout::Limits::new(
+                        Size::ZERO,
+                        Size::new(HELP_WIDTH, available_height.min(Style::DIALOG_SETTINGS_HEIGHT)),
+                    ),
                 );
                 if !usable(&candidate) { continue; }
                 let dialog_candidate = if side == 2 {
                     dialog.clone().move_to(Point::new(
                         dialog.bounds().x,
-                        (size.height - dialog.size().height - DIALOG_SECTION_SPACING - candidate.size().height) / 2.0,
+                        (size.height - dialog.size().height
+                            - Style::DIALOG_SECTION_SPACING - candidate.size().height) / 2.0,
                     ))
                 } else { dialog.clone() };
                 let position = positions(size, dialog_candidate.bounds(), candidate.size())[side];
@@ -308,7 +315,7 @@ mod tests {
     #[test]
     fn measured_help_shared_panel_has_usable_reading_and_close() {
         let mut panel = crate::ui::components::stdwidget_dialog_help::panel::<()>(
-            super::super::HELP_SCOPE, HELP_WIDTH, DIALOG_SETTINGS_HEIGHT,
+            super::super::HELP_SCOPE, HELP_WIDTH, Style::DIALOG_SETTINGS_HEIGHT,
             "Yes/No settings help", "Use Yes, No, true, false, 1, or 0; leave empty for no default.",
         );
         let mut tree = Tree::new(&panel);

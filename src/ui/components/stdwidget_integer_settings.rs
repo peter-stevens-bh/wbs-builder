@@ -3,7 +3,7 @@
 use crate::model::{IntegerSettings, IntegerSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::style::{DIALOG_FIELD_SPACING, DIALOG_SETTINGS_HEIGHT, DIALOG_SETTINGS_WIDTH, Style};
+use crate::ui::style::Style;
 use iced::widget::{column, text};
 use iced::{Element, Task};
 
@@ -157,15 +157,15 @@ impl State {
                 self.field_errors[Field::Default.index()].as_deref()
             ),
         ]
-        .spacing(DIALOG_FIELD_SPACING);
+        .spacing(Style::DIALOG_FIELD_SPACING);
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color(Style::ERROR));
         }
 
         stdwidget_dialog::panel(
             stdwidget_dialog::INTEGER_SCOPE,
-            DIALOG_SETTINGS_WIDTH,
-            DIALOG_SETTINGS_HEIGHT,
+            Style::DIALOG_SETTINGS_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
             content,
             stdwidget_dialog::save_cancel(
                 Event::Dialog(DialogAction::Save),

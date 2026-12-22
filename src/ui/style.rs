@@ -3,21 +3,6 @@
 use iced::widget::{button, container, text_input};
 use iced::{Border, Color, Shadow, Theme, Vector, color};
 
-pub(crate) const BAR: Color = color!(0x181818);
-pub(crate) const MENU_BAR_HIGHLIGHT: Color = color!(0x303030);
-pub(crate) const LINE: Color = color!(0x454545);
-pub(crate) const ERROR: Color = color!(0xf14c4c);
-
-
-pub(crate) const DIALOG_SETTINGS_WIDTH: f32 = 440.0;
-pub(crate) const DIALOG_STANDARD_WIDTH: f32 = 480.0;
-pub(crate) const DIALOG_SETTINGS_HEIGHT: f32 = 520.0;
-
-pub(crate) const DIALOG_FIELD_SPACING: f32 = 12.0;
-pub(crate) const DIALOG_FIELD_DETAIL_SPACING: f32 = 4.0;
-pub(crate) const DIALOG_SECTION_SPACING: f32 = 16.0;
-
-
 pub struct Style;
 
 #[allow(dead_code)]
@@ -126,7 +111,7 @@ pub(crate) fn menu_bar_style(status: button::Status, focused: bool, open: bool) 
     let highlighted =
         focused || open || matches!(status, button::Status::Hovered | button::Status::Pressed);
     button::Style {
-        background: highlighted.then_some(MENU_BAR_HIGHLIGHT.into()),
+        background: highlighted.then_some(Style::MENU_BAR_HIGHLIGHT.into()),
         text_color: Style::INK,
         ..button::Style::default()
     }

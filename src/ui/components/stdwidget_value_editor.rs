@@ -6,10 +6,7 @@ use crate::model::{
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{
-    Style, DIALOG_FIELD_DETAIL_SPACING, DIALOG_FIELD_SPACING, DIALOG_SECTION_SPACING,
-    DIALOG_SETTINGS_HEIGHT, DIALOG_STANDARD_WIDTH, ERROR,  attribute_input_style,
-};
+use crate::ui::style::{Style, attribute_input_style};
 use iced::widget::{checkbox, column, container, text, text_input};
 use iced::{Element, keyboard};
 use std::collections::HashMap;
@@ -361,7 +358,8 @@ impl<'a> ValueEditorView<'a> {
             AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
         };
-        let mut content = column![text(title).size(22).color(Style::INK)].spacing(DIALOG_SECTION_SPACING);
+        let mut content =
+            column![text(title).size(22).color(Style::INK)].spacing(Style::DIALOG_SECTION_SPACING);
         if let AttributeTarget::Package { values, code } = editor.target {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
@@ -388,8 +386,8 @@ impl<'a> ValueEditorView<'a> {
         }
         stdwidget_dialog::panel(
             stdwidget_dialog::PACKAGE_SCOPE,
-            DIALOG_STANDARD_WIDTH,
-            DIALOG_SETTINGS_HEIGHT,
+            Style::DIALOG_STANDARD_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
             content,
             stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
         )
@@ -402,7 +400,7 @@ fn package_editor_fields(
     editor_id: AttributeId,
     state: &State,
 ) -> Element<'static, Event> {
-    let mut fields = column![].spacing(DIALOG_FIELD_SPACING);
+    let mut fields = column![].spacing(Style::DIALOG_FIELD_SPACING);
     if let Some(wbs) = wbs {
         let first_text = wbs.definitions().as_slice().iter().position(|definition| {
             !matches!(
@@ -424,9 +422,9 @@ fn package_editor_fields(
                         .size(14)
                         .color(Style::MUTED),
                 ]
-                .spacing(DIALOG_FIELD_DETAIL_SPACING);
+                .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color(ERROR));
+                    field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
                 }
                 fields = fields.push(field);
             } else if let AttributeType::Choice { choices } = &definition.kind {
@@ -448,9 +446,9 @@ fn package_editor_fields(
                         }
                     ),
                 ]
-                .spacing(DIALOG_FIELD_DETAIL_SPACING);
+                .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
-                    field = field.push(text(error.to_owned()).size(14).color(ERROR));
+                    field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
                 }
                 fields = fields.push(field);
             } else if definition.kind == AttributeType::YesNo {
@@ -486,7 +484,7 @@ fn package_editor_fields(
                         }
                     ),
                 ]
-                .spacing(DIALOG_FIELD_DETAIL_SPACING);
+                .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
                 if let Some(error) = error {
                     field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
                 }
@@ -549,7 +547,7 @@ fn package_attribute_field(
             }
         ),
     ]
-    .spacing(DIALOG_FIELD_DETAIL_SPACING);
+    .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
     if let Some(error) = error {
         field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
     }

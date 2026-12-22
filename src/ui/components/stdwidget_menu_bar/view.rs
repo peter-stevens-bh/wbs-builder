@@ -3,7 +3,7 @@
 use super::{Message as Event, ViewState};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::style::{Style,BAR , LINE,  control_style, menu_bar_style, panel_style};
+use crate::ui::style::{Style, control_style, menu_bar_style, panel_style};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use iced::widget::{Space, button, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Border, Element, Fill, Font};
@@ -44,10 +44,10 @@ pub(crate) fn menu_bar(
         .width(Fill)
         .height(bar_height)
         .style(|_| container::Style {
-            background: Some(BAR.into()),
+            background: Some(Style::BAR.into()),
             text_color: Some(Style::INK),
             border: Border {
-                color: LINE,
+                color: Style::LINE,
                 width: 1.0,
                 ..Border::default()
             },

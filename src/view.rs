@@ -407,7 +407,7 @@ fn workspace_content(
 mod tests {
     use super::*;
     use crate::ui::components::stdwidget_menu_bar::{CHECKMARK, command_status};
-    use crate::ui::style::{ MENU_BAR_HIGHLIGHT, menu_bar_style};
+    use crate::ui::style::menu_bar_style;
     use crate::ui::{CommandId, MenuId, ShellState};
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -461,7 +461,7 @@ mod tests {
         let open = menu_bar_style(button::Status::Active, false, true);
         let hovered = menu_bar_style(button::Status::Hovered, false, false);
         assert_eq!(idle.background, None);
-        assert_eq!(focused.background, Some(MENU_BAR_HIGHLIGHT.into()));
+        assert_eq!(focused.background, Some(Style::MENU_BAR_HIGHLIGHT.into()));
         assert_eq!(open.background, focused.background);
         assert_eq!(hovered.background, focused.background);
         assert_eq!(focused.border.width, 0.0);
