@@ -6,7 +6,7 @@ use crate::model::{
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{Style, attribute_input_style};
+use crate::ui::style::{Style, TextStyleExt, attribute_input_style};
 use iced::widget::{checkbox, column, container, text, text_input};
 use iced::{Element, keyboard};
 use std::collections::HashMap;
@@ -359,7 +359,7 @@ impl<'a> ValueEditorView<'a> {
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
         };
         let mut content =
-            column![text(title).size(22).color(Style::INK)].spacing(Style::DIALOG_SECTION_SPACING);
+            column![text(title).size(22).color_ink()].spacing(Style::DIALOG_SECTION_SPACING);
         if let AttributeTarget::Package { values, code } = editor.target {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
@@ -417,7 +417,7 @@ fn package_editor_fields(
                 let display = crate::ui::number_locale::display(&definition.kind, value)
                     .unwrap_or_else(|error| format!("Date display error: {error}"));
                 let mut field = column![
-                    text(definition.name.clone()).size(14).color(Style::INK),
+                    text(definition.name.clone()).size(14).color_ink(),
                     text(format!("{display} (Date editing is not yet supported)"))
                         .size(14)
                         .color(Style::MUTED),
@@ -437,7 +437,7 @@ fn package_editor_fields(
                         },
                     );
                 let mut field = column![
-                    text(definition.name.clone()).size(14).color(Style::INK),
+                    text(definition.name.clone()).size(14).color_ink(),
                     stdwidget_dialog::observe_blur(
                         choice,
                         Event::PackageBlur {
@@ -475,7 +475,7 @@ fn package_editor_fields(
                     },
                 );
                 let mut field = column![
-                    text(definition.name.clone()).size(14).color(Style::INK),
+                    text(definition.name.clone()).size(14).color_ink(),
                     stdwidget_dialog::observe_blur(
                         input,
                         Event::PackageBlur {
@@ -538,7 +538,7 @@ fn package_attribute_field(
             style
         });
     let mut field = column![
-        text(name.to_owned()).size(14).color(Style::INK),
+        text(name.to_owned()).size(14).color_ink(),
         stdwidget_dialog::observe_blur(
             input,
             Event::PackageBlur {

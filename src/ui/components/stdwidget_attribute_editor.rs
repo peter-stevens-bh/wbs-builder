@@ -20,7 +20,7 @@ use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{ Style,
+use crate::ui::style::{ Style, TextStyleExt,
     attribute_input_style,
     control_style,
 };
@@ -1021,12 +1021,12 @@ fn panel(state: &State) -> Element<'static, Event> {
         },
     );
     let mut content = column![
-        text("Attributes").size(22).color(Style::INK),
+        text("Attributes").size(22).color_ink(),
         text(
             "Ctrl+Up/Down selects; Ctrl+Shift+Up/Down reorders; F2 inserts; F3 opens type settings; F4 removes; F9 saves."
         )
         .size(13)
-        .color(Style::INK),
+        .color_ink(),
         definition_button(
             "Type settings", 14, [8, 12],
             state.selected
@@ -1056,7 +1056,7 @@ fn panel(state: &State) -> Element<'static, Event> {
     ]
     .spacing(Style::DIALOG_SECTION_SPACING);
     if let Some(notice) = state.notice {
-        content = content.push(text(notice).size(14).color(Style::INK));
+        content = content.push(text(notice).size(14).color_ink());
     }
     if let Some(error) = &state.error {
         content = content.push(text(error.clone()).size(14).color(Style::ERROR));
@@ -1126,13 +1126,13 @@ fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'s
         Style::DIALOG_STANDARD_WIDTH,
         Style::DIALOG_INFO_HEIGHT,
         column![
-            text("Remove attribute?").size(22).color(Style::INK),
+            text("Remove attribute?").size(22).color_ink(),
             text(format!(
                 "Remove '{name}' and its work-package values? Changes take effect only when you save."
             ))
             .size(15)
-            .color(Style::INK),
-            text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color(Style::INK),
+            .color_ink(),
+            text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color_ink(),
         ]
         .spacing(Style::DIALOG_SECTION_SPACING),
         row![
@@ -1294,7 +1294,7 @@ fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
         DisplayRow::Definition {
             index, selected, ..
         } => mouse_area(
-            container(text("::").size(16).color(Style::INK))
+            container(text("::").size(16).color_ink())
                 .padding([8, 10])
                 .width(Fill)
                 .style(move |_| {

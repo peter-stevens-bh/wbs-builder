@@ -4,7 +4,7 @@
 use crate::model::{BooleanSettings, BooleanSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::style::{Style};
+use crate::ui::style::{Style, TextStyleExt};
 use iced::widget::{Space, column, row, text};
 use iced::{Element, Fill, Task, color};
 
@@ -78,7 +78,7 @@ impl State {
     ) -> Element<'static, Event, iced::Theme, Renderer> {
         let mut content = column![
             row![
-                text("Yes/No settings").size(22).color(Style::INK),
+                text("Yes/No settings").size(22).color_ink(),
                 Space::new().width(Fill)
             ],
             stdwidget_dialog::text_field(

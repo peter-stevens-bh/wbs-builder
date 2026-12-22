@@ -38,6 +38,22 @@ impl Style {
     pub const DIALOG_ACTION_PADDING: [u16; 2] = [10, 16];
     pub const DIALOG_ACTION_RESERVED_HEIGHT: f32 = 48.0;
 }
+
+pub(crate) trait TextStyleExt {
+    fn color_ink(self) -> Self;
+}
+
+impl<'a, Theme, Renderer> TextStyleExt for iced::widget::Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+    Theme::Class<'a>: From<iced::widget::text::StyleFn<'a, Theme>>,
+{
+    fn color_ink(self) -> Self {
+        self.color(Style::INK)
+    }
+}
+
 /// Styles an attribute input according to its focus status.
 pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
     text_input::Style {

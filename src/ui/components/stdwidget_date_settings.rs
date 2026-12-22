@@ -4,7 +4,7 @@ use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
-    Style
+    Style, TextStyleExt
 };
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
@@ -257,18 +257,18 @@ impl State {
     pub(crate) fn view(&self) -> Element<'static, Event> {
         let format_invalid = self.field_error(Field::Format).is_some();
         let mut content = column![
-            text("Date settings").size(22).color(Style::INK),
+            text("Date settings").size(22).color_ink(),
             text("Dates use the Gregorian calendar. Short, medium and long follow your locale.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             text("Ctrl+Enter applies; Escape cancels.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             text("Save stages these settings; save Attributes to apply them.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             row![
-                text("Format").width(Style::DIALOG_LABEL_WIDTH).size(14).color(Style::INK),
+                text("Format").width(Style::DIALOG_LABEL_WIDTH).size(14).color_ink(),
                 {
                     let choice = stdwidget_choice::focusable_invalid(
                         vec![
@@ -308,14 +308,14 @@ impl State {
                     Err(error) => format!("Example unavailable: {error}"),
                 })
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             ).push(
                 text("Use d, dd, mm, mmm, yy or yyyy, separated by - or /. Each component may appear once.")
-                    .size(13).color(Style::INK),
+                    .size(13).color_ink(),
             );
         }
         content = content
-            .push(text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.").size(13).color(Style::INK))
+            .push(text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.").size(13).color_ink())
             .push(stdwidget_dialog::text_field("Minimum", "Optional date", &self.draft.min, MINIMUM_INPUT_ID, Event::Minimum, Event::Blur(Field::Minimum), self.field_error(Field::Minimum)))
             .push(stdwidget_dialog::text_field("Maximum", "Optional date", &self.draft.max, MAXIMUM_INPUT_ID, Event::Maximum, Event::Blur(Field::Maximum), self.field_error(Field::Maximum)))
             .push(stdwidget_dialog::text_field("Default", "Optional date", &self.draft.default_value, DEFAULT_INPUT_ID, Event::Default, Event::Blur(Field::Default), self.field_error(Field::Default)));

@@ -3,7 +3,7 @@
 use crate::model::{TEMPLATESettings, TEMPLATESettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::style::{Style};
+use crate::ui::style::{Style, TextStyleExt};
 use iced::widget::{Space, column, row, text};
 use iced::{Element, Fill, Task, color};
 
@@ -95,7 +95,7 @@ impl State {
         let mut content = column![
             // Header row with the title of the dialog
             row![
-                text("TEMPLATE").size(22).color(INK),
+                text("TEMPLATE").size(22).color_ink(),
                 Space::new().width(Fill)
             ],
             // Default value input field

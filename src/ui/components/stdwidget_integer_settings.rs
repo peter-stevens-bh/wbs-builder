@@ -3,7 +3,7 @@
 use crate::model::{IntegerSettings, IntegerSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::style::Style;
+use crate::ui::style::{Style, TextStyleExt};
 use iced::widget::{column, text};
 use iced::{Element, Task};
 
@@ -119,16 +119,16 @@ impl State {
     /// Builds the integer settings dialog and emits its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
         let mut content = column![
-            text("Integer settings").size(22).color(Style::INK),
+            text("Integer settings").size(22).color_ink(),
             text("Bounds are inclusive; leave them empty for no limit.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             text("Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             text("Save stages these settings; save Attributes to apply them.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             stdwidget_dialog::text_field(
                 "Minimum",
                 "",

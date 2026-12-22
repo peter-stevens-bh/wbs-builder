@@ -7,7 +7,7 @@
 
 use crate::model::{TemplateSettings, TemplateSettingsDraft}; // CUSTOMIZE
 use crate::ui::components::stdwidget_dialog::{self, DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::style::{Style, INK};
+use crate::ui::style::{Style, TextStyleExt};
 use iced::widget::{column, text};
 use iced::{Element, Task, color};
 
@@ -112,7 +112,7 @@ impl State {
     pub(crate) fn view(&self) -> Element<'static, Event> {
         // CUSTOMIZE title, widgets, help text, and any dependent-field UI.
         let mut content = column![
-            text("Template settings").size(22).color(INK),
+            text("Template settings").size(22).color_ink(),
             stdwidget_dialog::text_field(
                 "First field",
                 "",

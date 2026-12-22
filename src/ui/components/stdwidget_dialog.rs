@@ -1,7 +1,7 @@
 //! Shared content-sized dialog layout and actions.
 
 use crate::ui::style::{
-    Style,attribute_input_style, control_style, panel_style,
+    Style, TextStyleExt, attribute_input_style, control_style, panel_style,
 };
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
@@ -404,7 +404,7 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
         field = field.push(text(error.to_owned()).size(14).color(Style::ERROR));
     }
     row![
-        text(label).width(Style::DIALOG_LABEL_WIDTH).size(14).color(Style::INK),
+        text(label).width(Style::DIALOG_LABEL_WIDTH).size(14).color_ink(),
         field,
     ]
     .spacing(Style::DIALOG_FIELD_SPACING)

@@ -3,7 +3,7 @@
 use crate::model::{ChoiceSettings, ChoiceSettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{ Style,
+use crate::ui::style::{ Style, TextStyleExt,
 };
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
@@ -138,19 +138,19 @@ impl State {
             default_field = default_field.push(text(error).size(14).color(Style::ERROR));
         }
         let mut content = column![
-            text("Choice settings").size(22).color(Style::INK),
+            text("Choice settings").size(22).color_ink(),
             text("Enter distinct choices separated by commas.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             text("The default must match a choice, or be empty.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             text("Choose a default from the list; Ctrl+Enter saves; Escape cancels.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             text("Save stages these settings; save Attributes to apply them.")
                 .size(13)
-                .color(Style::INK),
+                .color_ink(),
             stdwidget_dialog::text_field(
                 "Choices",
                 ""
@@ -165,7 +165,7 @@ impl State {
                 text("Default")
                     .width(Style::DIALOG_LABEL_WIDTH)
                     .size(14)
-                    .color(Style::INK),
+                    .color_ink(),
                 default_field,
             ]
             .spacing(Style::DIALOG_FIELD_SPACING)
