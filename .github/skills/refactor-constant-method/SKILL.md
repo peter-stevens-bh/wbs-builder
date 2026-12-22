@@ -58,3 +58,59 @@ where
 5. Preserve other uses of the constant, such as text-input or container styles,
    unless the user explicitly expands the scope.
 6. Re-scan for stale target usages and run a focused test plus compile checks.
+
+## Dialog style constants
+
+Apply the same pattern to dialog constants with one `DialogStyleExt` trait.
+The trait may expose semantic methods for several Iced widget families while
+keeping a single consumer import.
+
+```rust
+pub(crate) trait DialogStyleExt {
+    fn spacing_field(self) -> Self;
+    fn spacing_section(self) -> Self;
+    fn width_dialog_label(self) -> Self;
+    fn padding_dialog_input(self) -> Self;
+}
+```
+
+Use internal capability traits or equivalent typed helpers when the methods
+apply to different widget types. Implement `DialogStyleExt` for all supported
+types, but constrain each method to the widget capabilities that actually
+provide it. This keeps invalid method calls from silently doing nothing.
+
+Implement each semantic method for the widget families that currently consume
+the constant. For example, spacing applies to `iced::widget::Column` and
+`iced::widget::Row`, while input padding applies to text inputs and choice
+widgets.
+
+Replace fluent layout calls such as:
+
+```rust
+.spacing(Style::DIALOG_FIELD_SPACING)
+```
+
+with:
+
+```rust
+.spacing_field()
+```
+
+Use the same pattern for direct fluent width, height, and padding calls.
+Examples include:
+
+```rust
+.height_dialog_content()
+.width_dialog_label()
+.padding_dialog_input()
+.padding_dialog_action()
+.padding_dialog()
+```
+
+Each consumer imports `DialogStyleExt` once regardless of how many dialog
+methods it uses. Do not create separate traits for spacing, sizing, and
+padding.
+
+Only refactor direct fluent calls that can be expressed as an extension
+method. Preserve panel function arguments, arithmetic, comparisons, and
+non-widget measurements that still need the constant value.

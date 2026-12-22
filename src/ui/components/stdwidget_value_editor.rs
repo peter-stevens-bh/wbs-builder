@@ -6,7 +6,7 @@ use crate::model::{
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{Style, TextStyleExt, attribute_input_style};
+use crate::ui::style::{DialogStyleExt, Style, TextStyleExt, attribute_input_style};
 use iced::widget::{checkbox, column, container, text, text_input};
 use iced::{Element, keyboard};
 use std::collections::HashMap;
@@ -359,7 +359,7 @@ impl<'a> ValueEditorView<'a> {
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
         };
         let mut content =
-            column![text(title).size(22).color_ink()].spacing(Style::DIALOG_SECTION_SPACING);
+            column![text(title).size(22).color_ink()].spacing_section();
         if let AttributeTarget::Package { values, code } = editor.target {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
@@ -400,7 +400,7 @@ fn package_editor_fields(
     editor_id: AttributeId,
     state: &State,
 ) -> Element<'static, Event> {
-    let mut fields = column![].spacing(Style::DIALOG_FIELD_SPACING);
+    let mut fields = column![].spacing_field();
     if let Some(wbs) = wbs {
         let first_text = wbs.definitions().as_slice().iter().position(|definition| {
             !matches!(
@@ -422,7 +422,7 @@ fn package_editor_fields(
                         .size(14)
                         .color_muted(),
                 ]
-                .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
+                .spacing_field_detail();
                 if let Some(error) = error {
                     field = field.push(text(error.to_owned()).size(14).color_error());
                 }
@@ -446,7 +446,7 @@ fn package_editor_fields(
                         }
                     ),
                 ]
-                .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
+                .spacing_field_detail();
                 if let Some(error) = error {
                     field = field.push(text(error.to_owned()).size(14).color_error());
                 }
@@ -484,7 +484,7 @@ fn package_editor_fields(
                         }
                     ),
                 ]
-                .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
+                .spacing_field_detail();
                 if let Some(error) = error {
                     field = field.push(text(error.to_owned()).size(14).color_error());
                 }
@@ -547,7 +547,7 @@ fn package_attribute_field(
             }
         ),
     ]
-    .spacing(Style::DIALOG_FIELD_DETAIL_SPACING);
+    .spacing_field_detail();
     if let Some(error) = error {
         field = field.push(text(error.to_owned()).size(14).color_error());
     }

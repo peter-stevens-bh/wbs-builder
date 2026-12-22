@@ -20,7 +20,7 @@ use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{ Style, TextStyleExt,
+use crate::ui::style::{ DialogStyleExt, Style, TextStyleExt,
     attribute_input_style,
     control_style,
 };
@@ -1038,7 +1038,7 @@ fn panel(state: &State) -> Element<'static, Event> {
                 vertical: scrollable::Scrollbar::default(),
                 horizontal: scrollable::Scrollbar::default(),
             })
-            .height(Style::DIALOG_CONTENT_HEIGHT)
+            .height_dialog_content()
             .width(Fill),
         row![
             definition_button("Insert", 15, Style::DIALOG_ACTION_PADDING, Some(Event::Insert)),
@@ -1052,9 +1052,9 @@ fn panel(state: &State) -> Element<'static, Event> {
                 state.selected.filter(|index| *index + 1 < state.rows.len()).map(|_| Event::Reorder(false)),
             ),
         ]
-        .spacing(Style::DIALOG_ACTION_SPACING),
+        .spacing_action(),
     ]
-    .spacing(Style::DIALOG_SECTION_SPACING);
+    .spacing_section();
     if let Some(notice) = state.notice {
         content = content.push(text(notice).size(14).color_ink());
     }
@@ -1086,7 +1086,7 @@ fn panel(state: &State) -> Element<'static, Event> {
                     .background(Color::from_rgba(Style::OVERLAY.r, Style::OVERLAY.g, Style::OVERLAY.b, 0.68))
             });
         stack![parent, opaque(overlay)]
-            .width(Style::DIALOG_DEFINITIONS_WIDTH)
+            .width_dialog_definitions()
             .into()
     } else {
         parent
@@ -1134,13 +1134,13 @@ fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'s
             .color_ink(),
             text("Tab or Enter moves; Space selects; Escape cancels.").size(13).color_ink(),
         ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
+        .spacing_section(),
         row![
             Space::new().width(Fill),
             stdwidget_dialog::action("Yes", Event::ConfirmRemove, true),
             stdwidget_dialog::action("No", Event::CancelRemove, false),
         ]
-        .spacing(Style::DIALOG_ACTION_SPACING),
+        .spacing_action(),
     ))
 }
 
@@ -1196,7 +1196,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
                 .width(Fill);
             let name = stdwidget_dialog::observe_blur(name, Event::NameBlur(item.name_key));
             let name = selectable_input(name, true, Event::Select(index));
-            let mut field = column![name].spacing(Style::DIALOG_FIELD_SPACING);
+            let mut field = column![name].spacing_field();
             if let Some(error) = &item.name_error {
                 field = field.push(text(error.clone()).size(14).color_error());
             }

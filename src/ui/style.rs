@@ -69,6 +69,237 @@ where
     }
 }
 
+pub(crate) struct FieldSpacing;
+pub(crate) struct FieldDetailSpacing;
+pub(crate) struct SectionSpacing;
+pub(crate) struct ActionSpacing;
+pub(crate) struct ContentHeight;
+pub(crate) struct DefinitionsWidth;
+pub(crate) struct LabelWidth;
+pub(crate) struct InputPadding;
+pub(crate) struct ActionPadding;
+pub(crate) struct DialogPadding;
+
+pub(crate) trait ApplyDialogStyle<Marker> {
+    fn apply_dialog_style(self) -> Self;
+}
+
+pub(crate) trait DialogStyleExt: Sized {
+    fn spacing_field(self) -> Self
+    where
+        Self: ApplyDialogStyle<FieldSpacing>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn spacing_field_detail(self) -> Self
+    where
+        Self: ApplyDialogStyle<FieldDetailSpacing>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn spacing_section(self) -> Self
+    where
+        Self: ApplyDialogStyle<SectionSpacing>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn spacing_action(self) -> Self
+    where
+        Self: ApplyDialogStyle<ActionSpacing>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn height_dialog_content(self) -> Self
+    where
+        Self: ApplyDialogStyle<ContentHeight>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn width_dialog_definitions(self) -> Self
+    where
+        Self: ApplyDialogStyle<DefinitionsWidth>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn width_dialog_label(self) -> Self
+    where
+        Self: ApplyDialogStyle<LabelWidth>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn padding_dialog_input(self) -> Self
+    where
+        Self: ApplyDialogStyle<InputPadding>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn padding_dialog_action(self) -> Self
+    where
+        Self: ApplyDialogStyle<ActionPadding>,
+    {
+        self.apply_dialog_style()
+    }
+
+    fn padding_dialog(self) -> Self
+    where
+        Self: ApplyDialogStyle<DialogPadding>,
+    {
+        self.apply_dialog_style()
+    }
+}
+
+impl<T> DialogStyleExt for T {}
+
+macro_rules! impl_dialog_layout_style {
+    ($widget:ident) => {
+        impl<'a, Message, Theme, Renderer> ApplyDialogStyle<FieldSpacing>
+            for iced::widget::$widget<'a, Message, Theme, Renderer>
+        where
+            Renderer: iced::advanced::Renderer,
+        {
+            fn apply_dialog_style(self) -> Self {
+                self.spacing(Style::DIALOG_FIELD_SPACING)
+            }
+        }
+
+        impl<'a, Message, Theme, Renderer> ApplyDialogStyle<FieldDetailSpacing>
+            for iced::widget::$widget<'a, Message, Theme, Renderer>
+        where
+            Renderer: iced::advanced::Renderer,
+        {
+            fn apply_dialog_style(self) -> Self {
+                self.spacing(Style::DIALOG_FIELD_DETAIL_SPACING)
+            }
+        }
+
+        impl<'a, Message, Theme, Renderer> ApplyDialogStyle<SectionSpacing>
+            for iced::widget::$widget<'a, Message, Theme, Renderer>
+        where
+            Renderer: iced::advanced::Renderer,
+        {
+            fn apply_dialog_style(self) -> Self {
+                self.spacing(Style::DIALOG_SECTION_SPACING)
+            }
+        }
+
+        impl<'a, Message, Theme, Renderer> ApplyDialogStyle<ActionSpacing>
+            for iced::widget::$widget<'a, Message, Theme, Renderer>
+        where
+            Renderer: iced::advanced::Renderer,
+        {
+            fn apply_dialog_style(self) -> Self {
+                self.spacing(Style::DIALOG_ACTION_SPACING)
+            }
+        }
+    };
+}
+
+impl_dialog_layout_style!(Column);
+impl_dialog_layout_style!(Row);
+
+impl<'a, Message, Theme, Renderer> ApplyDialogStyle<ContentHeight>
+    for iced::widget::Scrollable<'a, Message, Theme, Renderer>
+where
+    Theme: iced::widget::scrollable::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.height(Style::DIALOG_CONTENT_HEIGHT)
+    }
+}
+
+impl<'a, Message, Theme, Renderer> ApplyDialogStyle<DefinitionsWidth>
+    for iced::widget::Stack<'a, Message, Theme, Renderer>
+where
+    Renderer: iced::advanced::Renderer,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.width(Style::DIALOG_DEFINITIONS_WIDTH)
+    }
+}
+
+impl<'a, Theme, Renderer> ApplyDialogStyle<LabelWidth>
+    for iced::widget::Text<'a, Theme, Renderer>
+where
+    Theme: iced::widget::text::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.width(Style::DIALOG_LABEL_WIDTH)
+    }
+}
+
+impl<'a, Message, Theme, Renderer> ApplyDialogStyle<InputPadding>
+    for iced::widget::TextInput<'a, Message, Theme, Renderer>
+where
+    Message: Clone,
+    Theme: iced::widget::text_input::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.padding(Style::DIALOG_INPUT_PADDING)
+    }
+}
+
+impl<'a, T, L, V, Message, Theme, Renderer> ApplyDialogStyle<InputPadding>
+    for iced::widget::PickList<'a, T, L, V, Message, Theme, Renderer>
+where
+    T: ToString + PartialEq + Clone,
+    L: std::borrow::Borrow<[T]> + 'a,
+    V: std::borrow::Borrow<T> + 'a,
+    Message: Clone,
+    Theme: iced::widget::pick_list::Catalog,
+    Renderer: iced::advanced::text::Renderer,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.padding(Style::DIALOG_INPUT_PADDING)
+    }
+}
+
+impl<'a, 'b, T, Message, Theme, Renderer> ApplyDialogStyle<InputPadding>
+    for iced::overlay::menu::Menu<'a, 'b, T, Message, Theme, Renderer>
+where
+    T: ToString + Clone,
+    Message: 'a,
+    Theme: iced::overlay::menu::Catalog + 'a,
+    Renderer: iced::advanced::text::Renderer + 'a,
+    'b: 'a,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.padding(Style::DIALOG_INPUT_PADDING)
+    }
+}
+
+impl<'a, Message, Theme, Renderer> ApplyDialogStyle<ActionPadding>
+    for iced::widget::Button<'a, Message, Theme, Renderer>
+where
+    Theme: iced::widget::button::Catalog,
+    Renderer: iced::advanced::Renderer,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.padding(Style::DIALOG_ACTION_PADDING)
+    }
+}
+
+impl<'a, Message, Theme, Renderer> ApplyDialogStyle<DialogPadding>
+    for iced::widget::Container<'a, Message, Theme, Renderer>
+where
+    Theme: iced::widget::container::Catalog,
+    Renderer: iced::advanced::Renderer,
+{
+    fn apply_dialog_style(self) -> Self {
+        self.padding(Style::DIALOG_PADDING)
+    }
+}
+
 /// Styles an attribute input according to its focus status.
 pub(crate) fn attribute_input_style(_: &Theme, status: text_input::Status) -> text_input::Style {
     text_input::Style {

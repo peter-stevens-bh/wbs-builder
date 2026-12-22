@@ -4,7 +4,7 @@ use crate::model::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{
-    Style, TextStyleExt
+    DialogStyleExt, Style, TextStyleExt
 };
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
@@ -268,7 +268,7 @@ impl State {
                 .size(13)
                 .color_ink(),
             row![
-                text("Format").width(Style::DIALOG_LABEL_WIDTH).size(14).color_ink(),
+                text("Format").width_dialog_label().size(14).color_ink(),
                 {
                     let choice = stdwidget_choice::focusable_invalid(
                         vec![
@@ -285,10 +285,10 @@ impl State {
                     stdwidget_dialog::observe_blur(choice, Event::Blur(Field::Format))
                 },
             ]
-            .spacing(Style::DIALOG_FIELD_SPACING)
+            .spacing_field()
             .align_y(iced::Alignment::Center),
         ]
-        .spacing(Style::DIALOG_FIELD_SPACING);
+        .spacing_field();
         if let Some(error) = self.field_error(Field::Format) {
             content = content.push(text(error.to_owned()).size(14).color_error());
         }

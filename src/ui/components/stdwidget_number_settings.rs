@@ -4,7 +4,7 @@ use crate::model::NumberSettingsDraft;
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{Style, TextStyleExt};
+use crate::ui::style::{DialogStyleExt, Style, TextStyleExt};
 use iced::widget::{column, text};
 use iced::{Element, Task};
 
@@ -256,7 +256,7 @@ impl State {
                 self.field_errors[Field::Default.index()].as_deref()
             ),
         ]
-        .spacing(Style::DIALOG_FIELD_SPACING);
+        .spacing_field();
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color_error());
         }

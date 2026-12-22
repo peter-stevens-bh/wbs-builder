@@ -1,7 +1,7 @@
 //! Shared content-sized dialog layout and actions.
 
 use crate::ui::style::{
-    Style, TextStyleExt, attribute_input_style, control_style, panel_style,
+    DialogStyleExt, Style, TextStyleExt, attribute_input_style, control_style, panel_style,
 };
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
@@ -390,7 +390,7 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
     let input = text_input(placeholder, value)
         .id(id)
         .on_input(on_input)
-        .padding(Style::DIALOG_INPUT_PADDING)
+        .padding_dialog_input()
         .style(move |theme, status| {
             let mut style = attribute_input_style(theme, status);
             if invalid {
@@ -399,15 +399,15 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
             style
         })
         .width(Fill);
-    let mut field = column![observe_blur(input, on_blur)].spacing(Style::DIALOG_FIELD_SPACING);
+    let mut field = column![observe_blur(input, on_blur)].spacing_field();
     if let Some(error) = error {
         field = field.push(text(error.to_owned()).size(14).color_error());
     }
     row![
-        text(label).width(Style::DIALOG_LABEL_WIDTH).size(14).color_ink(),
+        text(label).width_dialog_label().size(14).color_ink(),
         field,
     ]
-    .spacing(Style::DIALOG_FIELD_SPACING)
+    .spacing_field()
     .align_y(iced::Alignment::Center)
     .into()
 }
@@ -609,7 +609,7 @@ pub(crate) fn action<Message: Clone + 'static, Renderer: TextRenderer + 'static>
     primary: bool,
 ) -> Element<'static, Message, Theme, Renderer> {
     let content = button(text(label))
-        .padding(Style::DIALOG_ACTION_PADDING)
+        .padding_dialog_action()
         .style(move |_, status| control_style(status, false, primary))
         .on_press(message.clone())
         .into();
@@ -669,10 +669,10 @@ pub(crate) fn reading_panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
             ),
             actions.into()
         ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
+        .spacing_section(),
     )
     .id(scope)
-    .padding(Style::DIALOG_PADDING)
+    .padding_dialog()
     .width(width)
     .max_height(max_height)
     .height(Length::Shrink)
@@ -689,7 +689,7 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
         action("Save", save, true),
         action("Cancel", cancel, false),
     ]
-    .spacing(Style::DIALOG_ACTION_SPACING)
+    .spacing_action()
     .into()
 }
 

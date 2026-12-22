@@ -3,7 +3,7 @@
 use crate::model::{ChoiceSettings, ChoiceSettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{ Style, TextStyleExt,
+use crate::ui::style::{ DialogStyleExt, Style, TextStyleExt,
 };
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
@@ -133,7 +133,7 @@ impl State {
             choice,
             Event::Blur(Field::Default)
         )]
-        .spacing(Style::DIALOG_FIELD_SPACING);
+        .spacing_field();
         if let Some(error) = default_error {
             default_field = default_field.push(text(error).size(14).color_error());
         }
@@ -163,15 +163,15 @@ impl State {
             ),
             row![
                 text("Default")
-                    .width(Style::DIALOG_LABEL_WIDTH)
+                    .width_dialog_label()
                     .size(14)
                     .color_ink(),
                 default_field,
             ]
-            .spacing(Style::DIALOG_FIELD_SPACING)
+            .spacing_field()
             .align_y(iced::Alignment::Center),
         ]
-        .spacing(Style::DIALOG_FIELD_SPACING);
+        .spacing_field();
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color_error());
         }

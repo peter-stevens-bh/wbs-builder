@@ -4,7 +4,7 @@ use crate::model::{CurrencyFormat, CurrencySettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{ Style, TextStyleExt };
+use crate::ui::style::{ DialogStyleExt, Style, TextStyleExt };
 use iced::widget::{column, row, text};
 use iced::{Element, Task, color};
 use iso_currency::IntoEnumIterator;
@@ -202,18 +202,18 @@ impl State {
                 .color_ink(),
             row![
                 text("Currency")
-                    .width(Style::DIALOG_LABEL_WIDTH)
+                    .width_dialog_label()
                     .size(14)
                     .color_ink(),
                 currency_selector(self.draft.currency),
             ]
-            .spacing(Style::DIALOG_FIELD_SPACING)
+            .spacing_field()
             .align_y(iced::Alignment::Center),
             row![
-                text("Format").width(Style::DIALOG_LABEL_WIDTH).size(14).color_ink(),
+                text("Format").width_dialog_label().size(14).color_ink(),
                 format_selector(self.draft.format),
             ]
-            .spacing(Style::DIALOG_FIELD_SPACING)
+            .spacing_field()
             .align_y(iced::Alignment::Center),
             stdwidget_dialog::text_field(
                 "Precision",
@@ -234,7 +234,7 @@ impl State {
                 self.field_errors[Field::Default.index()].as_deref()
             ),
         ]
-        .spacing(Style::DIALOG_FIELD_SPACING);
+        .spacing_field();
         if let Some(error) = &self.error {
             content = content.push(text(error.clone()).size(14).color(color!(0xf14c4c)));
         }

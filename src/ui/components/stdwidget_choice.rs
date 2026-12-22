@@ -1,6 +1,6 @@
 //! Builds a choice input with an option to clear its value.
 
-use crate::ui::style::{Style};
+use crate::ui::style::{DialogStyleExt, Style};
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
@@ -369,7 +369,7 @@ where
                 &self.menu_class,
             )
             .width(bounds.width)
-            .padding(Style::DIALOG_INPUT_PADDING)
+            .padding_dialog_input()
             .font(renderer.default_font())
             .overlay(
                 layout.position() + translation,
@@ -429,7 +429,7 @@ where
     })
     .placeholder("Choose a value")
     .width(Fill)
-    .padding(Style::DIALOG_INPUT_PADDING)
+    .padding_dialog_input()
     .into();
     Element::new(FocusableChoice {
         content,
