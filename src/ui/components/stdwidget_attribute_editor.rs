@@ -1063,8 +1063,7 @@ fn panel(state: &State) -> Element<'static, Event> {
             stdwidget_dialog::DEFINITIONS_SCOPE,
             Style::DIALOG_DEFINITIONS_WIDTH,
             Style::DIALOG_DEFINITIONS_HEIGHT,
-            Event::Save,
-            Event::Cancel,
+            (Event::Save, Event::Cancel),
         );
     let child = match &state.active_settings {
         SettingsDialog::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),

@@ -162,13 +162,14 @@ content
         stdwidget_dialog::DATE_SCOPE,
         Style::DIALOG_STANDARD_WIDTH,
         Style::DIALOG_SETTINGS_HEIGHT,
-        Event::Dialog(DialogAction::Save),
-        Event::Dialog(DialogAction::Cancel),
+        Event::Dialog,
     )
 ```
 
 `dialog_error_message` adds one optional dialog-level error with
 `dialog_error()`. `into_save_cancel_panel` accepts the explicit scope,
-dimensions, and save/cancel messages and delegates to the shared panel
-helpers. Keep panel arguments explicit; do not infer widths, heights, scopes,
-or action messages.
+dimensions, and action source, then delegates to the shared panel helpers.
+For events with a `Dialog(DialogAction)` variant, pass the variant constructor
+as the action source. For other event enums, pass an explicit
+`(save_event, cancel_event)` tuple. Keep panel arguments explicit; do not infer
+widths, heights, scopes, or action messages.

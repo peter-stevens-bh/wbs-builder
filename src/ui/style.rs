@@ -109,6 +109,28 @@ pub(crate) trait ApplySaveCancelPanel<'a, Message, Renderer> {
     ) -> iced::Element<'a, Message, Theme, Renderer>;
 }
 
+pub(crate) trait SaveCancelActions<Message> {
+    fn save_cancel(self) -> (Message, Message);
+}
+
+impl<Message> SaveCancelActions<Message> for (Message, Message) {
+    fn save_cancel(self) -> (Message, Message) {
+        self
+    }
+}
+
+impl<Message, F> SaveCancelActions<Message> for F
+where
+    F: Fn(crate::ui::components::stdwidget_dialog::DialogAction) -> Message,
+{
+    fn save_cancel(self) -> (Message, Message) {
+        (
+            self(crate::ui::components::stdwidget_dialog::DialogAction::Save),
+            self(crate::ui::components::stdwidget_dialog::DialogAction::Cancel),
+        )
+    }
+}
+
 pub(crate) trait DialogStyleExt: Sized {
     fn spacing_field(self) -> Self
     where
@@ -217,17 +239,18 @@ pub(crate) trait DialogStyleExt: Sized {
         self.apply_dialog_error(error)
     }
 
-    fn into_save_cancel_panel<'a, Message, Renderer>(
+    fn into_save_cancel_panel<'a, Message, Renderer, Actions>(
         self,
         scope: &'static str,
         width: f32,
         max_height: f32,
-        save: Message,
-        cancel: Message,
+        actions: Actions,
     ) -> iced::Element<'a, Message, Theme, Renderer>
     where
         Self: ApplySaveCancelPanel<'a, Message, Renderer>,
+        Actions: SaveCancelActions<Message>,
     {
+        let (save, cancel) = actions.save_cancel();
         self.apply_save_cancel_panel(scope, width, max_height, save, cancel)
     }
 }

@@ -132,8 +132,7 @@ impl State {
             SCOPE,
             Style::DIALOG_SETTINGS_WIDTH,
             Style::DIALOG_SETTINGS_HEIGHT,
-            Event::Dialog(DialogAction::Save),
-            Event::Dialog(DialogAction::Cancel),
+            Event::Dialog,
         )
     }
 }

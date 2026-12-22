@@ -387,8 +387,7 @@ impl<'a> ValueEditorView<'a> {
                 stdwidget_dialog::PACKAGE_SCOPE,
                 Style::DIALOG_STANDARD_WIDTH,
                 Style::DIALOG_SETTINGS_HEIGHT,
-                Event::Save,
-                Event::Cancel,
+                (Event::Save, Event::Cancel),
             )
     }
 }
