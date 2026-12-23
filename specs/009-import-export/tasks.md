@@ -55,7 +55,7 @@ identity restoration, and atomic candidate boundary required by all stories.
   `src/persistence/yaml.rs` for the same semantic document
 - [X] T011 Add the failing empty-document round-trip test across all adapters in
   `src/persistence/tests.rs`
-- [ ] T012 Add failing persisted-ID parsing and canonical formatting tests in
+- [X] T012 Add failing persisted-ID parsing and canonical formatting tests in
   `src/model/attribute_definition.rs` and `src/model/work_package.rs`
 - [ ] T013 Add failing candidate-restoration tests for populated, definition-only,
   and empty projects in `src/persistence/validation.rs`
@@ -98,9 +98,9 @@ identity restoration, and atomic candidate boundary required by all stories.
   `src/persistence/yaml.rs`
 - [X] T029 Export serializer-neutral encode/decode entry points in
   `src/persistence/mod.rs`
-- [ ] T030 Add validated UUID parsing and canonical display for `AttributeId`
+- [X] T030 Add validated UUID parsing and canonical display for `AttributeId`
   in `src/model/attribute_definition.rs`
-- [ ] T031 Add validated UUID parsing and canonical display for `WorkPackageId`
+- [X] T031 Add validated UUID parsing and canonical display for `WorkPackageId`
   in `src/model/work_package.rs`
 - [ ] T032 Add a private, validated persisted-definition restoration boundary
   in `src/model/attribute_definition.rs`

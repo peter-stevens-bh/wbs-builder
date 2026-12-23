@@ -2,6 +2,8 @@
 
 use super::{AttributeId, HierarchyCode};
 use std::collections::HashMap;
+use std::fmt;
+use std::str::FromStr;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -12,11 +14,30 @@ impl WorkPackageId {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
+
+    /// Restores a work-package identity from its persisted UUID.
+    pub fn from_persisted(value: &str) -> Result<Self, uuid::Error> {
+        value.parse()
+    }
 }
 
 impl Default for WorkPackageId {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl fmt::Display for WorkPackageId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl FromStr for WorkPackageId {
+    type Err = uuid::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Uuid::parse_str(value).map(Self)
     }
 }
 
@@ -90,8 +111,38 @@ impl WorkPackageSeed {
 
 #[cfg(test)]
 mod tests {
-    use super::{AttributeId, HierarchyCode, WorkPackageData};
+    use super::{AttributeId, HierarchyCode, WorkPackageData, WorkPackageId};
     use std::collections::HashMap;
+
+    const PERSISTED_WORK_PACKAGE_ID: &str = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+
+    #[test]
+    fn work_package_id_parses_canonical_persisted_uuid() {
+        let id = WorkPackageId::from_persisted(PERSISTED_WORK_PACKAGE_ID).unwrap();
+
+        assert_eq!(id.to_string(), PERSISTED_WORK_PACKAGE_ID);
+    }
+
+    #[test]
+    fn work_package_id_display_round_trips() {
+        let id = PERSISTED_WORK_PACKAGE_ID.parse::<WorkPackageId>().unwrap();
+
+        assert_eq!(id.to_string().parse::<WorkPackageId>().unwrap(), id);
+    }
+
+    #[test]
+    fn work_package_id_rejects_invalid_uuid() {
+        assert!(WorkPackageId::from_persisted("not-a-uuid").is_err());
+        assert!("not-a-uuid".parse::<WorkPackageId>().is_err());
+    }
+
+    #[test]
+    fn work_package_id_persistence_does_not_reassign_identity() {
+        let first = WorkPackageId::from_persisted(PERSISTED_WORK_PACKAGE_ID).unwrap();
+        let second = WorkPackageId::from_persisted(PERSISTED_WORK_PACKAGE_ID).unwrap();
+
+        assert_eq!(first, second);
+    }
 
     #[test]
     fn attributes_can_be_used_as_tree_node_content() {

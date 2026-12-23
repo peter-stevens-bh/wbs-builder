@@ -22,6 +22,7 @@ pub use text::{TextSettings, TextSettingsDraft, TextType};
 use rust_decimal::Decimal;
 use std::collections::HashSet;
 use std::fmt;
+use std::str::FromStr;
 use uuid::Uuid;
 
 /// Defines type-specific settings, editing state, and value normalization.
@@ -51,6 +52,11 @@ impl AttributeId {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
+
+    /// Restores an attribute identity from its persisted UUID.
+    pub fn from_persisted(value: &str) -> Result<Self, uuid::Error> {
+        value.parse()
+    }
 }
 
 impl Default for AttributeId {
@@ -62,6 +68,14 @@ impl Default for AttributeId {
 impl fmt::Display for AttributeId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
+    }
+}
+
+impl FromStr for AttributeId {
+    type Err = uuid::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Uuid::parse_str(value).map(Self)
     }
 }
 
@@ -708,10 +722,41 @@ impl AttributeDefinition {
 #[cfg(test)]
 mod tests {
     use super::{
-        AttributeDefinition, AttributeDefinitions, AttributeType, CurrencyFormat, DefinitionError,
+        AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
+        DefinitionError,
     };
     use rust_decimal::Decimal;
     use std::str::FromStr;
+
+    const PERSISTED_ATTRIBUTE_ID: &str = "550e8400-e29b-41d4-a716-446655440000";
+
+    #[test]
+    fn attribute_id_parses_canonical_persisted_uuid() {
+        let id = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+
+        assert_eq!(id.to_string(), PERSISTED_ATTRIBUTE_ID);
+    }
+
+    #[test]
+    fn attribute_id_display_round_trips() {
+        let id = PERSISTED_ATTRIBUTE_ID.parse::<AttributeId>().unwrap();
+
+        assert_eq!(id.to_string().parse::<AttributeId>().unwrap(), id);
+    }
+
+    #[test]
+    fn attribute_id_rejects_invalid_uuid() {
+        assert!(AttributeId::from_persisted("not-a-uuid").is_err());
+        assert!("not-a-uuid".parse::<AttributeId>().is_err());
+    }
+
+    #[test]
+    fn attribute_id_persistence_does_not_reassign_identity() {
+        let first = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+        let second = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+
+        assert_eq!(first, second);
+    }
 
     #[test]
     fn text_defaults_are_cleared_when_definitions_are_replaced_or_retyped() {
