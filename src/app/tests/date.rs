@@ -1,6 +1,7 @@
 //! Application-level Date definition and editing integration tests.
 
 use super::*;
+use crate::model::AttributeType;
 
 #[test]
 fn date_settings_save_and_reject_invalid_existing_values_through_application() {
@@ -139,7 +140,7 @@ fn date_definition_can_be_created_without_a_work_breakdown() {
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     for event in [
         definitions_editor::Event::Name(0, "Due".into()),
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Date),
+        definitions_editor::Event::Kind(0, AttributeType::date()),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
@@ -165,7 +166,7 @@ fn date_definition_and_guarded_editing_route_through_application() {
     for event in [
         definitions_editor::Event::Insert,
         definitions_editor::Event::Name(index, "Due".into()),
-        definitions_editor::Event::Kind(index, definitions_editor::DraftKind::Date),
+        definitions_editor::Event::Kind(index, AttributeType::date()),
         definitions_editor::Event::OpenTypeSettings(index),
         definitions_editor::Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save)),
         definitions_editor::Event::Save,

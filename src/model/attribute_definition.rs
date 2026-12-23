@@ -515,6 +515,92 @@ pub enum AttributeType {
     },
 }
 
+impl AttributeType {
+    pub const fn text() -> Self {
+        Self::Text {
+            min_length: None,
+            max_length: None,
+        }
+    }
+
+    pub const fn yes_no() -> Self {
+        Self::YesNo
+    }
+
+    pub const fn integer() -> Self {
+        Self::Integer {
+            min: None,
+            max: None,
+        }
+    }
+
+    pub const fn number() -> Self {
+        Self::Number {
+            precision: 2,
+            min: None,
+            max: None,
+        }
+    }
+
+    pub fn currency() -> Self {
+        Self::Currency {
+            currency: iso_currency::Currency::USD,
+            format: CurrencyFormat::Code,
+            precision: 2,
+        }
+    }
+
+    pub fn choice() -> Self {
+        Self::Choice { choices: Vec::new() }
+    }
+
+    pub fn date() -> Self {
+        Self::Date {
+            presentation: DatePresentation::default(),
+            min: None,
+            max: None,
+        }
+    }
+
+    pub fn all() -> [Self; 7] {
+        [
+            Self::text(),
+            Self::yes_no(),
+            Self::integer(),
+            Self::number(),
+            Self::currency(),
+            Self::choice(),
+            Self::date(),
+        ]
+    }
+
+    pub fn kind_only(&self) -> Self {
+        match self {
+            Self::Text { .. } => Self::text(),
+            Self::YesNo => Self::yes_no(),
+            Self::Integer { .. } => Self::integer(),
+            Self::Number { .. } => Self::number(),
+            Self::Currency { .. } => Self::currency(),
+            Self::Choice { .. } => Self::choice(),
+            Self::Date { .. } => Self::date(),
+        }
+    }
+}
+
+impl fmt::Display for AttributeType {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Text { .. } => "Text",
+            Self::YesNo => "Yes/No",
+            Self::Integer { .. } => "Integer",
+            Self::Number { .. } => "Number",
+            Self::Currency { .. } => "Currency",
+            Self::Choice { .. } => "Choice",
+            Self::Date { .. } => "Date",
+        })
+    }
+}
+
 impl AttributeDefinition {
     /// Creates a visible text definition with a new identity and no constraints.
     pub fn text(name: String) -> Self {
@@ -528,6 +614,50 @@ impl AttributeDefinition {
             visible: true,
             default_value: String::new(),
         }
+    }
+
+    /// Changes the definition type while applying accepted cross-type defaults.
+    pub fn change_type(&mut self, kind: AttributeType) {
+        if self.kind == kind {
+            return;
+        }
+        let previous_is_boolean = matches!(self.kind, AttributeType::YesNo);
+        let next_is_numeric = matches!(
+            kind,
+            AttributeType::Integer { .. }
+                | AttributeType::Number { .. }
+                | AttributeType::Currency { .. }
+        );
+        if previous_is_boolean && next_is_numeric {
+            self.default_value = match self
+                .default_value
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "no" | "false" => "0".to_owned(),
+                "yes" | "true" => "1".to_owned(),
+                _ => self.default_value.clone(),
+            };
+        }
+        if matches!(
+            kind,
+            AttributeType::Choice { .. } | AttributeType::Date { .. }
+        ) && matches!(
+            self.kind,
+            AttributeType::Integer { .. }
+                | AttributeType::Number { .. }
+                | AttributeType::Currency { .. }
+        ) {
+            self.default_value.clear();
+        }
+        if matches!(kind, AttributeType::Date { .. }) {
+            self.default_value.clear();
+        }
+        if matches!(kind, AttributeType::YesNo) && self.default_value.is_empty() {
+            self.default_value = "No".to_owned();
+        }
+        self.kind = kind;
     }
 
     /// Checks whether a value is valid for this definition.

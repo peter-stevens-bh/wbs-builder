@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::workspace::import::ImportStatus;
-use crate::model::{HierarchyCode, WorkBreakdownStructure};
+use crate::model::{AttributeType, HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
 use crate::ui::components::stdwidget_dialog::DialogAction;
@@ -176,7 +176,7 @@ fn child_settings_escape_does_not_cancel_the_attributes_draft() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::YesNo),
+        definitions_editor::Event::Kind(0, AttributeType::yes_no()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::OpenTypeSettings(0),
@@ -208,7 +208,7 @@ fn captured_child_settings_escape_reaches_editor_without_closing_parent() {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::YesNo),
+        definitions_editor::Event::Kind(0, AttributeType::yes_no()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::OpenTypeSettings(0),
@@ -426,8 +426,8 @@ fn number_settings_save_after_changing_new_yes_no_definition() {
     let mut app = App::new(|| {}, |_| {}, project);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     for kind in [
-        definitions_editor::DraftKind::YesNo,
-        definitions_editor::DraftKind::Number,
+        AttributeType::yes_no(),
+        AttributeType::number(),
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(
             definitions_editor::Event::Kind(0, kind),
@@ -458,7 +458,7 @@ fn number_settings_enter_navigates_and_control_enter_stages() {
     let mut app = App::new(|| {}, |_| {}, project);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Number),
+        definitions_editor::Event::Kind(0, AttributeType::number()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::OpenTypeSettings(0),
@@ -495,7 +495,7 @@ fn currency_settings_route_through_app_and_stage_before_commit() {
     let mut app = App::new(|| {}, |_| {}, project);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     for event in [
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Currency),
+        definitions_editor::Event::Kind(0, AttributeType::currency()),
         definitions_editor::Event::OpenTypeSettings(0),
         definitions_editor::Event::CurrencySettings(currency_settings::Event::Currency(
             currency_settings::CurrencyChoice(iso_currency::Currency::EUR),
@@ -554,7 +554,7 @@ fn choice_default_is_selected_after_changing_from_a_number() {
     let mut app = App::new(|| {}, |_| {}, project);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     for event in [
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Choice),
+        definitions_editor::Event::Kind(0, AttributeType::choice()),
         definitions_editor::Event::OpenTypeSettings(0),
         definitions_editor::Event::ChoiceSettings(choice_settings::Event::Choices(
             "Open, Done".into(),
@@ -587,7 +587,7 @@ fn boolean_settings_dialog_routes_through_application_and_saves() {
     let mut app = App::new(|| {}, |_| {}, project);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::YesNo),
+        definitions_editor::Event::Kind(0, AttributeType::yes_no()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::OpenTypeSettings(0),
@@ -1003,7 +1003,7 @@ fn dialog_feedback_distinguishes_save_cancel_and_failed_save() {
     let original = app.workspace.project.definitions.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Date),
+        definitions_editor::Event::Kind(0, AttributeType::date()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
@@ -2077,7 +2077,7 @@ fn resizing_saves_valid_inline_edits_and_preserves_invalid_drafts() {
         definitions_editor::Event::Name(2, "Count".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Integer),
+        definitions_editor::Event::Kind(2, AttributeType::integer()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
@@ -3007,7 +3007,7 @@ fn yes_no_checkbox_edits_and_undo_work_in_both_editors() {
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::YesNo),
+        definitions_editor::Event::Kind(0, AttributeType::yes_no()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
@@ -3098,7 +3098,7 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
     for event in [
         definitions_editor::Event::Insert,
         definitions_editor::Event::Name(2, "Status".into()),
-        definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Choice),
+        definitions_editor::Event::Kind(2, AttributeType::choice()),
         definitions_editor::Event::OpenTypeSettings(2),
         definitions_editor::Event::ChoiceSettings(choice_settings::Event::Choices(
             "Open, Done".into(),
@@ -3108,7 +3108,7 @@ fn choice_editors_clear_stage_and_undo_without_losing_invalid_drafts() {
         )),
         definitions_editor::Event::Insert,
         definitions_editor::Event::Name(3, "Amount".into()),
-        definitions_editor::Event::Kind(3, definitions_editor::DraftKind::Integer),
+        definitions_editor::Event::Kind(3, AttributeType::integer()),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
@@ -3249,7 +3249,7 @@ fn currency_values_work_in_both_editors_and_undo() {
     for event in [
         definitions_editor::Event::Insert,
         definitions_editor::Event::Name(2, "Cost".into()),
-        definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Currency),
+        definitions_editor::Event::Kind(2, AttributeType::currency()),
         definitions_editor::Event::Save,
     ] {
         let _ = app.update(Message::View(ViewEvent::Definition(event)));
@@ -3325,7 +3325,7 @@ fn number_values_work_in_both_editors_and_undo() {
         definitions_editor::Event::Name(2, "Amount".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Number),
+        definitions_editor::Event::Kind(2, AttributeType::number()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,
@@ -3456,7 +3456,7 @@ fn integer_editor_validates_bounds_and_undo_uses_normalized_value() {
         definitions_editor::Event::Name(2, "Count".into()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(2, definitions_editor::DraftKind::Integer),
+        definitions_editor::Event::Kind(2, AttributeType::integer()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::OpenTypeSettings(2),
@@ -3836,7 +3836,7 @@ fn rejected_definition_save_keeps_draft_until_cancelled() {
     let widths = app.workspace.table.column_widths.clone();
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
     let _ = app.update(Message::View(ViewEvent::Definition(
-        definitions_editor::Event::Kind(0, definitions_editor::DraftKind::Date),
+        definitions_editor::Event::Kind(0, AttributeType::date()),
     )));
     let _ = app.update(Message::View(ViewEvent::Definition(
         definitions_editor::Event::Save,

@@ -4,17 +4,19 @@ mod settings_dialog;
 
 use self::settings_dialog::SettingsDialog;
 use crate::model::{
-    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
-    DefinitionError,
+    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, DefinitionError,
 };
 #[cfg(test)]
 use crate::model::DateSettings;
+#[cfg(test)]
+use crate::model::CurrencyFormat;
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_currency_settings as currency_settings;
 use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_dialog;
+#[cfg(test)]
 use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
@@ -58,47 +60,8 @@ impl DraftRow {
         }
     }
 
-    fn kind(&self) -> DraftKind {
-        DraftKind::from(&self.definition.kind)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DraftKind {
-    Text,
-    YesNo,
-    Integer,
-    Number,
-    Currency,
-    Choice,
-    Date,
-}
-
-impl From<&AttributeType> for DraftKind {
-    fn from(kind: &AttributeType) -> Self {
-        match kind {
-            AttributeType::Text { .. } => Self::Text,
-            AttributeType::YesNo => Self::YesNo,
-            AttributeType::Integer { .. } => Self::Integer,
-            AttributeType::Number { .. } => Self::Number,
-            AttributeType::Currency { .. } => Self::Currency,
-            AttributeType::Choice { .. } => Self::Choice,
-            AttributeType::Date { .. } => Self::Date,
-        }
-    }
-}
-
-impl std::fmt::Display for DraftKind {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Text => "Text",
-            Self::YesNo => "Yes/No",
-            Self::Integer => "Integer",
-            Self::Number => "Number",
-            Self::Currency => "Currency",
-            Self::Choice => "Choice",
-            Self::Date => "Date",
-        })
+    fn kind(&self) -> AttributeType {
+        self.definition.kind.kind_only()
     }
 }
 
@@ -128,7 +91,7 @@ pub(crate) enum Event {
     Name(usize, String),
     NameBlur(AttributeId),
     Visible(usize, bool),
-    Kind(usize, DraftKind),
+    Kind(usize, AttributeType),
     Reorder(bool),
     DragStart(usize),
     Drop(usize),
@@ -271,91 +234,17 @@ impl State {
         Outcome::None
     }
 
-    fn update_date_settings_handler(&mut self, event: date_settings::Event) -> Outcome {
-        let SettingsDialog::Date(index, editor) = &mut self.active_settings else {
+    fn update_settings_handler(&mut self, event: Event) -> Outcome {
+        let Some((index, outcome)) = self.active_settings.update(event) else {
             return Outcome::None;
         };
-        let index = *index;
-        match editor.update(event) {
-            date_settings::Outcome::None => Outcome::None,
-            date_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
-            date_settings::Outcome::Cancel => self.finish_settings_cancel(index),
-            date_settings::Outcome::Save(definition) => self.finish_settings_save(index, definition),
-        }
-    }
-
-    fn update_integer_settings_handler(&mut self, event: integer_settings::Event) -> Outcome {
-        let SettingsDialog::Integer(index, editor) = &mut self.active_settings else {
-            return Outcome::None;
-        };
-        let index = *index;
-        match editor.update(event) {
-            integer_settings::Outcome::None => Outcome::None,
-            integer_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
-            integer_settings::Outcome::Cancel => self.finish_settings_cancel(index),
-            integer_settings::Outcome::Save(definition) => {
-                self.finish_settings_save(index, definition)
-            }
-        }
-    }
-
-    fn update_boolean_settings_handler(&mut self, event: boolean_settings::Event) -> Outcome {
-        let SettingsDialog::Boolean(index, editor) = &mut self.active_settings else {
-            return Outcome::None;
-        };
-        let index = *index;
-        match editor.update(event) {
-            boolean_settings::Outcome::None => Outcome::None,
-            boolean_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
-            boolean_settings::Outcome::Cancel => self.finish_settings_cancel(index),
-            boolean_settings::Outcome::Save(definition) => {
-                self.finish_settings_save(index, definition)
-            }
-        }
-    }
-
-    fn update_choice_settings_handler(&mut self, event: choice_settings::Event) -> Outcome {
-        let SettingsDialog::Choice(index, editor) = &mut self.active_settings else {
-            return Outcome::None;
-        };
-        let index = *index;
-        match editor.update(event) {
-            choice_settings::Outcome::None => Outcome::None,
-            choice_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
-            choice_settings::Outcome::Cancel => self.finish_settings_cancel(index),
-            choice_settings::Outcome::Save(definition) => {
-                self.finish_settings_save(index, definition)
-            }
-        }
-    }
-
-    fn update_number_settings_handler(&mut self, event: number_settings::Event) -> Outcome {
-        let SettingsDialog::Number(index, editor) = &mut self.active_settings else {
-            return Outcome::None;
-        };
-        let index = *index;
-        match editor.update(event) {
-            number_settings::Outcome::None => Outcome::None,
-            number_settings::Outcome::MoveFocus(reverse) => Outcome::MoveSettingsFocus(reverse),
-            number_settings::Outcome::Cancel => self.finish_settings_cancel(index),
-            number_settings::Outcome::Save(definition) => {
-                self.finish_settings_save(index, definition)
-            }
-        }
-    }
-
-    fn update_currency_settings_handler(&mut self, event: currency_settings::Event) -> Outcome {
-        let SettingsDialog::Currency(index, editor) = &mut self.active_settings else {
-            return Outcome::None;
-        };
-        let index = *index;
-        match editor.update(event) {
-            currency_settings::Outcome::None => Outcome::None,
-            currency_settings::Outcome::MoveFocus(reverse) => {
+        match outcome {
+            stdwidget_dialog::DialogOutcome::None => Outcome::None,
+            stdwidget_dialog::DialogOutcome::MoveFocus(reverse) => {
                 Outcome::MoveSettingsFocus(reverse)
             }
-            currency_settings::Outcome::Cancel => self.finish_settings_cancel(index),
-            currency_settings::Outcome::Save(definition) => {
+            stdwidget_dialog::DialogOutcome::Cancel => self.finish_settings_cancel(index),
+            stdwidget_dialog::DialogOutcome::Save(definition) => {
                 self.finish_settings_save(index, definition)
             }
         }
@@ -477,70 +366,11 @@ impl State {
         Outcome::None
     }
 
-    fn update_kind_handler(&mut self, index: usize, kind: DraftKind) -> Outcome {
+    fn update_kind_handler(&mut self, index: usize, kind: AttributeType) -> Outcome {
         if index >= self.rows.len() {
             return Outcome::None;
         }
-        let row = &mut self.rows[index];
-        let previous = row.kind();
-        if previous == DraftKind::YesNo
-            && matches!(
-                kind,
-                DraftKind::Integer | DraftKind::Number | DraftKind::Currency
-            )
-        {
-            match row.definition.default_value.trim().to_ascii_lowercase().as_str() {
-                "no" | "false" => row.definition.default_value = "0".to_owned(),
-                "yes" | "true" => row.definition.default_value = "1".to_owned(),
-                _ => {}
-            }
-        }
-        if kind == DraftKind::Choice
-            && matches!(
-                previous,
-                DraftKind::Integer | DraftKind::Number | DraftKind::Currency
-            )
-        {
-            row.definition.default_value.clear();
-        }
-        if kind == DraftKind::Date && previous != kind {
-            row.definition.default_value.clear();
-        }
-        if kind == DraftKind::YesNo
-            && previous != kind
-            && row.definition.default_value.is_empty()
-        {
-            row.definition.default_value = "No".to_owned();
-        }
-        if previous != kind {
-            row.definition.kind = match kind {
-                DraftKind::Text => AttributeType::Text {
-                    min_length: None,
-                    max_length: None,
-                },
-                DraftKind::YesNo => AttributeType::YesNo,
-                DraftKind::Integer => AttributeType::Integer {
-                    min: None,
-                    max: None,
-                },
-                DraftKind::Number => AttributeType::Number {
-                    precision: 2,
-                    min: None,
-                    max: None,
-                },
-                DraftKind::Currency => AttributeType::Currency {
-                    currency: iso_currency::Currency::USD,
-                    format: CurrencyFormat::Code,
-                    precision: 2,
-                },
-                DraftKind::Choice => AttributeType::Choice { choices: Vec::new() },
-                DraftKind::Date => AttributeType::Date {
-                    presentation: Default::default(),
-                    min: None,
-                    max: None,
-                },
-            };
-        }
+        self.rows[index].definition.change_type(kind);
         self.selected = Some(index);
         self.error = None;
         Outcome::None
@@ -690,29 +520,12 @@ impl State {
     }
 
     fn update_cancel_handler(&mut self) -> Outcome {
-        match &self.active_settings {
-            SettingsDialog::Date(..) => self.update_date_settings_handler(
-                date_settings::Event::Dialog(DialogAction::Cancel),
-            ),
-            SettingsDialog::Integer(..) => self.update_integer_settings_handler(
-                integer_settings::Event::Dialog(DialogAction::Cancel),
-            ),
-            SettingsDialog::Boolean(..) => self.update_boolean_settings_handler(
-                boolean_settings::Event::Dialog(DialogAction::Cancel),
-            ),
-            SettingsDialog::Choice(..) => self.update_choice_settings_handler(
-                choice_settings::Event::Dialog(DialogAction::Cancel),
-            ),
-            SettingsDialog::Number(..) => self.update_number_settings_handler(
-                number_settings::Event::Dialog(DialogAction::Cancel),
-            ),
-            SettingsDialog::Currency(..) => self.update_currency_settings_handler(
-                currency_settings::Event::Dialog(DialogAction::Cancel),
-            ),
-            SettingsDialog::Closed if self.confirming_removal.is_some() => {
-                self.update_cancel_remove_handler()
-            }
-            SettingsDialog::Closed => Outcome::Cancel,
+        if !matches!(self.active_settings, SettingsDialog::Closed) {
+            self.update_settings_handler(Event::Cancel)
+        } else if self.confirming_removal.is_some() {
+            self.update_cancel_remove_handler()
+        } else {
+            Outcome::Cancel
         }
     }
 }
@@ -784,12 +597,12 @@ impl DefinitionsEditor for State {
         }
         match event {
             Event::NameBlur(key) => self.update_name_blur_handler(key),
-            Event::DateSettings(event) => self.update_date_settings_handler(event),
-            Event::IntegerSettings(event) => self.update_integer_settings_handler(event),
-            Event::BooleanSettings(event) => self.update_boolean_settings_handler(event),
-            Event::ChoiceSettings(event) => self.update_choice_settings_handler(event),
-            Event::NumberSettings(event) => self.update_number_settings_handler(event),
-            Event::CurrencySettings(event) => self.update_currency_settings_handler(event),
+            event @ (Event::DateSettings(_)
+            | Event::IntegerSettings(_)
+            | Event::BooleanSettings(_)
+            | Event::ChoiceSettings(_)
+            | Event::NumberSettings(_)
+            | Event::CurrencySettings(_)) => self.update_settings_handler(event),
             Event::MoveFocus(reverse) => self.update_move_focus_handler(reverse),
             Event::ConfirmRemove => self.update_confirm_remove_handler(),
             Event::CancelRemove => self.update_cancel_remove_handler(),
@@ -853,7 +666,7 @@ fn panel(state: &State) -> Element<'static, Event> {
         definition_button(
             "Type settings", 14, [8, 12],
             state.selected
-                .filter(|index| matches!(state.rows[*index].kind(), DraftKind::Integer | DraftKind::YesNo | DraftKind::Choice | DraftKind::Number | DraftKind::Currency | DraftKind::Date))
+                .filter(|index| !matches!(state.rows[*index].definition.kind, AttributeType::Text { .. }))
                 .map(Event::OpenTypeSettings),
         ),
         scrollable(table)
@@ -1042,18 +855,10 @@ fn type_cell(row: DisplayRow) -> Element<'static, Event> {
 
 fn type_selector<Renderer: iced::advanced::text::Renderer + 'static>(
     index: usize,
-    kind: DraftKind,
+    kind: AttributeType,
 ) -> Element<'static, Event, iced::Theme, Renderer> {
     stdwidget_choice::focusable(
-        vec![
-            DraftKind::Text,
-            DraftKind::YesNo,
-            DraftKind::Integer,
-            DraftKind::Number,
-            DraftKind::Currency,
-            DraftKind::Choice,
-            DraftKind::Date,
-        ],
+        AttributeType::all().to_vec(),
         Some(kind),
         move |kind| Event::Kind(index, kind),
         None,
@@ -1064,13 +869,13 @@ fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
         DisplayRow::Definition { index, item, .. }
             if matches!(
-                item.kind(),
-                DraftKind::Integer
-                    | DraftKind::YesNo
-                    | DraftKind::Choice
-                    | DraftKind::Number
-                    | DraftKind::Currency
-                    | DraftKind::Date
+                item.definition.kind,
+                AttributeType::Integer { .. }
+                    | AttributeType::YesNo
+                    | AttributeType::Choice { .. }
+                    | AttributeType::Number { .. }
+                    | AttributeType::Currency { .. }
+                    | AttributeType::Date { .. }
             ) =>
         {
             stdwidget_dialog::focusable_control(
@@ -1148,16 +953,16 @@ mod tests {
         }
 
         for kind in [
-            DraftKind::YesNo,
-            DraftKind::Integer,
-            DraftKind::Choice,
-            DraftKind::Number,
-            DraftKind::Currency,
-            DraftKind::Date,
+            AttributeType::yes_no(),
+            AttributeType::integer(),
+            AttributeType::choice(),
+            AttributeType::number(),
+            AttributeType::currency(),
+            AttributeType::date(),
         ] {
             let mut state = State::new(&AttributeDefinitions::default());
             assert_eq!(state.active_settings.index(), None);
-            state.update(Event::Kind(0, kind));
+            state.update(Event::Kind(0, kind.clone()));
             assert!(matches!(
                 state.update(Event::OpenTypeSettings(0)),
                 Outcome::FocusControl(_)
@@ -1181,8 +986,8 @@ mod tests {
         definitions.insert_text(0, "Flag").unwrap();
         definitions.insert_text(1, "Count").unwrap();
         let mut state = State::new(&definitions);
-        state.update(Event::Kind(0, DraftKind::YesNo));
-        state.update(Event::Kind(1, DraftKind::Integer));
+        state.update(Event::Kind(0, AttributeType::yes_no()));
+        state.update(Event::Kind(1, AttributeType::integer()));
         state.update(Event::OpenTypeSettings(0));
         state.update(Event::BooleanSettings(boolean_settings::Event::Default(
             "Yes".into(),
@@ -1234,7 +1039,7 @@ mod tests {
         assert!(!row.name_touched);
         assert_eq!(row.name_error, None);
         assert!(row.definition.visible);
-        assert_eq!(row.kind(), DraftKind::Text);
+        assert_eq!(row.kind(), AttributeType::text());
         assert_eq!(state.initial_focus_index(), Some(0));
         assert!(definitions.as_slice().is_empty());
     }
@@ -1318,7 +1123,7 @@ mod tests {
         assert_eq!(row.definition.name, "");
         assert!(!row.name_touched);
         assert!(row.definition.visible);
-        assert_eq!(row.kind(), DraftKind::Text);
+        assert_eq!(row.kind(), AttributeType::text());
         assert_eq!(row.definition.default_value, "");
     }
 
@@ -1403,7 +1208,7 @@ mod tests {
         definitions.insert_text(0, "Flag").unwrap();
         let mut state = State::new(&definitions);
         state.update(Event::Name(0, String::new()));
-        state.update(Event::Kind(0, DraftKind::YesNo));
+        state.update(Event::Kind(0, AttributeType::yes_no()));
         state.update(Event::OpenTypeSettings(0));
         state.update(Event::NameBlur(state.rows[0].definition.id));
         assert!(matches!(state.active_settings, SettingsDialog::Boolean(..)));
@@ -1559,8 +1364,8 @@ mod tests {
         definitions.insert_text(0, "First").unwrap();
         definitions.insert_text(1, "Second").unwrap();
         let mut state = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        state.update(choose(type_selector(1, DraftKind::Text), 4));
-        assert_eq!(state.rows[1].kind(), DraftKind::Currency);
+        state.update(choose(type_selector(1, AttributeType::text()), 4));
+        assert_eq!(state.rows[1].kind(), AttributeType::currency());
         assert_eq!(state.selected, Some(1));
 
         state.update(Event::OpenTypeSettings(1));
@@ -1686,7 +1491,7 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         let id = definitions.insert_text(0, "Due").unwrap();
         let mut draft = State::new(&definitions);
-        draft.update(Event::Kind(0, DraftKind::Date));
+        draft.update(Event::Kind(0, AttributeType::date()));
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(0)),
             Outcome::FocusControl(date_settings::FORMAT_INPUT_ID)
@@ -1755,7 +1560,7 @@ mod tests {
             AttributeType::Date { .. }
         ));
         assert_eq!(saved.as_slice()[0].default_value, "");
-        assert_eq!(State::new(&saved).rows[0].kind(), DraftKind::Date);
+        assert_eq!(State::new(&saved).rows[0].kind(), AttributeType::date());
     }
 
     #[test]
@@ -1987,19 +1792,19 @@ mod tests {
     fn settings_keyboard_shortcuts_route_to_the_active_dialog() {
         use keyboard::{Key, Modifiers, key::Named};
         for kind in [
-            DraftKind::Integer,
-            DraftKind::Number,
-            DraftKind::Currency,
-            DraftKind::YesNo,
-            DraftKind::Choice,
-            DraftKind::Date,
+            AttributeType::integer(),
+            AttributeType::number(),
+            AttributeType::currency(),
+            AttributeType::yes_no(),
+            AttributeType::choice(),
+            AttributeType::date(),
         ] {
             let mut definitions = AttributeDefinitions::default();
             definitions.insert_text(0, "Value").unwrap();
             let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
-            draft.update(Event::Kind(0, kind));
+            draft.update(Event::Kind(0, kind.clone()));
             draft.update(Event::OpenTypeSettings(0));
-            if kind == DraftKind::Choice {
+            if kind == AttributeType::choice() {
                 draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
                     "Ready".into(),
                 )));
@@ -2032,24 +1837,24 @@ mod tests {
                 .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
                 .unwrap();
             assert!(matches!(
-                (kind, &save),
+                (&kind, &save),
                 (
-                    DraftKind::Integer,
+                    AttributeType::Integer { .. },
                     Event::IntegerSettings(integer_settings::Event::Dialog(DialogAction::Save))
                 ) | (
-                    DraftKind::Number,
+                    AttributeType::Number { .. },
                     Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Save))
                 ) | (
-                    DraftKind::Currency,
+                    AttributeType::Currency { .. },
                     Event::CurrencySettings(currency_settings::Event::Dialog(DialogAction::Save))
                 ) | (
-                    DraftKind::YesNo,
+                    AttributeType::YesNo,
                     Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Save))
                 ) | (
-                    DraftKind::Choice,
+                    AttributeType::Choice { .. },
                     Event::ChoiceSettings(choice_settings::Event::Dialog(DialogAction::Save))
                 ) | (
-                    DraftKind::Date,
+                    AttributeType::Date { .. },
                     Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save))
                 )
             ));
@@ -2062,24 +1867,24 @@ mod tests {
                 .key_event(&Key::Named(Named::Escape), Modifiers::empty())
                 .unwrap();
             assert!(matches!(
-                (kind, &cancel),
+                (&kind, &cancel),
                 (
-                    DraftKind::Integer,
+                    AttributeType::Integer { .. },
                     Event::IntegerSettings(integer_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
-                    DraftKind::Number,
+                    AttributeType::Number { .. },
                     Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
-                    DraftKind::Currency,
+                    AttributeType::Currency { .. },
                     Event::CurrencySettings(currency_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
-                    DraftKind::YesNo,
+                    AttributeType::YesNo,
                     Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
-                    DraftKind::Choice,
+                    AttributeType::Choice { .. },
                     Event::ChoiceSettings(choice_settings::Event::Dialog(DialogAction::Cancel))
                 ) | (
-                    DraftKind::Date,
+                    AttributeType::Date { .. },
                     Event::DateSettings(date_settings::Event::Dialog(DialogAction::Cancel))
                 )
             ));
@@ -2094,15 +1899,15 @@ mod tests {
     #[test]
     fn yes_no_defaults_convert_when_changing_to_numeric_types() {
         for (boolean, numeric) in [("No", "0"), ("Yes", "1"), ("", "")] {
-            for kind in [DraftKind::Integer, DraftKind::Number, DraftKind::Currency] {
+            for kind in [AttributeType::integer(), AttributeType::number(), AttributeType::currency()] {
                 let mut definitions = AttributeDefinitions::default();
                 definitions.insert_text(0, "Value").unwrap();
                 definitions.set_yes_no_settings(0, boolean.into()).unwrap();
                 let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
-                draft.update(Event::Kind(0, kind));
+                draft.update(Event::Kind(0, kind.clone()));
                 assert_eq!(draft.rows[0].definition.default_value, numeric);
                 match kind {
-                    DraftKind::Integer => {
+                    AttributeType::Integer { .. } => {
                         draft.update(Event::OpenTypeSettings(0));
                         assert!(matches!(
                             draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
@@ -2111,7 +1916,7 @@ mod tests {
                             Outcome::FocusName(0)
                         ));
                     }
-                    DraftKind::Number => {
+                    AttributeType::Number { .. } => {
                         draft.update(Event::OpenTypeSettings(0));
                         assert!(matches!(
                             draft.update(Event::NumberSettings(number_settings::Event::Dialog(
@@ -2120,13 +1925,13 @@ mod tests {
                             Outcome::FocusName(0)
                         ));
                     }
-                    DraftKind::Currency => {}
+                    AttributeType::Currency { .. } => {}
                     _ => unreachable!(),
                 }
                 let Outcome::Save(saved, _) = draft.update(Event::Save) else {
                     panic!("numeric default should save: {:?}", draft.error);
                 };
-                let expected = if numeric.is_empty() || kind == DraftKind::Integer {
+                let expected = if numeric.is_empty() || kind == AttributeType::integer() {
                     numeric.to_owned()
                 } else {
                     format!("{numeric}.00")
@@ -2145,7 +1950,7 @@ mod tests {
             .set_text_settings(0, None, None, "No".into())
             .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        draft.update(Event::Kind(0, DraftKind::Number));
+        draft.update(Event::Kind(0, AttributeType::number()));
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
             draft.update(Event::NumberSettings(number_settings::Event::Dialog(
@@ -2160,8 +1965,8 @@ mod tests {
             .set_text_settings(0, None, None, "invalid".into())
             .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        draft.update(Event::Kind(0, DraftKind::YesNo));
-        draft.update(Event::Kind(0, DraftKind::Integer));
+        draft.update(Event::Kind(0, AttributeType::yes_no()));
+        draft.update(Event::Kind(0, AttributeType::integer()));
         assert_eq!(draft.rows[0].definition.default_value, "invalid");
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
@@ -2178,7 +1983,7 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Status").unwrap();
         let mut draft = State::new(&definitions);
-        draft.update(Event::Kind(0, DraftKind::Choice));
+        draft.update(Event::Kind(0, AttributeType::choice()));
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(0)),
             Outcome::FocusControl("choice-settings-choices")
@@ -2271,7 +2076,7 @@ mod tests {
             .set_number_settings(0, 2, None, None, "4".into())
             .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        draft.update(Event::Kind(0, DraftKind::Choice));
+        draft.update(Event::Kind(0, AttributeType::choice()));
         assert_eq!(draft.rows[0].definition.default_value, "");
         draft.update(Event::OpenTypeSettings(0));
         draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
@@ -2295,7 +2100,7 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Cost").unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
-        draft.update(Event::Kind(0, DraftKind::Currency));
+        draft.update(Event::Kind(0, AttributeType::currency()));
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(0)),
             Outcome::FocusControl(currency_settings::CURRENCY_INPUT_ID)
@@ -2376,7 +2181,7 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Amount").unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("de-DE"));
-        draft.update(Event::Kind(0, DraftKind::Number));
+        draft.update(Event::Kind(0, AttributeType::number()));
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(0)),
             Outcome::FocusControl("number-settings-precision")
@@ -2470,7 +2275,7 @@ mod tests {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Amount").unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        draft.update(Event::Kind(0, DraftKind::Number));
+        draft.update(Event::Kind(0, AttributeType::number()));
         draft.update(Event::OpenTypeSettings(0));
         draft.update(Event::NumberSettings(number_settings::Event::Minimum(
             "not a number".into(),
