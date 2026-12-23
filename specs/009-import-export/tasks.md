@@ -41,7 +41,7 @@ identity restoration, and atomic candidate boundary required by all stories.
 
 ### Foundational tests
 
-- [ ] T006 Add the failing mixed-case native-extension test in
+- [X] T006 Add the failing mixed-case native-extension test in
   `src/persistence/format.rs`, including JSON, XML, YAML, YML, missing suffix,
   unsupported suffix, and `.json.bak`
 - [ ] T007 Add failing current/missing/malformed/unsupported schema-version tests
@@ -72,7 +72,7 @@ identity restoration, and atomic candidate boundary required by all stories.
 
 ### Foundational implementation
 
-- [ ] T019 Implement exact case-insensitive extension detection and logical YAML
+- [X] T019 Implement exact case-insensitive extension detection and logical YAML
   mapping in `src/persistence/format.rs`
 - [ ] T020 Define tagged DTOs, `CURRENT_SCHEMA_VERSION`, and strict unknown-field
   decoding policy in `src/persistence/document.rs`

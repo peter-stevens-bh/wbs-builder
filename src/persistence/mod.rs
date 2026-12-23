@@ -5,3 +5,5 @@ mod format;
 mod json;
 mod xml;
 mod yaml;
+
+pub use format::NativeFileFormat;
