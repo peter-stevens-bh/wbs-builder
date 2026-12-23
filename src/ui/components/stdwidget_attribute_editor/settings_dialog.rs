@@ -2,7 +2,7 @@
 
 use super::{
     Event, boolean_settings, choice_settings, currency_settings, date_settings, integer_settings,
-    number_settings, stdwidget_dialog,
+    number_settings, stdwidget_dialog, text_settings,
 };
 use iced::keyboard::{self, Key, key::Named};
 use iced::Task;
@@ -12,11 +12,12 @@ use stdwidget_dialog::DialogOutcome;
 #[derive(Debug, Clone)]
 /// Active child settings component for one attribute definition row.
 ///
-/// This enum is the adapter between the editor's parent [`Event`] and the six
+/// This enum is the adapter between the editor's parent [`Event`] and the seven
 /// typed settings components. Every successful child update returns the same
 /// normalized result type: a complete [`crate::model::AttributeDefinition`].
 pub(super) enum SettingsDialog {
     Closed,
+    Text(usize, text_settings::State),
     Integer(usize, integer_settings::State),
     Boolean(usize, boolean_settings::State),
     Choice(usize, choice_settings::State),
@@ -29,6 +30,7 @@ impl SettingsDialog {
     /// Builds the active child view and maps its local event into the parent.
     pub(super) fn view(&self) -> Option<iced::Element<'static, Event>> {
         match self {
+            Self::Text(_, editor) => Some(editor.view().map(Event::TextSettings)),
             Self::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
             Self::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
             Self::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
@@ -48,6 +50,7 @@ impl SettingsDialog {
         };
         Some(match self {
             Self::Closed => return None,
+            Self::Text(..) => Event::TextSettings(text_settings::Event::Dialog(action)),
             Self::Integer(..) => Event::IntegerSettings(integer_settings::Event::Dialog(action)),
             Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
             Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
@@ -65,6 +68,7 @@ impl SettingsDialog {
     /// Moves focus within the active child's scope.
     pub(super) fn move_focus(&self, reverse: bool) -> Task<Event> {
         match self {
+            Self::Text(..) => text_settings::move_focus(reverse).map(Event::TextSettings),
             Self::Integer(..) => integer_settings::move_focus(reverse).map(Event::IntegerSettings),
             Self::Boolean(..) => boolean_settings::move_focus(reverse).map(Event::BooleanSettings),
             Self::Choice(..) => choice_settings::move_focus(reverse).map(Event::ChoiceSettings),
@@ -84,6 +88,14 @@ impl SettingsDialog {
         event: Event,
     ) -> Option<(usize, DialogOutcome<crate::model::AttributeDefinition>)> {
         match self {
+            Self::Text(index, editor) => {
+                let event = match event {
+                    Event::TextSettings(event) => event,
+                    Event::Cancel => text_settings::Event::Dialog(DialogAction::Cancel),
+                    _ => return None,
+                };
+                Some((*index, editor.update(event)))
+            }
             Self::Integer(index, editor) => {
                 let event = match event {
                     Event::IntegerSettings(event) => event,
@@ -140,7 +152,8 @@ impl SettingsDialog {
     pub(super) fn index(&self) -> Option<usize> {
         match self {
             Self::Closed => None,
-            Self::Integer(index, _)
+            Self::Text(index, _)
+            | Self::Integer(index, _)
             | Self::Boolean(index, _)
             | Self::Choice(index, _)
             | Self::Number(index, _)

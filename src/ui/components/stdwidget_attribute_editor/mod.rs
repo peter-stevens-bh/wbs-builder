@@ -23,6 +23,7 @@ use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
+use crate::ui::components::stdwidget_text_settings as text_settings;
 use crate::ui::number_locale::NumberLocale;
 #[cfg(test)]
 use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
@@ -80,6 +81,7 @@ pub(crate) enum Event {
     CancelDrag,
     OpenTypeSettings(usize),
     MoveFocus(bool),
+    TextSettings(text_settings::Event),
     IntegerSettings(integer_settings::Event),
     BooleanSettings(boolean_settings::Event),
     ChoiceSettings(choice_settings::Event),
@@ -451,7 +453,11 @@ impl State {
                     SettingsDialog::Date(index, date_settings::State::new(row.definition.clone()));
                 date_settings::FORMAT_INPUT_ID
             }
-            AttributeType::Text { .. } => return Outcome::None,
+            AttributeType::Text { .. } => {
+                self.active_settings =
+                    SettingsDialog::Text(index, text_settings::State::new(row.definition.clone()));
+                text_settings::MINIMUM_INPUT_ID
+            }
         };
         self.selected = Some(index);
         self.menu = None;
@@ -560,6 +566,7 @@ impl DefinitionsEditor for State {
                 event,
                 Event::NameBlur(_)
                     | Event::Cancel
+                    | Event::TextSettings(_)
                     | Event::DateSettings(_)
                     | Event::IntegerSettings(_)
                     | Event::BooleanSettings(_)
@@ -584,7 +591,8 @@ impl DefinitionsEditor for State {
         }
         match event {
             Event::NameBlur(key) => self.update_name_blur_handler(key),
-            event @ (Event::DateSettings(_)
+            event @ (Event::TextSettings(_)
+            | Event::DateSettings(_)
             | Event::IntegerSettings(_)
             | Event::BooleanSettings(_)
             | Event::ChoiceSettings(_)

@@ -6,6 +6,7 @@ mod currency;
 mod date;
 mod integer;
 mod number;
+mod text;
 
 pub use boolean::{BooleanSettings, BooleanSettingsDraft, BooleanType};
 use choice::ChoiceSettingsError;
@@ -16,6 +17,7 @@ use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
 use number::NumberSettingsError;
 pub use number::{NumberSettings, NumberSettingsDraft, NumberType};
+pub use text::{TextSettings, TextSettingsDraft, TextType};
 
 use rust_decimal::Decimal;
 use std::collections::HashSet;
@@ -208,21 +210,20 @@ impl AttributeDefinitions {
             .definitions
             .get_mut(index)
             .ok_or_else(|| format!("Invalid attribute index {index}."))?;
-        if matches!((min_length, max_length), (Some(min), Some(max)) if min > max) {
-            return Err(format!(
-                "'{}': minimum length exceeds maximum length.",
-                definition.name
-            ));
-        }
-        let mut candidate = definition.clone();
-        candidate.kind = AttributeType::Text {
+        let mut text = TextType::default();
+        text.load_settings(TextSettings {
             min_length,
             max_length,
+            default_value,
+        })
+        .map_err(|error| format!("'{}': {error}", definition.name))?;
+        let settings = text.settings();
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::Text {
+            min_length: settings.min_length,
+            max_length: settings.max_length,
         };
-        candidate.default_value = default_value;
-        candidate
-            .validate_value(&candidate.default_value)
-            .map_err(|error| format!("'{}' default: {error}", candidate.name))?;
+        candidate.default_value = settings.default_value;
         *definition = candidate;
         Ok(())
     }
@@ -674,15 +675,7 @@ impl AttributeDefinition {
             AttributeType::Text {
                 min_length,
                 max_length,
-            } => {
-                let length = value.chars().count();
-                if min_length.is_some_and(|min| length < min) {
-                    return Err(format!("text length is less than {}.", min_length.unwrap()));
-                }
-                if max_length.is_some_and(|max| length > max) {
-                    return Err(format!("text length exceeds {}.", max_length.unwrap()));
-                }
-            }
+            } => return TextType::with_bounds(*min_length, *max_length).normalize_value(value),
             AttributeType::YesNo => return BooleanType::default().normalize_value(value),
             AttributeType::Date { min, max, .. } => {
                 return DateType::with_bounds(min.clone(), max.clone()).normalize_value(value);

@@ -16,5 +16,6 @@ pub(crate) mod stdwidget_integer_settings;
 pub(crate) mod stdwidget_menu_bar;
 pub(crate) mod stdwidget_number_settings;
 pub(crate) mod stdwidget_table;
+pub(crate) mod stdwidget_text_settings;
 pub(crate) mod stdwidget_value_editor;
 pub(crate) mod stdwidget_wbs_table;

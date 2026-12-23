@@ -1,7 +1,6 @@
 //! Composes the editor panel, table, confirmation dialog, and nested settings overlay.
 
 use super::{Event, State, row as row_view};
-use crate::model::AttributeType;
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_table::{TableOptions, stdwidget_table};
 use crate::ui::style::{DialogStyleExt, Style, TextStyleExt, control_style};
@@ -37,13 +36,7 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
             "Type settings",
             14,
             [8, 12],
-            state
-                .selected
-                .filter(|index| !matches!(
-                    state.rows[*index].definition.kind,
-                    AttributeType::Text { .. }
-                ))
-                .map(Event::OpenTypeSettings),
+            state.selected.map(Event::OpenTypeSettings),
         ),
         scrollable(table)
             .direction(scrollable::Direction::Both {

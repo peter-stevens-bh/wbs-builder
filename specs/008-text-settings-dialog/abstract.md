@@ -6,7 +6,7 @@
 
 **Feature Branch**: `008-text-settings-dialog`
 
-**Status**: Requirements and specification agreed; no unresolved blocking requirements
+**Status**: Ready for Implementation
 
 **Spec**: [spec.md](./spec.md)
 
@@ -18,9 +18,9 @@ Add a nested Text settings dialog to the Attribute Definitions editor. It opens 
 
 - [x] Requirements agreed
 - [x] Specification clarified
-- [ ] UX behavior specified
-- [ ] Plan created
-- [ ] Tasks created
+- [x] UX behavior specified
+- [x] Plan created
+- [x] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -48,14 +48,14 @@ Add a nested Text settings dialog to the Attribute Definitions editor. It opens 
 |------------------------|----------|---------|
 | Requirements agreed | User explicitly approved the complete scope on 2026-12-23 and requested repository initialization only. | pass |
 | Specification clarified | [spec.md](./spec.md) records approved actors, trigger, scope, preserved behavior, states, acceptance criteria, assumption, and deferrals; [requirements checklist](./checklists/requirements.md) passes 16/16 quality checks and no blocking clarification markers remain. | pass |
-| UX behavior specified | Not started. | not started |
-| Architecture planned | Not started. | not started |
-| Tasks created | Not started. | not started |
+| UX behavior specified | [plan.md](./plan.md), [research.md](./research.md), and [contracts/text-settings-dialog.md](./contracts/text-settings-dialog.md) record the child interaction and validation contract. | pass |
+| Architecture planned | [plan.md](./plan.md) and [data-model.md](./data-model.md) define the domain adapter, child component, parent routing, and verification boundary. | pass |
+| Tasks created | [tasks.md](./tasks.md) covers the Text model, child dialog, parent integration, focused tests, documentation, and platform verification with explicit prerequisites and data-model citations. | pass |
 | Implementation completed | Not started. | not started |
 | Integration verified | Not started. | not started |
 | Manual verification completed | Not started. | not started |
 
-**Next Gate**: UX behavior specification, only if the user requests continuation. This product-owner stage is complete and does not authorize downstream work.
+**Next Gate**: Execute `tasks.md` in dependency order, beginning with Phase 1 and the Phase 2 Text model foundation.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
