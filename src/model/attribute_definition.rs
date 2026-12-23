@@ -573,6 +573,9 @@ fn restore_definition(
                 max_length,
             })?;
             let settings = text.settings();
+            if !definition.default_value.is_empty() {
+                return Err("Text attributes cannot have a persisted default value.".into());
+            }
             let default_value = text.normalize_value(&definition.default_value)?;
             Ok((
                 AttributeType::Text {
@@ -962,7 +965,7 @@ mod tests {
                     max_length: Some(20),
                 },
                 visible: false,
-                default_value: "Default summary".into(),
+                default_value: String::new(),
             },
             AttributeDefinition {
                 id: flag_id,
@@ -990,7 +993,7 @@ mod tests {
                 max_length: Some(20),
             }
         );
-        assert_eq!(definitions.as_slice()[0].default_value, "Default summary");
+        assert_eq!(definitions.as_slice()[0].default_value, "");
         assert_eq!(definitions.as_slice()[1].default_value, "Yes");
     }
 
@@ -1075,9 +1078,9 @@ mod tests {
                         min_length: Some(1),
                         max_length: Some(3),
                     },
-                    "x",
+                    "",
                 ),
-                "x",
+                "",
             ),
             (definition(AttributeType::yes_no(), " true "), "Yes"),
             (
@@ -1139,6 +1142,13 @@ mod tests {
         }
 
         let invalid = [
+            definition(
+                AttributeType::Text {
+                    min_length: Some(1),
+                    max_length: Some(3),
+                },
+                "x",
+            ),
             definition(
                 AttributeType::Text {
                     min_length: Some(2),
