@@ -26,6 +26,7 @@ workflow.
 - [x] Tasks created
 - [x] User Story 1 Open workflow implemented and automated verification completed
 - [x] User Story 2 Save and Save As workflow implemented and automated verification completed
+- [x] User Story 3 unsaved-work protection implemented and automated verification completed
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -81,19 +82,22 @@ workflow.
 | AC-3 Save and Save As | Snapshot-to-encode-to-validate tests cover populated, definition-only, and empty projects through JSON, XML, and YAML; native temporary-file replacement and browser FSA/Blob adapters have focused tests. | pass (automated) |
 | AC-5 stable Save identity | Snapshot and reopen tests preserve ordered attribute-definition/work-package UUIDs, hierarchy preorder, settings, defaults, visibility, and values. | pass (automated) |
 | Save failure semantics | State, routing, and native I/O tests show failure/cancellation preserve the project, prior association, and dirty state; Blob handoff remains dirty. | pass (automated) |
+| T072-T089 unsaved protection | State-machine and workspace tests verify prompt-before-picker ordering, Save / Don't Save / Cancel, verified-only continuation, stale-result rejection, Blob handoff stop, inline-draft commit/retention, modal guards, focus, and Escape behavior. | pass (automated) |
+| AC-9 unsaved WBS before Open | Dirty state is produced at committed edit, insert, definition, workbook-import, and undo boundaries; dirty Open first presents Save / Don't Save / Cancel and no picker request exists until an approved path. | pass (automated) |
+| AC-10 continue after verified save | Only a matching verified Save/FSA completion clears dirty state and presents Continue Opening / Stop After Saving; Continue starts the picker and Stop retains the saved project. | pass (automated) |
+| AC-11 save cancellation or failure | Matching cancellation, failure, and Blob handoff terminate the pending Open, retain dirty state, and never present continuation. | pass (automated) |
 
-**Automated verification**: focused Save state/routing/helper tests, browser
-`node --test`, full library and binary tests, WebAssembly check, rustdoc,
-formatting, and `git diff --check` pass. Strict Clippy remains blocked by
+**Automated verification**: focused Open/Save and unsaved-work state/routing
+tests, dirty commit-boundary tests, browser `node --test`, full library and
+binary tests, WebAssembly check, rustdoc, formatting, and `git diff --check`
+pass. Strict Clippy remains blocked by
 pre-existing unrelated lints in `src/model/attribute_definition.rs` and its
 text-settings test; no Save-slice Clippy failure was reached.
 
 **Manual verification pending**: native `rfd` Open/Save/Save As interaction and
-browser Open/FSA/Blob behavior in actual platform UI. Dirty Open prompts and
-dirty-state edit integration remain intentionally outside the User Story 2
-increment.
+browser Open/FSA/Blob behavior and the dirty Open prompts in actual platform UI.
 
-**Next Gate**: User Story 3 dirty Open protection.
+**Next Gate**: polish and cross-cutting verification tasks T090-T102.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate

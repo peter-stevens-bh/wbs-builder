@@ -196,6 +196,12 @@ fn shell(
     if let Some(dialog) = workspace.native_file.browser_save_as() {
         layers = layers.push(browser_save_as_panel(dialog));
     }
+    if let Some(prompt) = workspace.native_file.open_prompt() {
+        layers = layers.push(match prompt {
+            workspace::native_file::OpenPrompt::SaveBeforeOpen => dirty_open_panel(),
+            workspace::native_file::OpenPrompt::ContinueAfterSave => continue_open_panel(),
+        });
+    }
     if let Some(draft) = &workspace.definitions_draft {
         layers = layers.push(modal_overlay(
             stdwidget_attribute_editor::AttributeEditorView::new(draft)
@@ -361,6 +367,69 @@ fn browser_save_as_panel(
         Style::DIALOG_INFO_HEIGHT,
         content,
         row![save, cancel].spacing(8),
+    ))
+}
+
+fn dirty_open_panel() -> Element<'static, Event> {
+    modal_overlay(stdwidget_dialog::panel(
+        stdwidget_dialog::DIRTY_OPEN_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        column![
+            text("Save changes before opening?")
+                .size(25)
+                .color(Style::INK),
+            text("The current WBS has unsaved changes.")
+                .size(15)
+                .color(Style::MUTED),
+        ]
+        .spacing(Style::DIALOG_SECTION_SPACING),
+        row![
+            stdwidget_dialog::action(
+                "Save",
+                Event::NativeFile(workspace::native_file::Event::SaveBeforeOpen),
+                true,
+            ),
+            stdwidget_dialog::action(
+                "Don't Save",
+                Event::NativeFile(workspace::native_file::Event::DoNotSaveBeforeOpen),
+                false,
+            ),
+            stdwidget_dialog::action(
+                "Cancel",
+                Event::NativeFile(workspace::native_file::Event::CancelOpen),
+                false,
+            ),
+        ]
+        .spacing(8),
+    ))
+}
+
+fn continue_open_panel() -> Element<'static, Event> {
+    modal_overlay(stdwidget_dialog::panel(
+        stdwidget_dialog::CONTINUE_OPEN_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        column![
+            text("File saved").size(25).color(Style::INK),
+            text("Continue opening another WBS?")
+                .size(15)
+                .color(Style::MUTED),
+        ]
+        .spacing(Style::DIALOG_SECTION_SPACING),
+        row![
+            stdwidget_dialog::action(
+                "Continue Opening",
+                Event::NativeFile(workspace::native_file::Event::ContinueOpening),
+                true,
+            ),
+            stdwidget_dialog::action(
+                "Stop After Saving",
+                Event::NativeFile(workspace::native_file::Event::StopAfterSaving),
+                false,
+            ),
+        ]
+        .spacing(8),
     ))
 }
 

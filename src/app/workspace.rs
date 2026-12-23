@@ -124,6 +124,38 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> ActionOutcome {
+        if let Some(prompt) = self.native_file.open_prompt() {
+            use keyboard::key::Named;
+            let task = match key.as_ref() {
+                keyboard::Key::Named(Named::Escape) => {
+                    self.update(Message::NativeFile(match prompt {
+                        native_file::OpenPrompt::SaveBeforeOpen => native_file::Event::CancelOpen,
+                        native_file::OpenPrompt::ContinueAfterSave => {
+                            native_file::Event::StopAfterSaving
+                        }
+                    }))
+                }
+                keyboard::Key::Named(
+                    Named::Tab | Named::ArrowUp | Named::ArrowDown | Named::Enter,
+                ) => {
+                    let reverse = modifiers.shift()
+                        || matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowUp));
+                    crate::ui::components::stdwidget_dialog::move_focus(
+                        match prompt {
+                            native_file::OpenPrompt::SaveBeforeOpen => {
+                                crate::ui::components::stdwidget_dialog::DIRTY_OPEN_SCOPE
+                            }
+                            native_file::OpenPrompt::ContinueAfterSave => {
+                                crate::ui::components::stdwidget_dialog::CONTINUE_OPEN_SCOPE
+                            }
+                        },
+                        reverse,
+                    )
+                }
+                _ => Task::none(),
+            };
+            return ActionOutcome::Handled(task);
+        }
         if self.native_file.browser_save_as().is_some() {
             use keyboard::key::Named;
             let task = match key.as_ref() {
@@ -279,6 +311,9 @@ impl WorkspaceState {
             return ActionOutcome::Handled(Task::done(Message::OpenImport));
         }
         if action == Action::Execute(CommandId::Open) {
+            if self.value_editor.draft.is_some() && !self.commit_attribute() {
+                return ActionOutcome::Handled(Task::none());
+            }
             return ActionOutcome::Handled(Task::done(Message::NativeFile(
                 native_file::Event::Open,
             )));
@@ -392,11 +427,23 @@ impl WorkspaceState {
     }
 
     fn start_native_open(&mut self) -> Task<Message> {
+        if self.value_editor.draft.is_some() && !self.commit_attribute() {
+            return Task::none();
+        }
         if !self.can_open_native_file() {
             return Task::none();
         }
         let Some(request) = self.native_file.start_open() else {
-            return Task::none();
+            return if self.native_file.open_prompt().is_some() {
+                self.shell.menu.open_menu = None;
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                (self.sync_focus)(self.shell);
+                crate::ui::components::stdwidget_dialog::focus_first(
+                    crate::ui::components::stdwidget_dialog::DIRTY_OPEN_SCOPE,
+                )
+            } else {
+                Task::none()
+            };
         };
         self.shell.menu.open_menu = None;
         self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
@@ -405,6 +452,10 @@ impl WorkspaceState {
     }
 
     fn start_native_save(&mut self, intent: native_file::SaveIntent) -> Task<Message> {
+        if self.value_editor.draft.is_some() && !self.commit_attribute() {
+            self.native_file.cancel_open();
+            return Task::none();
+        }
         if !self.can_open_native_file() {
             return Task::none();
         }
@@ -454,13 +505,23 @@ impl WorkspaceState {
         match completion {
             native_file::SaveCompletion::Verified(_) => {
                 self.dialog_feedback = Some("File saved.");
-                Task::none()
+                if self.native_file.open_prompt().is_some() {
+                    crate::ui::components::stdwidget_dialog::focus_first(
+                        crate::ui::components::stdwidget_dialog::CONTINUE_OPEN_SCOPE,
+                    )
+                } else {
+                    Task::none()
+                }
             }
             native_file::SaveCompletion::HandedOff => {
                 self.dialog_feedback = Some("Download handed to the browser.");
-                Task::none()
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
             }
-            native_file::SaveCompletion::Cancelled => Task::none(),
+            native_file::SaveCompletion::Cancelled => {
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
+            }
             native_file::SaveCompletion::Failed(_) => {
                 crate::ui::components::stdwidget_dialog::focus_first(
                     crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
@@ -502,6 +563,11 @@ impl WorkspaceState {
             }
             Err(_) => Task::none(),
         }
+    }
+
+    fn restore_file_menu_focus(&self) -> Task<Message> {
+        (self.sync_focus)(self.shell);
+        iced::widget::operation::focus(crate::ui::components::stdwidget_menu_bar::FILE_MENU_ID)
     }
 
     fn complete_native_decode(
@@ -712,6 +778,35 @@ impl Workspace for WorkspaceState {
                 }
             }
             Message::NativeFile(native_file::Event::Open) => self.start_native_open(),
+            Message::NativeFile(native_file::Event::SaveBeforeOpen) => {
+                if self.native_file.save_before_open() {
+                    self.start_native_save(native_file::SaveIntent::Save)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::NativeFile(native_file::Event::DoNotSaveBeforeOpen) => {
+                let Some(request) = self.native_file.do_not_save_before_open() else {
+                    return Task::none();
+                };
+                native_file::pick_task(request).map(Message::NativeFile)
+            }
+            Message::NativeFile(native_file::Event::CancelOpen) => {
+                self.native_file.cancel_open();
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
+            }
+            Message::NativeFile(native_file::Event::ContinueOpening) => {
+                let Some(request) = self.native_file.continue_opening() else {
+                    return Task::none();
+                };
+                native_file::pick_task(request).map(Message::NativeFile)
+            }
+            Message::NativeFile(native_file::Event::StopAfterSaving) => {
+                self.native_file.stop_after_saving();
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
+            }
             Message::NativeFile(native_file::Event::Save) => {
                 self.start_native_save(native_file::SaveIntent::Save)
             }
@@ -745,6 +840,8 @@ impl Workspace for WorkspaceState {
             Message::NativeFile(native_file::Event::CancelBrowserSaveAs) => {
                 if let Some(request) = self.native_file.cancel_browser_save_as() {
                     let _ = request;
+                    self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                    return self.restore_file_menu_focus();
                 }
                 Task::none()
             }
@@ -752,7 +849,9 @@ impl Workspace for WorkspaceState {
                 self.native_file.close_error();
                 self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
                 (self.sync_focus)(self.shell);
-                Task::none()
+                iced::widget::operation::focus(
+                    crate::ui::components::stdwidget_menu_bar::FILE_MENU_ID,
+                )
             }
             Message::PollNativeFile => {
                 if let Some((request, result)) = crate::startup::take_native_file_result() {
@@ -795,16 +894,21 @@ impl Workspace for WorkspaceState {
         removed: &[AttributeId],
     ) -> Result<(), String> {
         let old = self.project.definitions.clone();
+        let old_wbs = self.project.wbs.clone();
         self.project.apply_definitions(definitions, removed)?;
         if self.project.wbs.is_some() {
             self.table
                 .apply_definitions(&old, &self.project.definitions);
+        }
+        if old != self.project.definitions || old_wbs != self.project.wbs {
+            self.native_file.mark_dirty();
         }
         Ok(())
     }
 
     fn import(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String> {
         self.project.import(wbs)?;
+        self.native_file.workbook_imported();
         self.value_editor.clear_undo();
         self.table
             .reset(self.project.wbs.as_ref().expect("imported WBS exists"));
@@ -837,6 +941,7 @@ impl Workspace for WorkspaceState {
             return Err("Finish the current editor before inserting a row.".to_owned());
         }
         self.table.selected = Some(self.project.insert_row(code, parent, pending.as_ref())?);
+        self.native_file.mark_dirty();
         Ok(())
     }
 
@@ -847,7 +952,12 @@ impl Workspace for WorkspaceState {
             .as_ref()
             .ok_or("No attribute editor is open.")?;
         let edit = project_edit(editor.canonical(&self.project.definitions)?);
-        self.project.save_edit(&edit)
+        let before = self.project.wbs.clone();
+        self.project.save_edit(&edit)?;
+        if before != self.project.wbs {
+            self.native_file.mark_dirty();
+        }
+        Ok(())
     }
 
     fn can_undo(&self) -> bool {
@@ -862,7 +972,11 @@ impl Workspace for WorkspaceState {
         if self.value_editor.draft.is_some() {
             return Ok(self.value_editor.undo());
         }
-        self.project.undo()
+        let undone = self.project.undo()?;
+        if undone {
+            self.native_file.mark_dirty();
+        }
+        Ok(undone)
     }
 }
 

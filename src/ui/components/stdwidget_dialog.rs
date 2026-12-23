@@ -18,6 +18,8 @@ pub(crate) const CONFIRM_SCOPE: &str = "confirm-removal-dialog";
 pub(crate) const PACKAGE_SCOPE: &str = "package-dialog";
 pub(crate) const NATIVE_OPEN_ERROR_SCOPE: &str = "native-open-error-dialog";
 pub(crate) const BROWSER_SAVE_AS_SCOPE: &str = "browser-save-as-dialog";
+pub(crate) const DIRTY_OPEN_SCOPE: &str = "dirty-open-dialog";
+pub(crate) const CONTINUE_OPEN_SCOPE: &str = "continue-open-dialog";
 pub(crate) const NO_ACTIVE_INPUT_ID: &str = "no-active-input";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

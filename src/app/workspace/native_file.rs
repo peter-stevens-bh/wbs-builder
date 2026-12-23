@@ -17,6 +17,12 @@ pub(crate) enum OpenPhase {
     Decoding,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OpenPrompt {
+    SaveBeforeOpen,
+    ContinueAfterSave,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FileAssociation {
     #[cfg(not(target_arch = "wasm32"))]
@@ -141,6 +147,11 @@ pub(crate) struct DecodedDocument {
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Open,
+    SaveBeforeOpen,
+    DoNotSaveBeforeOpen,
+    CancelOpen,
+    ContinueOpening,
+    StopAfterSaving,
     Save,
     SaveAs,
     PickerCompleted(u64, Result<SelectedFile, NativeFileError>),
@@ -207,6 +218,8 @@ pub(crate) struct State {
     format: Option<NativeFileFormat>,
     display_name: Option<String>,
     dirty: bool,
+    open_prompt: Option<OpenPrompt>,
+    open_pending_after_save: bool,
     browser_save_as: Option<BrowserSaveAs>,
     #[cfg(test)]
     active_save_start: Option<SaveStart>,
@@ -214,10 +227,60 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn start_open(&mut self) -> Option<u64> {
-        if self.dirty || self.active_request.is_some() || self.error.is_some() {
+        if self.active_request.is_some()
+            || self.error.is_some()
+            || self.open_prompt.is_some()
+            || self.browser_save_as.is_some()
+        {
+            return None;
+        }
+        if self.dirty {
+            self.open_prompt = Some(OpenPrompt::SaveBeforeOpen);
             return None;
         }
         self.start_request()
+    }
+
+    pub(crate) fn save_before_open(&mut self) -> bool {
+        if self.open_prompt != Some(OpenPrompt::SaveBeforeOpen) {
+            return false;
+        }
+        self.open_prompt = None;
+        self.open_pending_after_save = true;
+        true
+    }
+
+    pub(crate) fn do_not_save_before_open(&mut self) -> Option<u64> {
+        if self.open_prompt != Some(OpenPrompt::SaveBeforeOpen) {
+            return None;
+        }
+        self.open_prompt = None;
+        self.start_request()
+    }
+
+    pub(crate) fn cancel_open(&mut self) -> bool {
+        if self.open_prompt != Some(OpenPrompt::SaveBeforeOpen) {
+            return false;
+        }
+        self.open_prompt = None;
+        self.open_pending_after_save = false;
+        true
+    }
+
+    pub(crate) fn continue_opening(&mut self) -> Option<u64> {
+        if self.open_prompt != Some(OpenPrompt::ContinueAfterSave) {
+            return None;
+        }
+        self.open_prompt = None;
+        self.start_request()
+    }
+
+    pub(crate) fn stop_after_saving(&mut self) -> bool {
+        if self.open_prompt != Some(OpenPrompt::ContinueAfterSave) {
+            return false;
+        }
+        self.open_prompt = None;
+        true
     }
 
     fn start_request(&mut self) -> Option<u64> {
@@ -294,7 +357,11 @@ impl State {
     }
 
     pub(crate) fn start_save(&mut self, intent: SaveIntent) -> Option<(u64, SaveStart)> {
-        if self.active_request.is_some() || self.error.is_some() {
+        if self.active_request.is_some()
+            || self.error.is_some()
+            || self.open_prompt.is_some()
+            || self.browser_save_as.is_some()
+        {
             return None;
         }
         let request = self.next_request_id();
@@ -404,7 +471,11 @@ impl State {
             self.display_name = Some(association.display_name());
             self.association = Some(association.clone());
             self.dirty = false;
+            if self.open_pending_after_save {
+                self.open_prompt = Some(OpenPrompt::ContinueAfterSave);
+            }
         }
+        self.open_pending_after_save = false;
         if let SaveCompletion::Failed(error) = &completion {
             self.error = Some(error.to_string());
             self.error_operation = Some(ErrorOperation::Save);
@@ -421,6 +492,7 @@ impl State {
         self.phase = OpenPhase::Idle;
         self.save_phase = SavePhase::Idle;
         self.browser_save_as = None;
+        self.open_pending_after_save = false;
         self.error = (!matches!(error, NativeFileError::Cancelled)).then(|| error.to_string());
         self.error_operation = self.error.as_ref().map(|_| operation);
         #[cfg(test)]
@@ -462,7 +534,22 @@ impl State {
     }
 
     pub(crate) const fn is_active(&self) -> bool {
-        self.active_request.is_some()
+        self.active_request.is_some() || self.open_prompt.is_some()
+    }
+
+    pub(crate) const fn open_prompt(&self) -> Option<OpenPrompt> {
+        self.open_prompt
+    }
+
+    pub(crate) const fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    pub(crate) fn workbook_imported(&mut self) {
+        self.association = None;
+        self.format = None;
+        self.display_name = None;
+        self.dirty = true;
     }
 
     #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -683,8 +770,8 @@ mod tests {
     };
 
     use super::{
-        FileAssociation, OpenCandidate, OpenPhase, SaveCompletion, SaveIntent, SaveStart,
-        SelectedFile, State,
+        FileAssociation, OpenCandidate, OpenPhase, OpenPrompt, SaveCompletion, SaveIntent,
+        SaveStart, SelectedFile, State,
     };
 
     fn empty_candidate() -> ProjectCandidate {
@@ -924,5 +1011,76 @@ mod tests {
         assert!(state.dirty());
         assert_eq!(state.active_request(), None);
         assert_ne!(request, 0);
+    }
+
+    #[test]
+    fn dirty_open_waits_for_explicit_prompt_choice_before_picker() {
+        let mut state = State::default();
+        state.set_dirty_for_test();
+
+        assert!(state.start_open().is_none());
+        assert_eq!(state.open_prompt(), Some(OpenPrompt::SaveBeforeOpen));
+        assert!(state.active_request().is_none());
+
+        let request = state.do_not_save_before_open().expect("Open now starts");
+        assert_eq!(state.phase(), OpenPhase::Picking);
+        assert!(state.open_prompt().is_none());
+        assert!(request > 0);
+
+        let mut cancelled = State::default();
+        cancelled.set_dirty_for_test();
+        cancelled.start_open();
+        cancelled.cancel_open();
+        assert!(cancelled.open_prompt().is_none());
+        assert!(!cancelled.is_active());
+        assert!(cancelled.dirty());
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn verified_save_alone_offers_continue_or_stop_for_pending_open() {
+        for continue_opening in [false, true] {
+            let mut state = State::default();
+            state.set_dirty_for_test();
+            state.start_open();
+            state.save_before_open();
+            let request = state.start_save(SaveIntent::Save).unwrap().0;
+            let association =
+                FileAssociation::native(PathBuf::from("saved.json"), NativeFileFormat::Json);
+            state
+                .save_completed(request, SaveCompletion::Verified(association))
+                .unwrap();
+            assert_eq!(state.open_prompt(), Some(OpenPrompt::ContinueAfterSave));
+            assert!(!state.dirty());
+
+            if continue_opening {
+                let request = state.continue_opening().expect("picker starts");
+                assert_eq!(state.phase(), OpenPhase::Picking);
+                assert!(request > 0);
+            } else {
+                state.stop_after_saving();
+                assert!(state.open_prompt().is_none());
+                assert!(!state.is_active());
+            }
+        }
+    }
+
+    #[test]
+    fn unverified_save_stops_pending_open_and_preserves_dirty_state() {
+        for completion in [
+            SaveCompletion::Cancelled,
+            SaveCompletion::HandedOff,
+            SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+        ] {
+            let mut state = State::default();
+            state.set_dirty_for_test();
+            state.start_open();
+            state.save_before_open();
+            let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+            state.save_completed(request, completion).unwrap();
+            assert!(state.open_prompt().is_none());
+            assert!(!state.is_active() || state.error().is_some());
+            assert!(state.dirty());
+        }
     }
 }

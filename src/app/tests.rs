@@ -79,6 +79,11 @@ fn valid_open_completion_commits_once_and_resets_dependent_ui() {
         let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
             NativeFileEvent::Open,
         )));
+        if app.workspace.native_file.open_prompt().is_some() {
+            let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                NativeFileEvent::DoNotSaveBeforeOpen,
+            )));
+        }
         app.workspace
             .native_file
             .active_request()
@@ -133,6 +138,7 @@ fn valid_open_completion_commits_once_and_resets_dependent_ui() {
     assert_eq!(app.workspace.dialog_feedback, None);
     assert!(!app.workspace.can_undo());
     assert_eq!(app.workspace.native_file.active_request(), None);
+    assert!(!app.workspace.native_file.dirty());
 }
 
 #[test]
@@ -171,6 +177,11 @@ fn open_cancel_read_and_parse_failures_preserve_project_and_undo() {
         let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
             NativeFileEvent::Open,
         )));
+        if app.workspace.native_file.open_prompt().is_some() {
+            let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                NativeFileEvent::DoNotSaveBeforeOpen,
+            )));
+        }
         let request = app.workspace.native_file.active_request().unwrap();
         match outcome {
             0 => {
@@ -382,6 +393,11 @@ fn active_open_blocks_concurrent_project_edit_import_and_undo() {
     let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
         NativeFileEvent::Open,
     )));
+    if app.workspace.native_file.open_prompt().is_some() {
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::DoNotSaveBeforeOpen,
+        )));
+    }
     assert!(app.workspace.native_file.is_active());
     let _ = app.update(Message::Workspace(workspace::Message::Undo));
     let _ = app.update(Message::Workspace(workspace::Message::OpenImport));
@@ -393,6 +409,227 @@ fn active_open_blocks_concurrent_project_edit_import_and_undo() {
     assert!(app.workspace.project.can_undo());
     assert_eq!(app.workspace.project.wbs, project);
     assert_eq!(app.workspace.project.definitions, definitions);
+}
+
+#[test]
+fn committed_edit_makes_open_prompt_before_picker_and_escape_cancels() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("Unsaved change".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+
+    assert!(app.workspace.native_file.dirty());
+    let prompt_focus = app.update(Message::Workspace(workspace::Message::NativeFile(
+        crate::app::workspace::native_file::Event::Open,
+    )));
+    assert!(prompt_focus.units() >= 2);
+    assert_eq!(
+        app.workspace.native_file.open_prompt(),
+        Some(crate::app::workspace::native_file::OpenPrompt::SaveBeforeOpen)
+    );
+    assert!(app.workspace.native_file.active_request().is_none());
+
+    let escape = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::default(),
+    );
+    assert!(escape.units() >= 1);
+    assert!(app.workspace.native_file.open_prompt().is_none());
+    assert!(app.workspace.native_file.dirty());
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        crate::app::workspace::native_file::Event::Open,
+    )));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        crate::app::workspace::native_file::Event::DoNotSaveBeforeOpen,
+    )));
+    assert!(app.workspace.native_file.active_request().is_some());
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn edit_insert_undo_import_and_verified_save_update_dirty_at_commit_boundaries() {
+    use crate::app::workspace::native_file::{FileAssociation, SaveCompletion, SaveIntent};
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    let mut app = attribute_app();
+    assert!(app.workspace.native_file.dirty());
+    app.workspace
+        .native_file
+        .associate_for_test(PathBuf::from("imported.xlsx"), NativeFileFormat::Json);
+    let replacement = app.workspace.project.wbs.clone().unwrap();
+    app.workspace.apply_imported_wbs(replacement).unwrap();
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.association().is_none());
+
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::SaveAs)
+        .unwrap()
+        .0;
+    let saved = FileAssociation::native(PathBuf::from("saved.json"), NativeFileFormat::Json);
+    app.workspace
+        .native_file
+        .save_completed(request, SaveCompletion::Verified(saved))
+        .unwrap();
+    assert!(!app.workspace.native_file.dirty());
+
+    app.workspace.table.selected = Some(HierarchyCode::parse("1.2").unwrap());
+    Workspace::insert_row(&mut app.workspace, true).unwrap();
+    assert!(app.workspace.native_file.dirty());
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::Save)
+        .unwrap()
+        .0;
+    app.workspace
+        .native_file
+        .save_completed(
+            request,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("saved.json"),
+                NativeFileFormat::Json,
+            )),
+        )
+        .unwrap();
+    assert!(!app.workspace.native_file.dirty());
+
+    let root = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    app.workspace.set_attribute_editor(AttributeEditor {
+        target: AttributeTarget::Existing {
+            code: root,
+            name: "Abstract".into(),
+        },
+        value: "Changed for undo".into(),
+    });
+    let _ = app.workspace.save_attribute();
+    assert!(app.workspace.native_file.dirty());
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::Save)
+        .unwrap()
+        .0;
+    app.workspace
+        .native_file
+        .save_completed(
+            request,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("saved.json"),
+                NativeFileFormat::Json,
+            )),
+        )
+        .unwrap();
+    assert!(Workspace::undo(&mut app.workspace).unwrap());
+    assert!(app.workspace.native_file.dirty());
+}
+
+#[test]
+fn invalid_inline_draft_blocks_open_and_save_without_being_discarded() {
+    let mut app = attribute_app();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Insert,
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Name(2, "Count".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(2, AttributeType::integer()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Count"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("not a boolean".into()),
+    )));
+
+    for event in [
+        crate::app::workspace::native_file::Event::Open,
+        crate::app::workspace::native_file::Event::Save,
+    ] {
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(event)));
+        assert!(app.workspace.value_editor.draft.is_some());
+        assert!(app.workspace.native_file.active_request().is_none());
+        assert!(app.workspace.native_file.open_prompt().is_none());
+        assert!(app.workspace.native_file.dirty());
+    }
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn stale_completions_do_not_cross_dirty_save_open_prompts() {
+    use crate::app::workspace::native_file::{
+        Event as NativeFileEvent, FileAssociation, SaveCompletion,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    let mut app = attribute_app();
+    app.workspace.native_file.set_dirty_for_test();
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Open,
+    )));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveBeforeOpen,
+    )));
+    let request = app.workspace.native_file.active_request().unwrap();
+    let stale = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(
+            request + 1,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("stale.json"),
+                NativeFileFormat::Json,
+            )),
+        ),
+    )));
+    assert_eq!(stale.units(), 0);
+    assert!(app.workspace.native_file.open_prompt().is_none());
+    assert!(app.workspace.native_file.dirty());
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(
+            request,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("saved.json"),
+                NativeFileFormat::Json,
+            )),
+        ),
+    )));
+    assert_eq!(
+        app.workspace.native_file.open_prompt(),
+        Some(crate::app::workspace::native_file::OpenPrompt::ContinueAfterSave)
+    );
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(request, SaveCompletion::Cancelled),
+    )));
+    assert_eq!(
+        app.workspace.native_file.open_prompt(),
+        Some(crate::app::workspace::native_file::OpenPrompt::ContinueAfterSave)
+    );
 }
 
 #[test]

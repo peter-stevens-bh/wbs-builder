@@ -251,52 +251,52 @@ cancel, failure, stale result, or Blob handoff preserves the unsaved project.
 
 ### Tests for User Story 3
 
-- [ ] T072 [US3] Add failing dirty-Open prompt-before-picker and
+- [X] T072 [US3] Add failing dirty-Open prompt-before-picker and
   Don't Save/Cancel tests in `src/app/workspace/native_file.rs`
-- [ ] T073 [P] [US3] Add failing verified-Save/Continue/Stop transition tests in
+- [X] T073 [P] [US3] Add failing verified-Save/Continue/Stop transition tests in
   `src/app/workspace/native_file.rs`
-- [ ] T074 [P] [US3] Add failing save-cancel/failure/handoff-stops-Open tests in
+- [X] T074 [P] [US3] Add failing save-cancel/failure/handoff-stops-Open tests in
   `src/app/workspace/native_file.rs`
-- [ ] T075 [P] [US3] Add failing dirty-state commit-boundary tests for edit,
+- [X] T075 [P] [US3] Add failing dirty-state commit-boundary tests for edit,
   insert, definition save, Excel Import, undo, and native replacement in
   `src/app/tests.rs`
-- [ ] T076 [P] [US3] Add failing stale save/open completion tests spanning
+- [X] T076 [P] [US3] Add failing stale save/open completion tests spanning
   prompt transitions in `src/app/tests.rs`
-- [ ] T077 [P] [US3] Add modal action-order, initial-focus, Escape, and focus
+- [X] T077 [P] [US3] Add modal action-order, initial-focus, Escape, and focus
   restoration tests in `src/app/tests.rs`
 
 ### Implementation for User Story 3
 
-- [ ] T078 [US3] Add dirty-Open `Save` / `Don't Save` / `Cancel` state and the
+- [X] T078 [US3] Add dirty-Open `Save` / `Don't Save` / `Cancel` state and the
   pre-picker guard in `src/app/workspace/native_file.rs`
-- [ ] T079 [US3] Add verified-save `Continue Opening` / `Stop After Saving` state
+- [X] T079 [US3] Add verified-save `Continue Opening` / `Stop After Saving` state
   and transitions in `src/app/workspace/native_file.rs`
-- [ ] T080 [US3] Map Escape to Cancel for the dirty prompt and Stop After Saving
+- [X] T080 [US3] Map Escape to Cancel for the dirty prompt and Stop After Saving
   for the continuation prompt in `src/app/workspace.rs`
-- [ ] T081 [US3] Mark dirty only after successful committed edits, insertions,
+- [X] T081 [US3] Mark dirty only after successful committed edits, insertions,
   definition saves, workbook Import, and undo transactions in
   `src/app/workspace.rs` and its handler modules
-- [ ] T082 [US3] Clear dirty state only after successful native Open or verified
+- [X] T082 [US3] Clear dirty state only after successful native Open or verified
   Save/FSA write; clear native association after workbook Import in
   `src/app/workspace.rs`
-- [ ] T083 [US3] Commit a valid active inline draft before Open/Save; retain it
+- [X] T083 [US3] Commit a valid active inline draft before Open/Save; retain it
   and stop the file operation when draft validation fails in
   `src/app/workspace.rs`
-- [ ] T084 [US3] Block competing menu, table, edit, undo, window, and import
+- [X] T084 [US3] Block competing menu, table, edit, undo, window, and import
   events while a native-file prompt or request is active in
   `src/app/workspace.rs`
-- [ ] T085 [US3] Render Save / Don't Save / Cancel and Continue Opening / Stop
+- [X] T085 [US3] Render Save / Don't Save / Cancel and Continue Opening / Stop
   After Saving dialogs with the approved order and initial focus in
   `src/view.rs`
-- [ ] T086 [US3] Add focus cycling, Space activation, Escape behavior, and
+- [X] T086 [US3] Add focus cycling, Space activation, Escape behavior, and
   File-menu focus restoration through existing scoped dialog operations in
   `src/view.rs` and `src/startup.rs`
-- [ ] T087 [US3] Make native-file prompts and attribute, package, confirmation,
+- [X] T087 [US3] Make native-file prompts and attribute, package, confirmation,
   and about dialogs mutually exclusive in `src/app/workspace.rs`
-- [ ] T088 [US3] Route browser/keyboard prompts and completion events through
+- [X] T088 [US3] Route browser/keyboard prompts and completion events through
   explicit App and Workspace message mappings without dropping Tasks in
   `src/app.rs` and `src/app/workspace.rs`
-- [ ] T089 [US3] Run the complete unsaved-work, stale-result, and modal-routing
+- [X] T089 [US3] Run the complete unsaved-work, stale-result, and modal-routing
   tests and record AC-9 through AC-12 evidence in
   `specs/009-import-export/abstract.md`
 
