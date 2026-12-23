@@ -44,7 +44,7 @@ identity restoration, and atomic candidate boundary required by all stories.
 - [X] T006 Add the failing mixed-case native-extension test in
   `src/persistence/format.rs`, including JSON, XML, YAML, YML, missing suffix,
   unsupported suffix, and `.json.bak`
-- [ ] T007 Add failing current/missing/malformed/unsupported schema-version tests
+- [X] T007 Add failing current/missing/malformed/unsupported schema-version tests
   for empty and populated documents in `src/persistence/document.rs`
 - [ ] T008 [P] Add a populated JSON golden-fixture round-trip test in
   `src/persistence/json.rs`, covering every definition kind, ordering, IDs,
@@ -74,21 +74,21 @@ identity restoration, and atomic candidate boundary required by all stories.
 
 - [X] T019 Implement exact case-insensitive extension detection and logical YAML
   mapping in `src/persistence/format.rs`
-- [ ] T020 Define tagged DTOs, `CURRENT_SCHEMA_VERSION`, and strict unknown-field
+- [X] T020 Define tagged DTOs, `CURRENT_SCHEMA_VERSION`, and strict unknown-field
   decoding policy in `src/persistence/document.rs`
-- [ ] T021 Implement `NativeFileError`, category messages, and schema-version
+- [X] T021 Implement `NativeFileError`, category messages, and schema-version
   validation in `src/persistence/document.rs`
-- [ ] T022 Resolve `data-model.md` `NativeDocument.schema_version`,
+- [X] T022 Resolve `data-model.md` `NativeDocument.schema_version`,
   `NativeDocument.attribute_definitions`, and `NativeDocument.work_packages`
   through the required field types and ordered-list serialization in
   `src/persistence/document.rs`
-- [ ] T023 Resolve `data-model.md` `AttributeDefinitionDocument.id`,
+- [X] T023 Resolve `data-model.md` `AttributeDefinitionDocument.id`,
   `.name`, `.kind`, `.settings`, `.visible`, and `.default_value` through the
   tagged definition DTO and serializer fixtures in `src/persistence/document.rs`
-- [ ] T024 Resolve `data-model.md` `WorkPackageDocument.id`,
+- [X] T024 Resolve `data-model.md` `WorkPackageDocument.id`,
   `.hierarchy_code`, and `.attributes` through the package DTO in
   `src/persistence/document.rs`
-- [ ] T025 Resolve `data-model.md` `AttributeValueDocument.definition_id` and
+- [X] T025 Resolve `data-model.md` `AttributeValueDocument.definition_id` and
   `.value` through the list-based value DTO in `src/persistence/document.rs`
 - [ ] T026 [P] Implement JSON encode/decode and error mapping in
   `src/persistence/json.rs`
