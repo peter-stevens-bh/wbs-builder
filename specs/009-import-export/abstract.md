@@ -6,7 +6,7 @@
 
 **Feature Branch**: `009-import-export`
 
-**Status**: Planned
+**Status**: Ready for Implementation
 
 **Spec**: [spec.md](./spec.md)
 
@@ -23,7 +23,7 @@ workflow.
 - [x] Requirements agreed
 - [x] Specification clarified
 - [x] Plan created
-- [ ] Tasks created
+- [x] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -67,10 +67,9 @@ workflow.
 | Specification clarified | [spec.md](./spec.md), [legacy-input.md](./legacy-input.md), and the approved decisions establish complete product scope with no unresolved blocking ambiguity. | pass |
 | UX behavior | Dirty Open prompts before the picker; unnamed Save follows Save As; the continuation prompt uses Continue Opening / Stop After Saving; browser Blob handoff remains dirty and cannot continue Open. | pass |
 | Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [native-file-contract.md](./contracts/native-file-contract.md), and [quickstart.md](./quickstart.md) now cover the approved UX and architecture, including browser Blob filename/format selection. | pass |
-| Tasks created | Not yet started | untested |
+| Tasks created | [tasks.md](./tasks.md) covers all three user stories, each acceptance criterion, focused red-green increments, dependencies, and native/browser verification. | pass |
 
-**Next Gate**: Define the smallest test-first persistence and workflow increment,
-then generate dependency-ordered tasks.
+**Next Gate**: Begin T001 and the focused test-first persistence foundation.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
