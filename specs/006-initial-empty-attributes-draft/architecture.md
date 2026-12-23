@@ -46,7 +46,7 @@ and child-dialog ownership.
 | Active definitions draft | `WorkspaceState::definitions_draft: Option<State>` | `None`; fresh `State` is installed on each permitted open | Editor events mutate only this draft | Drop the whole `State` on close; a later open constructs a fresh draft |
 | Original definitions snapshot | `definitions_editor::State::original` | Clone of saved definitions at open | Never mutated as draft fields change | Dropped with the draft |
 | Draft rows | `definitions_editor::State::rows` | Exactly the saved rows; when the snapshot is empty, insert exactly one `DraftRow` at index 0 | Existing `Name`, `Kind`, settings, Insert, Remove, reorder, and validation events | Replaced by a new snapshot on the next open; Cancel does not merge into project state |
-| Automatically staged row | `definitions_editor::State::rows[0]` | `id: None`, `name: String::new()`, `name_touched: false`, `name_error: None`, `visible: true`, `kind: DraftKind::Text`, and the same defaults as existing `Event::Insert` | User edits the staged row; normal Save promotes it by the existing insert-text path | Dropped on Cancel/Escape; recreated only when a later open snapshot has zero saved rows |
+| Automatically staged row | `definitions_editor::State::rows[0]` | `id: None`, `name: String::new()`, `name_touched: false`, `name_error: None`, `visible: true`, `kind: DraftKind::Text`, and no type-level default, matching `Event::Insert` | User edits the staged row; normal Save promotes it by the existing insert-text path | Dropped on Cancel/Escape; recreated only when a later open snapshot has zero saved rows |
 | Selected row | `definitions_editor::State::selected` | `Some(0)` for the automatic row; existing `None` behavior for saved-only drafts | Select, insert, remove, move, edit, and reorder events | Dropped with draft |
 | Name-validation state | Each `DraftRow.name_touched` / `name_error` | Untouched, no error for the auto row | `NameBlur`, name revalidation, or Save validation | Draft discard removes it; typing a corrected value revalidates using existing duplicate/empty logic |
 | Nested settings modal and draft | Existing optional settings states in `definitions_editor::State` | `None` on editor open | Existing child type events | Child Cancel keeps the parent draft; parent Cancel drops all drafts |
@@ -57,7 +57,7 @@ The row-insertion rule belongs in `definitions_editor::State` construction, not 
 the workspace or view. `State::new` (and test-only `State::with_locale`, through
 the same constructor path) should use one shared empty `DraftRow` factory. The
 normal `Event::Insert` arm should use that factory too, so the automatic row and
-manually inserted Text rows cannot acquire different defaults.
+manually inserted Text rows have the same initial state.
 
 Do not represent the automatic row as a saved `AttributeDefinition` and do not
 mutate `ProjectState` during open. Its `id: None` plus the unchanged original
@@ -290,7 +290,7 @@ required.
 Focused unit tests in `stdwidget_attribute_editor.rs`:
 
 - empty `AttributeDefinitions` produces exactly one row with empty name, Text
-  kind, existing Text defaults, `id: None`, `name_touched == false`, and no error;
+  kind, no type-level default, `id: None`, `name_touched == false`, and no error;
 - non-empty definitions produce exactly the saved row count and no new row;
 - Save of an untouched automatic row is rejected, sets the inline empty-name
   error, and returns/requests focus for row 0;
@@ -301,7 +301,7 @@ Focused unit tests in `stdwidget_attribute_editor.rs`:
   unchanged;
 - constructing a fresh state after cancellation creates a fresh row with a new
   draft `name_key`;
-- normal Insert still inserts exactly one row with the same Text defaults.
+- normal Insert still inserts exactly one row with no type-level default.
 
 Application/routing tests in `src/app/tests.rs`:
 

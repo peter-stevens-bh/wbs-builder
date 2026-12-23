@@ -45,10 +45,10 @@ No separate foundational tasks are required. The existing definitions component,
 
 ### Tests for User Story 1 (write and run failing tests first) ⚠️
 
-- [X] T001 [P] [US1] Add component tests for empty construction producing exactly one selected, unsaved Text draft row with an empty name, untouched validation, existing Text defaults, and focus at index 0 in `src\ui\components\stdwidget_attribute_editor.rs`.
+- [X] T001 [P] [US1] Add component tests for empty construction producing exactly one selected, unsaved Text draft row with an empty name, untouched validation, no type-level default, and focus at index 0 in `src\ui\components\stdwidget_attribute_editor.rs`.
 - [X] T002 [P] [US1] Add component application-path tests covering both menu and direct Add Attribute opening routes, one-row draft installation, no pre-Save persistence, and the returned initial-focus Task in `src\app\tests.rs`.
 - [X] T003 [US1] Add component tests for untouched invalid Save, empty-name blur feedback, valid named Save as Text, Cancel without mutating originals, and fresh-row reopening in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
-- [X] T004 [US1] Add a component regression test proving normal `Event::Insert` still adds exactly one row with the same empty Text defaults in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
+- [X] T004 [US1] Add a component regression test proving normal `Event::Insert` still adds exactly one row with no type-level default in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
 - [X] T005 [US1] Extend component tests to verify a non-empty saved definition snapshot produces exactly its saved row count and no automatic row in `src\ui\components\stdwidget_attribute_editor.rs` (depends on T001).
 - [X] T006 [US1] Add application tests for invalid Save retention, valid Save persistence, Cancel and Escape draft disposal, cancellation feedback, and fresh reopening from an empty project in `src\app\tests.rs` (depends on T002).
 - [X] T007 [US1] Add application tests for actual task-unit preservation, focus/blur ordering, root `Message::Workspace` mapping, opener focus restoration, modal blocking, and child-dialog Escape isolation in `src\app\tests.rs` (depends on T002 and T006).
@@ -97,7 +97,7 @@ No separate foundational tasks are required. The existing definitions component,
 ### User Story Dependencies
 
 - **US1 (P1)**: Has no dependency on another story and is independently implementable and testable.
-- Component construction and defaults: T001-T005 → T008-T012.
+- Component construction and empty Text defaults: T001-T005 → T008-T012.
 - Open-time focus routing: T002 and T011 → T013-T015.
 - Close-time focus restoration: T007 and T016-T018 → T019.
 - Integrated behavior: T003-T007 and T012-T019 → T020.

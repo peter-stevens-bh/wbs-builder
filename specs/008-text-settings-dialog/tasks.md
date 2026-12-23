@@ -97,6 +97,17 @@ Cancel/Escape, complete-definition staging, and parent persistence behavior.
 
 ---
 
+## Phase 5: Remove Text defaults
+
+**Purpose**: Remove the Text-only default setting while preserving non-Text
+defaults and existing work-package values.
+
+- [X] T034 Clear Text definition defaults in the model and when saving parent definitions; preserve non-Text defaults and existing work-package values.
+- [X] T035 Remove Text default editing and validation from the child dialog and its model contract.
+- [X] T036 Update focused tests and feature documentation for Text definitions without defaults.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -105,6 +116,7 @@ Cancel/Escape, complete-definition staging, and parent persistence behavior.
 - **Foundational (Phase 2)**: Depends on Phase 1 and blocks all US1 UI work.
 - **User Story 1 (Phase 3)**: Depends on T004-T008.
 - **Polish (Phase 4)**: Depends on the independently passing US1.
+- **Remove Text defaults (Phase 5)**: Follows the original dialog implementation and updates its model, UI, tests, and documentation.
 
 ### User Story Dependencies
 
@@ -168,6 +180,3 @@ T016 -> T017/T018 -> T019/T020/T021 -> T022/T023/T024 -> T025/T026
 - Child Save returns a complete `AttributeDefinition`; Cancel returns no value.
 - Preserve raw invalid draft input after failed Save.
 - Do not add parent-level copies of Text settings fields.
-- [X] T034 Clear Text definition defaults in the model and when saving parent definitions; preserve non-Text defaults and existing work-package values.
-- [X] T035 Remove Text default editing and validation from the child dialog and its model contract.
-- [X] T036 Update focused tests and feature documentation for Text definitions without defaults.

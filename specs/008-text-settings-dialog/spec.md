@@ -161,5 +161,6 @@ As a user defining a Text attribute, I want to edit its length limits without a 
 
 ## Approval
 
-- [x] The user explicitly approved the complete scope and these acceptance criteria on 2026-12-23 and requested repository initialization only.
-- Approval confirms no unresolved blocking product requirements. It does not approve or start UX, architecture, planning, task creation, or implementation.
+- [x] The user approved the original Text settings dialog scope on 2026-12-23.
+- [x] The user confirmed the follow-up behavior: remove Text defaults entirely, clear existing Text definition defaults, and preserve existing work-package values.
+- Approval confirms no unresolved blocking product requirements.

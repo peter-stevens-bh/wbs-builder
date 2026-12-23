@@ -4,6 +4,12 @@
 **Overall outcome**: **Pass**  
 **T025**: Complete
 
+This report records verification of the initial-row focus and modal behavior
+before Text definition defaults were removed. Updated default behavior is
+specified and tested in
+[feature 008](../008-text-settings-dialog/quickstart.md); it has not been
+manually reverified as part of this historical report.
+
 ## Environment and method
 
 - Host: Microsoft Windows NT 10.0.26200.0

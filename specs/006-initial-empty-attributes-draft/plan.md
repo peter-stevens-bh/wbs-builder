@@ -9,7 +9,7 @@
 
 Preserve the existing Iced 0.14 definitions-editor boundary. When its fresh
 draft is constructed from zero saved definitions, it will contain exactly one
-unsaved Text row with an empty name and existing Text defaults. The workspace
+unsaved Text row with an empty name and no type-level default. The workspace
 will return a Task that focuses that row's name input after the modal state is
 installed. Existing saved definitions continue to use the current generic
 first-focus path without an automatic row. Save and Cancel continue to commit
@@ -65,7 +65,7 @@ risks.
 
 ## Test Plan
 
-- Component tests: one-row construction, non-empty construction, defaults,
+- Component tests: one-row construction, non-empty construction, empty Text default,
   untouched validation, blur, invalid Save, valid Save, Cancel, reopen, and
   normal Insert.
 - Application tests: both opening routes, Task return/mapping, modal blocking,

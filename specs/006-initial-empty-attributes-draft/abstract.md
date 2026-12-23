@@ -30,7 +30,7 @@ Opening Edit > Attributes when no saved attribute definitions exist creates one 
 - AC-1: Given project has no saved attribute definitions, when opens editor, one new staged attribute is displayed, name field has focus, not persisted.
 - AC-2: Staged auto-created attribute canceled => no save, later opening with no saved defs creates fresh staged initial attr.
 - AC-3: Existing saved attr => shown and no additional auto-created attr.
-- AC-4: Initial staged attr empty project, valid name then save => persisted Text with existing Text defaults.
+- AC-4: Initial staged attr empty project, valid name then save => persisted Text definition with no type-level default.
 - AC-5: Cancel/Escape discards draft, Save required.
 
 ## Notes

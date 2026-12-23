@@ -17,7 +17,7 @@ This specification applies the existing attribute-editor behavior and
 - Entry trigger: the user activates **Edit > Attributes** while no attribute
   definition is saved and no blocking modal is open.
 - Initial visible state: one staged row containing an empty name, type **Text**,
-  and the established Text defaults. No definition is written while the dialog
+  and no type-level default. No definition is written while the dialog
   is open.
 - Success exit: after a valid **Save**, the named staged row is saved as Text,
   the dialog closes, and existing application feedback reports
@@ -58,8 +58,7 @@ This specification applies the existing attribute-editor behavior and
   label identifies it as **Attribute name**; placeholder text is not treated
   as a value or submitted name.
 - Type: **Text**.
-- Existing Text settings/defaults are used without introducing a generated
-  name.
+- Existing Text settings are used without introducing a generated name.
 - Save is available and acts as normal Save. It is not disabled merely because
   the initial name is empty.
 
@@ -88,8 +87,8 @@ This specification applies the existing attribute-editor behavior and
 ### Saving
 
 - **Save** is left of **Cancel**.
-- A valid Save persists exactly the staged row as Text with existing Text
-  defaults, closes the modal, and provides the established saved feedback.
+- A valid Save persists exactly the staged row as Text with no type-level
+  default, closes the modal, and provides the established saved feedback.
 - There is no automatic or staged-only persistence from opening, focusing,
   typing, blurring, or pressing **Enter** in the name field.
 - If commit validation fails for any reason, preserve the complete draft,
@@ -113,7 +112,7 @@ This specification applies the existing attribute-editor behavior and
 | --- | --- | --- | --- | --- |
 | Attribute name | Click and type | Initially focused; Tab/Enter forward, Shift+Tab backward | Empty/duplicate validation on blur and Save | Invalid red border plus error immediately below |
 | Type | Click to open choices | Space opens a closed list; Up/Down selects in the list; Enter confirms and closes; Tab releases focus | Starts as Text; changing type preserves normal editor behavior | Selected type is visibly named |
-| Text settings/default controls | Existing editor interaction | Follow modal navigation order | Existing immediate/type-specific validation | Existing inline feedback |
+| Text settings controls | Existing editor interaction | Follow modal navigation order | Existing immediate/type-specific validation | Existing inline feedback |
 | Save | Commits if valid | Space activates; established Save shortcut remains available | Validates all rows, including untouched initial name | Closes with **Attributes saved.** on success; stays open on failure |
 | Cancel | Discards draft and closes | Space activates; Escape is the direct alternative | No save validation is required | **Attribute changes cancelled.** |
 | Choice list overlay | Pointer selects an item | Up/Down wraps through options, Enter selects/closes, Escape closes without changing selection, Tab closes/releases focus | Selected value is shown after opening | Highlight remains visible within the menu viewport |

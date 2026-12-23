@@ -50,12 +50,12 @@ Add a nested Text settings dialog to the Attribute Definitions editor. It opens 
 
 | Milestone or criterion | Evidence | Outcome |
 |------------------------|----------|---------|
-| Requirements agreed | User explicitly approved the complete scope on 2026-12-23 and requested repository initialization only. | pass |
+| Requirements agreed | Original scope was approved on 2026-12-23; a follow-up explicitly removed Text defaults, directed clearing legacy definition defaults, and preserved existing work-package values. | pass |
 | Specification clarified | [spec.md](./spec.md) records approved actors, trigger, scope, preserved behavior, states, acceptance criteria, assumption, and deferrals; [requirements checklist](./checklists/requirements.md) passes 16/16 quality checks and no blocking clarification markers remain. | pass |
 | UX behavior specified | [plan.md](./plan.md), [research.md](./research.md), and [contracts/text-settings-dialog.md](./contracts/text-settings-dialog.md) record the child interaction and validation contract. | pass |
 | Architecture planned | [plan.md](./plan.md) and [data-model.md](./data-model.md) define the domain adapter, child component, parent routing, and verification boundary. | pass |
 | Tasks created | [tasks.md](./tasks.md) covers the Text model, child dialog, parent integration, focused tests, documentation, and platform verification with explicit prerequisites and data-model citations. | pass |
-| Implementation completed | All 33 tasks in [tasks.md](./tasks.md) are complete; `cargo test --bin wbs-builder` passed 210 tests; formatting and rustdoc passed. | pass |
+| Implementation completed | All 36 tasks in [tasks.md](./tasks.md) are complete; `cargo test --all-targets` passed 65 library, 210 application, and 2 integration tests; formatting, WebAssembly check, and rustdoc passed. | pass |
 | Integration verified | Focused child and parent routing tests pass; application Save/Cancel staging is covered; `cargo check --target wasm32-unknown-unknown` passed. | pass |
 | Manual verification completed | Native and browser interactive verification was not performed. Focus, modality, keyboard, overflow, and readability scenarios remain pending. | untested |
 
