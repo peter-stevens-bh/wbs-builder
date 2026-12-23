@@ -56,6 +56,8 @@ workflow.
   hard escalation applies.
 - Migration of older schema versions, Excel save/export, and automatic repair
   of invalid files are deferred.
+- The plan now documents import/save ownership, one-way dependency flow, and
+  the eleven-step independently testable implementation sequence.
 
 ## Evidence and Next Gate
 

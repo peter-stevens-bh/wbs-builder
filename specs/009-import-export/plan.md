@@ -143,6 +143,124 @@ and keeps the project dirty.
 - Implementation proceeds from persistence/validation, to domain restoration
   and atomic commit, then workflow state, native/browser adapters, and UI.
 
+## Import and Save Ownership
+
+There is no separate Export workflow. Existing Excel Import remains independent:
+
+```text
+File > Open
+  -> platform picker
+  -> JSON / XML / YAML decode
+  -> NativeDocument validation
+  -> validated ProjectCandidate
+  -> atomic ProjectState replacement
+
+File > Save / Save As
+  -> ProjectState snapshot
+  -> NativeDocument
+  -> JSON / XML / YAML encode
+  -> native or browser save adapter
+
+File > Import
+  -> existing Excel-only workflow
+  -> existing workbook conversion and replacement
+```
+
+| Responsibility | Owner |
+|---|---|
+| Open, Save, Save As orchestration and prompts | `src/app/workspace/native_file.rs` |
+| Serializer-neutral document graph | `src/persistence/document.rs` |
+| Whole-file validation | `src/persistence/validation.rs` |
+| JSON, XML, YAML adapters | `src/persistence/json.rs`, `xml.rs`, `yaml.rs` |
+| Format/extension detection | `src/persistence/format.rs` |
+| Domain identity restoration | domain model restoration boundary |
+| Atomic project replacement | `src/app/project.rs` |
+| Native picker and file I/O | `src/startup.rs` |
+| Browser picker, FSA save, and Blob handoff | `src/startup.rs`, `web/bootstrap.js` |
+| Excel Import | existing `src/app/workspace/import.rs` |
+
+The dependency direction is intentionally one-way:
+
+```text
+platform adapter
+  -> native-file workflow state machine
+  -> persistence adapter
+  -> NativeDocument
+  -> domain validation and restoration
+  -> ProjectCandidate
+  -> ProjectState::replace_native()
+```
+
+Platform and serializer code never mutates project state. Excel Import is not
+called by the native-file workflow.
+
+## Implementation Sequence
+
+Each step is independently testable and must be committed only after its
+focused red-green-refactor cycle and relevant checks pass.
+
+1. **Persistence types and format detection**
+   - Add the versioned `NativeDocument` DTOs and typed persistence errors.
+   - Detect JSON, XML, YAML, and YML case-insensitively.
+   - First tests: required schema version, unsupported format, and empty
+     document structure.
+
+2. **Format adapters**
+   - Implement JSON, XML, and YAML encode/decode to and from the same DTO.
+   - First tests: populated and empty DTO round trips for every format.
+
+3. **Domain identity restoration**
+   - Add validated restoration constructors for persisted typed IDs and
+     complete domain values without exposing private storage.
+   - First tests: UUID preservation, invalid IDs, and same-kind duplicates.
+
+4. **Whole-file candidate validation**
+   - Validate definitions, defaults, hierarchy, references, and values before
+     constructing a `ProjectCandidate`.
+   - First tests: each AC-7 failure leaves no candidate.
+
+5. **Atomic project replacement**
+   - Add `ProjectState::replace_native`.
+   - First tests: successful all-at-once replacement, empty replacement, and
+     no mixed old/new state after failure.
+
+6. **Native-file workflow state machine**
+   - Add `native_file::State`, typed events, tagged request IDs, dirty state,
+     prompt transitions, and explicit verified/handoff/cancel/failure outcomes.
+   - First tests: dirty Open choices, verified Save continuation, cancellation,
+     stale completions, and Blob handoff remaining dirty.
+
+7. **Dirty-state integration**
+   - Notify the native-file state only after successful edit, import, and undo
+     transactions.
+   - Ensure successful native Open or verified Save clears dirty state.
+   - First tests cover every project mutation boundary.
+
+8. **Native platform integration**
+   - Add `rfd` Open and Save/Save As Tasks, read/write completions, destination
+     association, and case-insensitive filters.
+   - First native smoke tests cover picker cancellation and I/O failure.
+
+9. **Browser platform integration**
+   - Add separate browser native-file picker bridge and request IDs.
+   - Implement File System Access verified writes.
+   - Implement filename/format dialog plus Blob handoff without clearing dirty
+     state.
+   - First tests use scripted bridge outcomes.
+
+10. **UI and modal integration**
+    - Enable Open, Save, and Save As.
+    - Add Save / Don't Save / Cancel, Continue Opening / Stop After Saving, and
+      browser fallback Save As dialogs.
+    - Add focus, Escape, modal isolation, error feedback, and announcements.
+    - First tests verify routing and that no Task is dropped.
+
+11. **Integration and manual verification**
+    - Run format round trips, invalid-file atomicity, native/WASM builds,
+      rustdoc, and the full test suite.
+    - Manually verify native file pickers, browser FSA/Blob behavior, keyboard
+      navigation, focus restoration, and cancellation.
+
 ## Complexity Tracking
 
 No constitution violations require justification.
