@@ -25,13 +25,13 @@ approved native-file contract.
 
 - [X] T001 Add `serde` derive support and compatible JSON, XML, and YAML
   dependencies in `Cargo.toml` after verifying native and WASM compatibility
-- [ ] T002 [P] Add the public `persistence` module declaration in `src/lib.rs`
-- [ ] T003 [P] Create the persistence module shell and declarations in
+- [X] T002 [P] Add the public `persistence` module declaration in `src/lib.rs`
+- [X] T003 [P] Create the persistence module shell and declarations in
   `src/persistence/mod.rs`
-- [ ] T004 [P] Create focused module test locations in `src/persistence/format.rs`,
+- [X] T004 [P] Create focused module test locations in `src/persistence/format.rs`,
   `src/persistence/document.rs`, `src/persistence/json.rs`,
   `src/persistence/xml.rs`, and `src/persistence/yaml.rs`
-- [ ] T005 [P] Create the workspace native-file module declaration in
+- [X] T005 [P] Create the workspace native-file module declaration in
   `src/app/workspace.rs` and the initial `src/app/workspace/native_file.rs`
 
 ## Phase 2: Foundational (Blocking Prerequisites)
