@@ -14,3 +14,4 @@ pub use document::{
 pub use format::NativeFileFormat;
 pub use json::{decode as decode_json, encode as encode_json};
 pub use xml::{decode as decode_xml, encode as encode_xml};
+pub use yaml::{decode as decode_yaml, encode as encode_yaml};
