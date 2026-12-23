@@ -6,7 +6,7 @@
 
 **Feature Branch**: `009-import-export`
 
-**Status**: Ready for Implementation
+**Status**: Implemented
 
 **Spec**: [spec.md](./spec.md)
 
@@ -27,8 +27,8 @@ workflow.
 - [x] User Story 1 Open workflow implemented and automated verification completed
 - [x] User Story 2 Save and Save As workflow implemented and automated verification completed
 - [x] User Story 3 unsaved-work protection implemented and automated verification completed
-- [ ] Implementation completed
-- [ ] Integration verified
+- [x] Implementation completed
+- [x] Integration verified
 - [ ] Manual verification completed
 
 ## Acceptance Criteria Summary
@@ -86,18 +86,33 @@ workflow.
 | AC-9 unsaved WBS before Open | Dirty state is produced at committed edit, insert, definition, workbook-import, and undo boundaries; dirty Open first presents Save / Don't Save / Cancel and no picker request exists until an approved path. | pass (automated) |
 | AC-10 continue after verified save | Only a matching verified Save/FSA completion clears dirty state and presents Continue Opening / Stop After Saving; Continue starts the picker and Stop retains the saved project. | pass (automated) |
 | AC-11 save cancellation or failure | Matching cancellation, failure, and Blob handoff terminate the pending Open, retain dirty state, and never present continuation. | pass (automated) |
+| T090 finalized schema contract | [native-file-contract.md](./contracts/native-file-contract.md) now documents schema version 1, strict shape, ordering, nullable settings, and concise JSON/XML/YAML examples. | pass |
+| T091 help and menu documentation | [README.md](../../README.md) and the in-application About help identify Open, Save, Save As, Excel Import, and JSON/XML/YAML/YML support without changing the command inventory. | pass |
+| T092 integration round-trip and failures | Application routing now reopens complete snapshots through JSON, XML, and YAML; the browser test sends native-picker bytes through verified FSA Save. Existing focused picker, cancellation, read failure, save failure, stale-result, and Blob-handoff tests cover failure integration. | pass (automated) |
+| T093 formatting | `cargo fmt --all` completed; a subsequent format run made no additional scoped formatting changes. | pass |
+| T094 Rust tests | `cargo test` completed with 123 library, 237 binary, and 2 integration tests passing; documentation tests had no failures. | pass |
+| T095 strict Clippy | Command run completed but reported only unchanged pre-existing `needless_return` lints in `src/model/attribute_definition.rs` and `single_element_loop` / `needless_update` lints in `src/model/attribute_definition/text.rs`. These unrelated baseline files were not changed. | blocked (pre-existing baseline) |
+| T096 WebAssembly | `cargo check --target wasm32-unknown-unknown --bin wbs-builder` passed with two pre-existing dead-code warnings. | pass |
+| T097 rustdoc | `cargo doc --no-deps --document-private-items` passed. | pass |
+| T098 browser automation | `node --test web/bootstrap.test.js` passed 15 tests, including native Open-to-FSA transport round-trip and existing picker/save/Blob failure cases. | pass |
+| T099 whitespace validation | `git diff --check` passed. | pass |
+| T100 native manual verification | Not performed non-interactively. Required scenarios remain: Open, Save, Save As, overwrite, unreadable/write failure, picker cancellation, dirty-Open focus, prompt action order, and accessibility. | untested |
+| T101 browser manual verification | Not performed non-interactively. Required scenarios remain: native Open, `.yaml`/`.yml`, FSA Save, Blob handoff, permission failure, picker cancellation, focus/accessibility, and browser console/runtime errors. | untested |
 
-**Automated verification**: focused Open/Save and unsaved-work state/routing
-tests, dirty commit-boundary tests, browser `node --test`, full library and
-binary tests, WebAssembly check, rustdoc, formatting, and `git diff --check`
-pass. Strict Clippy remains blocked by
-pre-existing unrelated lints in `src/model/attribute_definition.rs` and its
-text-settings test; no Save-slice Clippy failure was reached.
+**Automated verification**: implementation and integration automation pass:
+focused Open/Save and unsaved-work tests, dirty commit boundaries, native
+all-format application round trips, browser transport round trips and failures,
+full `cargo test`, WebAssembly check, rustdoc, formatting, and `git diff --check`.
+Strict Clippy remains blocked only by the unchanged pre-existing lints listed
+above; the feature slice introduced no reported Clippy failure.
 
-**Manual verification pending**: native `rfd` Open/Save/Save As interaction and
-browser Open/FSA/Blob behavior and the dirty Open prompts in actual platform UI.
+**Manual verification pending**: T100 and T101 remain untested. Native and
+browser interactive execution is still required for the exact platform, focus,
+accessibility, cancellation, permission, failure, and console scenarios in the
+table. Therefore the feature is **Implemented**, but not **Complete**.
 
-**Next Gate**: polish and cross-cutting verification tasks T090-T102.
+**Next Gate**: complete T100 and T101 interactively, then upgrade status only if
+the recorded scenarios pass.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate

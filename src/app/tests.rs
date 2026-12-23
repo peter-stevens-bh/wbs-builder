@@ -142,6 +142,64 @@ fn valid_open_completion_commits_once_and_resets_dependent_ui() {
 }
 
 #[test]
+fn native_open_replaces_project_from_each_saved_format_with_exact_snapshot() {
+    use crate::app::workspace::native_file::{
+        DecodedDocument, Event as NativeFileEvent, SelectedFile,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{NativeFileFormat, decode, encode};
+
+    let expected = decode(NativeFileFormat::Json, &native_open_bytes()).unwrap();
+
+    for (format, extension) in [
+        (NativeFileFormat::Json, "json"),
+        (NativeFileFormat::Xml, "xml"),
+        (NativeFileFormat::Yaml, "yaml"),
+    ] {
+        let bytes = encode(format, &expected).unwrap();
+        let path = PathBuf::from(format!("roundtrip.{extension}"));
+        let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Open,
+        )));
+        let request = app.workspace.native_file.active_request().unwrap();
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::PickerCompleted(
+                request,
+                Ok(SelectedFile::new(bytes.clone(), path.clone(), format)),
+            ),
+        )));
+        let document = decode(format, &bytes).unwrap();
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Decoded(
+                request,
+                Ok(DecodedDocument {
+                    document,
+                    path: path.clone(),
+                    format,
+                }),
+            ),
+        )));
+
+        assert!(
+            app.workspace.native_file.error().is_none(),
+            "{format:?}: {:?}",
+            app.workspace.native_file.error()
+        );
+        assert_eq!(app.workspace.project.native_document(), expected);
+        assert_eq!(
+            app.workspace
+                .native_file
+                .association()
+                .unwrap()
+                .display_name(),
+            path.to_string_lossy()
+        );
+        assert!(!app.workspace.native_file.dirty());
+    }
+}
+
+#[test]
 fn open_cancel_read_and_parse_failures_preserve_project_and_undo() {
     use crate::app::workspace::native_file::{Event as NativeFileEvent, SelectedFile};
     use std::path::PathBuf;

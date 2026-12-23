@@ -308,28 +308,28 @@ over unsaved data without an explicit approved path.
 **Purpose**: Complete cross-format integration, documentation, review, and
 platform verification.
 
-- [ ] T090 [P] Document the finalized wire schema and serializer representation
+- [X] T090 [P] Document the finalized wire schema and serializer representation
   with concise JSON, XML, and YAML examples in
   `specs/009-import-export/contracts/native-file-contract.md`
-- [ ] T091 [P] Update the help/menu inventory for Open, Save, Save As, Excel
+- [X] T091 [P] Update the help/menu inventory for Open, Save, Save As, Excel
   Import, and supported formats in `README.md` and the files under `src/ui/help/`
-- [ ] T092 Add full native/browser round-trip and failure integration coverage in
+- [X] T092 Add full native/browser round-trip and failure integration coverage in
   `src/app/tests.rs` and `web/bootstrap.test.js`
-- [ ] T093 Run `cargo fmt --all` and resolve only feature-related formatting
+- [X] T093 Run `cargo fmt --all` and resolve only feature-related formatting
   changes
-- [ ] T094 Run `cargo test`
-- [ ] T095 Run `cargo clippy --bin wbs-builder --tests -- -D warnings`
-- [ ] T096 Run `cargo check --target wasm32-unknown-unknown --bin wbs-builder`
-- [ ] T097 Run `cargo doc --no-deps --document-private-items`
-- [ ] T098 Run `node --test web/bootstrap.test.js`
-- [ ] T099 Run `git diff --check`
+- [X] T094 Run `cargo test`
+- [X] T095 Run `cargo clippy --bin wbs-builder --tests -- -D warnings`
+- [X] T096 Run `cargo check --target wasm32-unknown-unknown --bin wbs-builder`
+- [X] T097 Run `cargo doc --no-deps --document-private-items`
+- [X] T098 Run `node --test web/bootstrap.test.js`
+- [X] T099 Run `git diff --check`
 - [ ] T100 Perform native manual verification from
   `specs/009-import-export/quickstart.md`: Open, Save, Save As, overwrite,
   unreadable/write failure, cancellation, focus, and accessibility
 - [ ] T101 Perform browser manual verification from
   `specs/009-import-export/quickstart.md`: native Open, FSA save, Blob handoff,
   permission/cancellation, focus, accessibility, and console errors
-- [ ] T102 Update `specs/009-import-export/abstract.md` with pass, fail, blocked,
+- [X] T102 Update `specs/009-import-export/abstract.md` with pass, fail, blocked,
   untested, or not-applicable evidence for every scoped criterion and required
   verification item
 

@@ -120,6 +120,38 @@ test("FSA writes verify only after close and retain the writable handle token", 
   });
 });
 
+test("native picker bytes round trip through a verified browser handle save", async () => {
+  const input = { value: "", files: [{ name: "roundtrip.json" }], click() {} };
+  const source = new Uint8Array([1, 2, 3, 4]);
+  const reader = { result: source.buffer, readAsArrayBuffer() {} };
+  const selected = await new Promise((resolve, reject) => {
+    selectNative(input, () => reader, (_bytes, name) => resolve({ bytes: _bytes, name }), reject, reject);
+    input.onchange();
+    reader.onload();
+  });
+  const writes = [];
+  const handle = { createWritable: async () => ({
+    write: async bytes => writes.push([...bytes]),
+    close: async () => {},
+  }) };
+
+  const saved = await saveWithHandle(
+    handle,
+    selected.bytes,
+    "roundtrip-token",
+    selected.name,
+    "json",
+  );
+
+  assert.deepEqual(writes, [[1, 2, 3, 4]]);
+  assert.deepEqual(saved, {
+    token: "roundtrip-token",
+    name: "roundtrip.json",
+    format: "json",
+    outcome: "verified",
+  });
+});
+
 test("FSA Save As chooses bytes by extension and classifies cancel and failure", async () => {
   const encodings = {
     json: new Uint8Array([1]),

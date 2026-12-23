@@ -266,7 +266,7 @@ fn about_panel() -> Element<'static, Event> {
             text("A foundation for thoughtful project planning.")
                 .size(16)
                 .color(Style::MUTED),
-            text("Import a work breakdown to manage custom attributes.")
+            text("Open and save complete JSON, XML, or YAML WBS files, or import an Excel work breakdown.")
                 .size(15)
                 .color(Style::MUTED),
         ]
