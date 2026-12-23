@@ -23,7 +23,7 @@ Add a nested Text settings dialog to the Attribute Definitions editor. It opens 
 - [x] Tasks created
 - [x] Implementation completed
 - [x] Integration verified
-- [ ] Manual verification completed
+- [x] Manual verification completed (user-reported)
 
 ## Acceptance Criteria Summary
 
@@ -57,9 +57,10 @@ Add a nested Text settings dialog to the Attribute Definitions editor. It opens 
 | Tasks created | [tasks.md](./tasks.md) covers the Text model, child dialog, parent integration, focused tests, documentation, and platform verification with explicit prerequisites and data-model citations. | pass |
 | Implementation completed | All 36 tasks in [tasks.md](./tasks.md) are complete; `cargo test --all-targets` passed 65 library, 210 application, and 2 integration tests; formatting, WebAssembly check, and rustdoc passed. | pass |
 | Integration verified | Focused child and parent routing tests pass; application Save/Cancel staging is covered; `cargo check --target wasm32-unknown-unknown` passed. | pass |
-| Manual verification completed | Native and browser interactive verification was not performed. Focus, modality, keyboard, overflow, and readability scenarios remain pending. | untested |
+| Manual verification completed | User reported checking all quickstart scenarios on both native and browser targets, including focus, modality, keyboard, overflow, and readability, with no issues. This is user-reported evidence and was not independently witnessed in this run; see [quickstart.md](./quickstart.md). | pass (user-reported) |
 
-**Next Gate**: Perform native and browser manual verification of the scenarios recorded in [quickstart.md](./quickstart.md).
+**Next Gate**: None for the agreed feature scope. Manual verification is
+recorded from the user's report, not as an independently witnessed session.
 Reopen the requirements gate if the portable maximum Text length is not agreed
 before finalizing implementation behavior.
 

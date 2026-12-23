@@ -8,7 +8,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: Implemented and automatically verified; native and browser manual verification remains pending.
+**Status**: Implemented and verified; native and browser manual verification is user-reported complete.
 
 **Input**: Add a nested Text settings dialog for optional length bounds; Text definitions must not have a default. Existing Text definition defaults are cleared without changing existing work-package values.
 

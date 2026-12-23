@@ -78,8 +78,11 @@ Text value starts blank.
 - WebAssembly: `cargo check --target wasm32-unknown-unknown` passed.
 - Rustdoc: `cargo doc --no-deps --document-private-items` passed with warnings
   denied.
-- Native interactive verification: not performed in this run.
-- Browser interactive verification: not performed in this run.
-
-The manual focus, modality, keyboard, overflow, and readability scenarios
-remain untested until native and browser manual verification is performed.
+- Native interactive verification: the user reported checking all quickstart
+  scenarios, including focus, modality, keyboard, overflow, and readability,
+  with no issues.
+- Browser interactive verification: the user reported checking all quickstart
+  scenarios, including focus, modality, keyboard, overflow, and readability,
+  with no issues.
+- Evidence status: user-reported on 2026-12-23; this run did not independently
+  witness the manual sessions.
