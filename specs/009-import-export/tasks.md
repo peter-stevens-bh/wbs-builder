@@ -49,7 +49,7 @@ identity restoration, and atomic candidate boundary required by all stories.
 - [X] T008 [P] Add a populated JSON golden-fixture round-trip test in
   `src/persistence/json.rs`, covering every definition kind, ordering, IDs,
   defaults, visibility, hierarchy, and values
-- [ ] T009 [P] Add a populated XML golden-fixture round-trip test in
+- [X] T009 [P] Add a populated XML golden-fixture round-trip test in
   `src/persistence/xml.rs` for the same semantic document
 - [ ] T010 [P] Add a populated YAML golden-fixture round-trip test in
   `src/persistence/yaml.rs` for the same semantic document
@@ -92,7 +92,7 @@ identity restoration, and atomic candidate boundary required by all stories.
   `.value` through the list-based value DTO in `src/persistence/document.rs`
 - [X] T026 [P] Implement JSON encode/decode and error mapping in
   `src/persistence/json.rs`
-- [ ] T027 [P] Implement XML encode/decode and explicit list/enum representation
+- [X] T027 [P] Implement XML encode/decode and explicit list/enum representation
   in `src/persistence/xml.rs`
 - [ ] T028 [P] Implement YAML encode/decode, including YML dispatch, in
   `src/persistence/yaml.rs`
