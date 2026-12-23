@@ -1,17 +1,19 @@
 //! Implements the definitions editor's draft, messages, validation, and view.
 
 mod settings_dialog;
+#[path = "stdwidget_attribute_editor\\row.rs"]
+mod row_view;
 
+use self::row_view::DraftRow;
 use self::settings_dialog::SettingsDialog;
 use crate::model::{
-    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, DefinitionError,
+    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType,
 };
 #[cfg(test)]
 use crate::model::DateSettings;
 #[cfg(test)]
 use crate::model::CurrencyFormat;
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
-use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_currency_settings as currency_settings;
 use crate::ui::components::stdwidget_date_settings as date_settings;
@@ -20,49 +22,19 @@ use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
-use crate::ui::components::stdwidget_table::{
-    TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
-};
+use crate::ui::components::stdwidget_table::{TableOptions, stdwidget_table};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{ DialogStyleExt, Style, TextStyleExt,
-    attribute_input_style,
-    control_style,
-};
+use crate::ui::style::{DialogStyleExt, Style, TextStyleExt};
+use crate::ui::style::control_style;
 #[cfg(test)]
 use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
 use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, opaque, row, scrollable, stack, text,
-    text_input,
+    Space, button, column, container, opaque, row, scrollable, stack, text,
 };
 use iced::{Color, Element, Fill, Task, keyboard};
 
 pub(crate) fn definition_input_id(index: usize) -> String {
     format!("definition-input-{index}")
-}
-
-#[derive(Debug, Clone)]
-struct DraftRow {
-    definition: AttributeDefinition,
-    name_touched: bool,
-    name_error: Option<String>,
-}
-
-impl DraftRow {
-    fn empty_text() -> Self {
-        Self::from_definition(AttributeDefinition::text(String::new()))
-    }
-
-    fn from_definition(definition: AttributeDefinition) -> Self {
-        Self {
-            definition,
-            name_touched: false,
-            name_error: None,
-        }
-    }
-
-    fn kind(&self) -> AttributeType {
-        self.definition.kind.kind_only()
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -214,21 +186,13 @@ impl State {
         }
         for row in &mut self.rows {
             let name = row.definition.name.trim();
-            row.name_error = if !row.name_touched {
-                None
-            } else if name.is_empty() {
-                Some(DefinitionError::EmptyName.to_string())
-            } else if counts[name] > 1 {
-                Some(DefinitionError::DuplicateName(name.to_owned()).to_string())
-            } else {
-                None
-            };
+            row.validate_name(counts[name] > 1);
         }
     }
 
     fn update_name_blur_handler(&mut self, key: AttributeId) -> Outcome {
         if let Some(row) = self.rows.iter_mut().find(|row| row.definition.id == key) {
-            row.name_touched = true;
+            row.mark_name_touched();
             self.refresh_name_errors();
         }
         Outcome::None
@@ -647,8 +611,8 @@ fn panel(state: &State) -> Element<'static, Event> {
             return value;
         }
     }
-    let rows = get_rows(state);
-    let columns = column_headers();
+    let rows = row_view::display_rows(&state.rows, state.selected, state.menu);
+    let columns = row_view::column_headers();
     let table = stdwidget_table(
         columns,
         rows,
@@ -727,32 +691,6 @@ fn panel(state: &State) -> Element<'static, Event> {
     }
 }
 
-fn column_headers() -> Vec<TableColumn<'static, DisplayRow, Event>> {
-    let columns = vec![
-        TableColumn::new(column_header("", 35.0), 35.0, drag_cell),
-        TableColumn::new(column_header("Name", 225.0), 225.0, name_cell),
-        TableColumn::new(column_header("Show", 70.0), 70.0, visible_cell),
-        TableColumn::new(column_header("Type", 100.0), 100.0, type_cell),
-        TableColumn::new(column_header("Settings", 100.0), 100.0, type_settings_cell),
-    ];
-    columns
-}
-
-fn get_rows(state: &State) -> Vec<DisplayRow> {
-    let mut rows = Vec::new();
-    for (index, item) in state.rows.iter().enumerate() {
-        rows.push(DisplayRow::Definition {
-            index,
-            item: Box::new(item.clone()),
-            selected: state.selected == Some(index),
-        });
-        if state.menu == Some(index) {
-            rows.push(DisplayRow::Menu);
-        }
-    }
-    rows
-}
-
 fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'static, Event>> {
     let name = &state.rows[index].definition.name;
     Some(stdwidget_dialog::panel(
@@ -778,16 +716,6 @@ fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'s
     ))
 }
 
-#[derive(Clone)]
-enum DisplayRow {
-    Definition {
-        index: usize,
-        item: Box<DraftRow>,
-        selected: bool,
-    },
-    Menu,
-}
-
 fn definition_button<Renderer: iced::advanced::text::Renderer + 'static>(
     label: &'static str,
     size: u32,
@@ -804,141 +732,6 @@ fn definition_button<Renderer: iced::advanced::text::Renderer + 'static>(
         None => content,
     }
 }
-
-fn name_cell(row: DisplayRow) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Menu => row![
-            definition_button("Insert", 14, [6, 12], Some(Event::Insert)),
-            definition_button("Remove", 14, [6, 12], Some(Event::Remove)),
-        ]
-        .spacing(6)
-        .into(),
-        DisplayRow::Definition { index, item, .. } => {
-            let invalid = item.name_error.is_some();
-            let name = text_input("Attribute name", &item.definition.name)
-                .id(definition_input_id(index))
-                .on_input(move |value| Event::Name(index, value))
-                .padding([8, 12])
-                .size(14)
-                .style(move |theme, status| {
-                    let mut style = attribute_input_style(theme, status);
-                    if invalid {
-                        style.border.color = Style::ERROR;
-                    }
-                    style
-                })
-                .width(Fill);
-            let name =
-                stdwidget_dialog::observe_blur(name, Event::NameBlur(item.definition.id));
-            let name = selectable_input(name, true, Event::Select(index));
-            let mut field = column![name].spacing_field();
-            if let Some(error) = &item.name_error {
-                field = field.push(text(error.clone()).dialog_error());
-            }
-            mouse_area(field)
-                .on_right_press(Event::OpenMenu(index))
-                .on_release(Event::Drop(index))
-                .into()
-        }
-    }
-}
-
-fn type_cell(row: DisplayRow) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Menu => Space::new().into(),
-        DisplayRow::Definition { index, item, .. } => mouse_area(type_selector(index, item.kind()))
-            .on_right_press(Event::OpenMenu(index))
-            .on_release(Event::Drop(index))
-            .into(),
-    }
-}
-
-fn type_selector<Renderer: iced::advanced::text::Renderer + 'static>(
-    index: usize,
-    kind: AttributeType,
-) -> Element<'static, Event, iced::Theme, Renderer> {
-    stdwidget_choice::focusable(
-        AttributeType::all().to_vec(),
-        Some(kind),
-        move |kind| Event::Kind(index, kind),
-        None,
-    )
-}
-
-fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Definition { index, item, .. }
-            if matches!(
-                item.definition.kind,
-                AttributeType::Integer { .. }
-                    | AttributeType::YesNo
-                    | AttributeType::Choice { .. }
-                    | AttributeType::Number { .. }
-                    | AttributeType::Currency { .. }
-                    | AttributeType::Date { .. }
-            ) =>
-        {
-            stdwidget_dialog::focusable_control(
-                button(text("Edit...").size(14))
-                    .padding([8, 12])
-                    .width(Fill)
-                    .style(|_, status| control_style(status, false, false))
-                    .on_press(Event::OpenTypeSettings(index))
-                    .into(),
-                Event::OpenTypeSettings(index),
-            )
-        }
-        _ => Space::new().into(),
-    }
-}
-
-fn visible_cell(row: DisplayRow) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Menu => Space::new().into(),
-        DisplayRow::Definition { index, item, .. } => {
-            mouse_area(visibility_control(index, item.definition.visible))
-                .on_release(Event::Drop(index))
-                .into()
-        }
-    }
-}
-
-fn visibility_control<Renderer: iced::advanced::text::Renderer + 'static>(
-    index: usize,
-    visible: bool,
-) -> Element<'static, Event, iced::Theme, Renderer> {
-    stdwidget_dialog::focusable_control(
-        container(checkbox(visible).on_toggle(move |value| Event::Visible(index, value)))
-            .padding([8, 12])
-            .into(),
-        Event::Visible(index, !visible),
-    )
-}
-
-fn drag_cell(row: DisplayRow) -> Element<'static, Event> {
-    match row {
-        DisplayRow::Menu => Space::new().into(),
-        DisplayRow::Definition {
-            index, selected, ..
-        } => mouse_area(
-            container(text("::").size(16).color_ink())
-                .padding([8, 10])
-                .width(Fill)
-                .style(move |_| {
-                    if selected {
-                        container::Style::default().background(Style::ACCENT_HOVER)
-                    } else {
-                        container::Style::default()
-                    }
-                }),
-        )
-        .on_press(Event::DragStart(index))
-        .on_release(Event::Drop(index))
-        .interaction(iced::mouse::Interaction::Grab)
-        .into(),
-    }
-}
-
 
 #[cfg(test)]
 mod tests {
@@ -1230,7 +1023,7 @@ mod tests {
         let mut controls: Element<'_, Event, Theme, ()> = row![
             definition_button("Insert", 15, [8, 12], Some(Event::Insert)),
             definition_button("Remove", 15, [8, 12], None),
-            visibility_control(0, true),
+            row_view::visibility_control(0, true),
         ]
         .into();
         let mut tree = Tree::new(&controls);
@@ -1364,7 +1157,7 @@ mod tests {
         definitions.insert_text(0, "First").unwrap();
         definitions.insert_text(1, "Second").unwrap();
         let mut state = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        state.update(choose(type_selector(1, AttributeType::text()), 4));
+        state.update(choose(row_view::type_selector(1, AttributeType::text()), 4));
         assert_eq!(state.rows[1].kind(), AttributeType::currency());
         assert_eq!(state.selected, Some(1));
 
