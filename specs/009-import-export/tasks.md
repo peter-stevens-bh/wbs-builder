@@ -57,18 +57,18 @@ identity restoration, and atomic candidate boundary required by all stories.
   `src/persistence/tests.rs`
 - [X] T012 Add failing persisted-ID parsing and canonical formatting tests in
   `src/model/attribute_definition.rs` and `src/model/work_package.rs`
-- [ ] T013 Add failing candidate-restoration tests for populated, definition-only,
+- [X] T013 Add failing candidate-restoration tests for populated, definition-only,
   and empty projects in `src/persistence/validation.rs`
-- [ ] T014 Add failing same-kind duplicate and cross-kind equal-ID tests in
+- [X] T014 Add failing same-kind duplicate and cross-kind equal-ID tests in
   `src/persistence/validation.rs`
-- [ ] T015 Add failing hierarchy restoration tests for duplicate, malformed,
+- [X] T015 Add failing hierarchy restoration tests for duplicate, malformed,
   missing-parent, multiple-root, and non-preorder documents in
   `src/persistence/validation.rs`
-- [ ] T016 Add failing definition/settings/default validation tests for every
+- [X] T016 Add failing definition/settings/default validation tests for every
   supported kind in `src/persistence/validation.rs`
-- [ ] T017 Add failing unknown-reference, duplicate-value, missing-value, and
+- [X] T017 Add failing unknown-reference, duplicate-value, missing-value, and
   invalid-value tests in `src/persistence/validation.rs`
-- [ ] T018 Add failing atomic project replacement tests in `src/app/project.rs`
+- [X] T018 Add failing atomic project replacement tests in `src/app/project.rs`
 
 ### Foundational implementation
 
@@ -109,16 +109,16 @@ identity restoration, and atomic candidate boundary required by all stories.
 - [X] T034 Add a validated persisted-tree constructor for complete typed
   definitions, package identities, preorder hierarchy, and values in
   `src/model/work_breakdown_structure.rs`
-- [ ] T035 Define `ProjectCandidate` for populated, definition-only, and empty
+- [X] T035 Define `ProjectCandidate` for populated, definition-only, and empty
   projects in `src/persistence/validation.rs`
-- [ ] T036 Validate schema, separate ID sets, names, settings, defaults,
+- [X] T036 Validate schema, separate ID sets, names, settings, defaults,
   hierarchy, references, and values in dependency order in
   `src/persistence/validation.rs`
-- [ ] T037 Convert the fully validated DTO into `ProjectCandidate` without
+- [X] T037 Convert the fully validated DTO into `ProjectCandidate` without
   repairing invalid data in `src/persistence/validation.rs`
-- [ ] T038 Add `ProjectState::replace_native` to atomically replace definitions,
+- [X] T038 Add `ProjectState::replace_native` to atomically replace definitions,
   optional WBS, and committed undo in `src/app/project.rs`
-- [ ] T039 Run the foundational format, restoration, validation, and atomic
+- [X] T039 Run the foundational format, restoration, validation, and atomic
   tests with `cargo test --lib persistence` and the targeted binary project tests
 
 **Checkpoint**: A native document can round-trip through each serializer and

@@ -237,7 +237,7 @@ fn validate_encoding_name(value: &str) -> Result<(), NativeFileError> {
 }
 
 fn reject_attributes(element: &BytesStart<'_>) -> Result<(), NativeFileError> {
-    for attribute in element.attributes() {
+    if let Some(attribute) = element.attributes().next() {
         attribute.map_err(|error| format_error(format!("invalid XML attribute: {error}")))?;
         let name = element.name();
         return Err(invalid_structure(format!(
