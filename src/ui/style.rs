@@ -66,7 +66,6 @@ where
     fn color_accent(self) -> Self {
         self.color(Style::ACCENT)
     }
-
 }
 
 pub(crate) struct FieldSpacing;
@@ -318,15 +317,12 @@ where
         S: Into<String>,
     {
         lines.into_iter().fold(self, |column, line| {
-            column.push(
-                iced::widget::Text::<'a, Theme, Renderer>::new(line.into()).dialog_detail(),
-            )
+            column.push(iced::widget::Text::<'a, Theme, Renderer>::new(line.into()).dialog_detail())
         })
     }
 }
 
-impl<'a, Message, Renderer> ApplyDialogError
-    for iced::widget::Column<'a, Message, Theme, Renderer>
+impl<'a, Message, Renderer> ApplyDialogError for iced::widget::Column<'a, Message, Theme, Renderer>
 where
     Message: 'a,
     Renderer: iced::advanced::Renderer + iced::advanced::text::Renderer + 'a,
@@ -386,8 +382,7 @@ where
     }
 }
 
-impl<'a, Theme, Renderer> ApplyDialogStyle<DialogTitle>
-    for iced::widget::Text<'a, Theme, Renderer>
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogTitle> for iced::widget::Text<'a, Theme, Renderer>
 where
     Theme: iced::widget::text::Catalog,
     Renderer: iced::advanced::text::Renderer,
@@ -398,8 +393,7 @@ where
     }
 }
 
-impl<'a, Theme, Renderer> ApplyDialogStyle<DialogDetail>
-    for iced::widget::Text<'a, Theme, Renderer>
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogDetail> for iced::widget::Text<'a, Theme, Renderer>
 where
     Theme: iced::widget::text::Catalog,
     Renderer: iced::advanced::text::Renderer,
@@ -410,8 +404,7 @@ where
     }
 }
 
-impl<'a, Theme, Renderer> ApplyDialogStyle<DialogLabel>
-    for iced::widget::Text<'a, Theme, Renderer>
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogLabel> for iced::widget::Text<'a, Theme, Renderer>
 where
     Theme: iced::widget::text::Catalog,
     Renderer: iced::advanced::text::Renderer,
@@ -424,8 +417,7 @@ where
     }
 }
 
-impl<'a, Theme, Renderer> ApplyDialogStyle<DialogError>
-    for iced::widget::Text<'a, Theme, Renderer>
+impl<'a, Theme, Renderer> ApplyDialogStyle<DialogError> for iced::widget::Text<'a, Theme, Renderer>
 where
     Theme: iced::widget::text::Catalog,
     Renderer: iced::advanced::text::Renderer,
@@ -551,7 +543,11 @@ pub(crate) fn control_style(status: button::Status, focused: bool, open: bool) -
     };
     button::Style {
         background,
-        text_color: if disabled { Style::DISABLED } else { Style::INK },
+        text_color: if disabled {
+            Style::DISABLED
+        } else {
+            Style::INK
+        },
         border: Border {
             color: if focused {
                 Style::ACCENT_FOCUS

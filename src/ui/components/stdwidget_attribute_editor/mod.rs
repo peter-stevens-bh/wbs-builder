@@ -1,19 +1,17 @@
 //! Owns the attribute-definition editor's collection state, event routing, validation,
 //! staged settings, and final Save/Cancel outcomes.
 
-mod settings_dialog;
 mod row;
+mod settings_dialog;
 mod view;
 
 use self::row::DraftRow;
 use self::settings_dialog::SettingsDialog;
-use crate::model::{
-    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType,
-};
-#[cfg(test)]
-use crate::model::DateSettings;
 #[cfg(test)]
 use crate::model::CurrencyFormat;
+#[cfg(test)]
+use crate::model::DateSettings;
+use crate::model::{AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType};
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_currency_settings as currency_settings;
@@ -474,14 +472,18 @@ impl State {
         }
         let mut definitions_to_save = Vec::with_capacity(self.rows.len());
         for row in &self.rows {
-            let default_value = match row
-                .definition
-                .normalize_value(&row.definition.default_value)
-            {
-                Ok(default_value) => default_value,
-                Err(error) => {
-                    self.error = Some(format!("'{}' default: {error}", row.definition.name));
-                    return Outcome::None;
+            let default_value = if matches!(&row.definition.kind, AttributeType::Text { .. }) {
+                String::new()
+            } else {
+                match row
+                    .definition
+                    .normalize_value(&row.definition.default_value)
+                {
+                    Ok(default_value) => default_value,
+                    Err(error) => {
+                        self.error = Some(format!("'{}' default: {error}", row.definition.name));
+                        return Outcome::None;
+                    }
                 }
             };
             let mut definition = row.definition.clone();
@@ -719,10 +721,12 @@ mod tests {
         assert_eq!(state.rows.len(), 2);
         assert_eq!(state.selected, None);
         assert_eq!(state.initial_focus_index(), None);
-        assert!(state.rows.iter().all(|row| definitions
-            .as_slice()
-            .iter()
-            .any(|definition| definition.id == row.definition.id)));
+        assert!(state.rows.iter().all(|row| {
+            definitions
+                .as_slice()
+                .iter()
+                .any(|definition| definition.id == row.definition.id)
+        }));
     }
 
     #[test]
@@ -1321,8 +1325,9 @@ mod tests {
         let mut draft = State::new(&definitions);
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(0)),
-            Outcome::None
+            Outcome::FocusControl(text_settings::MINIMUM_INPUT_ID)
         ));
+        assert!(matches!(draft.update(Event::Cancel), Outcome::FocusName(0)));
         assert!(matches!(
             draft.update(Event::OpenTypeSettings(99)),
             Outcome::None
@@ -1353,6 +1358,56 @@ mod tests {
             ),
             Some(Event::OpenTypeSettings(1))
         ));
+    }
+
+    #[test]
+    fn text_settings_save_and_cancel_preserve_parent_draft_boundary() {
+        use crate::ui::components::stdwidget_text_settings as text_settings;
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Summary").unwrap();
+        definitions.set_text_settings(0, Some(1), Some(8)).unwrap();
+        let mut draft = State::new(&definitions);
+
+        assert!(matches!(
+            draft.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl(text_settings::MINIMUM_INPUT_ID)
+        ));
+        for event in [
+            text_settings::Event::Minimum("2".into()),
+            text_settings::Event::Maximum("5".into()),
+            text_settings::Event::Dialog(DialogAction::Save),
+        ] {
+            draft.update(Event::TextSettings(event));
+        }
+        assert_eq!(
+            draft.rows[0].definition.kind,
+            AttributeType::Text {
+                min_length: Some(2),
+                max_length: Some(5),
+            }
+        );
+        assert!(draft.rows[0].definition.default_value.is_empty());
+        assert!(definitions.as_slice()[0].default_value.is_empty());
+
+        draft.update(Event::OpenTypeSettings(0));
+        draft.update(Event::TextSettings(text_settings::Event::Minimum(
+            "7".into(),
+        )));
+        assert!(matches!(
+            draft.update(Event::TextSettings(text_settings::Event::Dialog(
+                DialogAction::Cancel
+            ))),
+            Outcome::FocusName(0)
+        ));
+        assert!(matches!(
+            draft.rows[0].definition.kind,
+            AttributeType::Text {
+                min_length: Some(2),
+                max_length: Some(5),
+            }
+        ));
+        assert!(definitions.as_slice()[0].default_value.is_empty());
     }
 
     #[test]
@@ -1455,7 +1510,11 @@ mod tests {
     #[test]
     fn yes_no_defaults_convert_when_changing_to_numeric_types() {
         for (boolean, numeric) in [("No", "0"), ("Yes", "1"), ("", "")] {
-            for kind in [AttributeType::integer(), AttributeType::number(), AttributeType::currency()] {
+            for kind in [
+                AttributeType::integer(),
+                AttributeType::number(),
+                AttributeType::currency(),
+            ] {
                 let mut definitions = AttributeDefinitions::default();
                 definitions.insert_text(0, "Value").unwrap();
                 definitions.set_yes_no_settings(0, boolean.into()).unwrap();
@@ -1499,39 +1558,28 @@ mod tests {
     }
 
     #[test]
-    fn numeric_conversion_does_not_replace_non_boolean_or_invalid_defaults() {
+    fn legacy_text_defaults_are_cleared_when_changing_type() {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Value").unwrap();
-        definitions
-            .set_text_settings(0, None, None, "No".into())
-            .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+        draft.rows[0].definition.default_value = "No".into();
         draft.update(Event::Kind(0, AttributeType::number()));
         draft.update(Event::OpenTypeSettings(0));
         assert!(matches!(
             draft.update(Event::NumberSettings(number_settings::Event::Dialog(
                 DialogAction::Save
             ))),
-            Outcome::None
+            Outcome::FocusName(0)
         ));
-        assert!(matches!(draft.active_settings, SettingsDialog::Number(..)));
-        assert_eq!(draft.rows[0].definition.default_value, "No");
+        assert!(matches!(draft.active_settings, SettingsDialog::Closed));
+        assert!(draft.rows[0].definition.default_value.is_empty());
 
-        definitions
-            .set_text_settings(0, None, None, "invalid".into())
-            .unwrap();
         let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+        draft.rows[0].definition.default_value = "invalid".into();
         draft.update(Event::Kind(0, AttributeType::yes_no()));
+        assert_eq!(draft.rows[0].definition.default_value, "No");
         draft.update(Event::Kind(0, AttributeType::integer()));
-        assert_eq!(draft.rows[0].definition.default_value, "invalid");
-        draft.update(Event::OpenTypeSettings(0));
-        assert!(matches!(
-            draft.update(Event::IntegerSettings(integer_settings::Event::Dialog(
-                DialogAction::Save
-            ))),
-            Outcome::None
-        ));
-        assert!(matches!(draft.active_settings, SettingsDialog::Integer(..)));
+        assert_eq!(draft.rows[0].definition.default_value, "0");
     }
 
     #[test]
@@ -2034,7 +2082,7 @@ mod tests {
     }
 
     #[test]
-    fn text_defaults_are_validated_in_the_draft() {
+    fn legacy_text_defaults_are_cleared_on_parent_save() {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Name").unwrap();
         let mut draft = State::new(&definitions);
@@ -2043,13 +2091,10 @@ mod tests {
             max_length: Some(5),
         };
         draft.rows[0].definition.default_value = "x".into();
-        assert!(matches!(draft.update(Event::Save), Outcome::None));
-        assert!(draft.error.as_deref().unwrap().contains("default"));
-        draft.rows[0].definition.default_value = "Good".into();
         let Outcome::Save(saved, _) = draft.update(Event::Save) else {
-            panic!("valid text settings should save")
+            panic!("legacy Text defaults should be cleared before saving")
         };
-        assert_eq!(saved.as_slice()[0].default_value, "Good");
+        assert!(saved.as_slice()[0].default_value.is_empty());
         assert_eq!(
             saved.as_slice()[0].kind,
             AttributeType::Text {

@@ -8,8 +8,10 @@ Requirements:
 
 - `definition.kind` must be `AttributeType::Text`.
 - The definition is cloned for staging; the caller's value is not mutated.
-- Existing minimum, maximum, and default values initialize the draft.
+- Existing minimum and maximum values initialize the draft.
+- A legacy Text default is not displayed and is cleared on child Save.
 - Missing bounds display as blank optional fields.
+- Configured bounds cannot exceed 160.
 
 ## Local event contract
 
@@ -17,7 +19,6 @@ Requirements:
 enum Event {
     Minimum(String),
     Maximum(String),
-    Default(String),
     Blur(Field),
     Dialog(DialogAction),
 }
@@ -53,7 +54,7 @@ It must:
 ## UI contract
 
 - Title: `Text settings`.
-- Field order: Minimum, Maximum, Default.
+- Field order: Minimum, Maximum.
 - Initial focus: Minimum.
 - Save left of Cancel.
 - Help text explains optional bounds, Unicode scalar length counting, Save
@@ -64,6 +65,6 @@ It must:
 
 ## Compatibility contract
 
-Child Save does not validate or modify existing work-package values. Parent
-Save applies the existing project-level compatibility check against the
-staged complete definition.
+Child Save does not validate or modify existing work-package values. It clears
+the definition-level Text default. Parent Save applies the existing
+project-level compatibility check against the staged complete definition.

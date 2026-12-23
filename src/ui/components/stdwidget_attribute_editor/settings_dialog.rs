@@ -4,8 +4,8 @@ use super::{
     Event, boolean_settings, choice_settings, currency_settings, date_settings, integer_settings,
     number_settings, stdwidget_dialog, text_settings,
 };
-use iced::keyboard::{self, Key, key::Named};
 use iced::Task;
+use iced::keyboard::{self, Key, key::Named};
 use stdwidget_dialog::DialogAction;
 use stdwidget_dialog::DialogOutcome;
 
@@ -73,7 +73,9 @@ impl SettingsDialog {
             Self::Boolean(..) => boolean_settings::move_focus(reverse).map(Event::BooleanSettings),
             Self::Choice(..) => choice_settings::move_focus(reverse).map(Event::ChoiceSettings),
             Self::Number(..) => number_settings::move_focus(reverse).map(Event::NumberSettings),
-            Self::Currency(..) => currency_settings::move_focus(reverse).map(Event::CurrencySettings),
+            Self::Currency(..) => {
+                currency_settings::move_focus(reverse).map(Event::CurrencySettings)
+            }
             Self::Date(..) => date_settings::move_focus(reverse).map(Event::DateSettings),
             Self::Closed => Task::none(),
         }
@@ -173,7 +175,7 @@ mod tests {
 
     #[test]
     fn keyboard_shortcuts_route_to_the_active_dialog() {
-        for kind in AttributeType::all().into_iter().skip(1) {
+        for kind in AttributeType::all() {
             let mut definitions = AttributeDefinitions::default();
             definitions.insert_text(0, "Value").unwrap();
             let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));

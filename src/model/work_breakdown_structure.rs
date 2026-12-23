@@ -729,19 +729,8 @@ mod tests {
         let mut wbs = sample_wbs();
         let before = wbs.clone();
         let mut definitions = wbs.definitions().clone();
-        assert!(
-            definitions
-                .set_text_settings(0, Some(4), Some(3), "".into())
-                .is_err()
-        );
-        assert!(
-            definitions
-                .set_text_settings(0, Some(3), Some(5), "x".into())
-                .is_err()
-        );
-        definitions
-            .set_text_settings(0, Some(2), Some(4), "Good".into())
-            .unwrap();
+        assert!(definitions.set_text_settings(0, Some(4), Some(3)).is_err());
+        definitions.set_text_settings(0, Some(2), Some(4)).unwrap();
         let error = wbs.apply_definitions(definitions).unwrap_err();
         let AttributeValidationError::InvalidValue { codes, .. } = error else {
             panic!("expected invalid value");
@@ -759,9 +748,7 @@ mod tests {
         assert_eq!(wbs, before);
 
         let mut definitions = wbs.definitions().clone();
-        definitions
-            .set_text_settings(1, Some(2), Some(4), "Good".into())
-            .unwrap();
+        definitions.set_text_settings(1, Some(2), Some(4)).unwrap();
         wbs.apply_definitions(definitions).unwrap();
         assert!(
             wbs.set_attribute(&code("1"), "Details", "x".into())
@@ -777,16 +764,15 @@ mod tests {
         assert_eq!(wbs.attribute(&code("1"), "Name"), Some("Package 1"));
         assert_eq!(wbs.attribute(&code("1"), "Details"), Some("éé"));
         wbs.insert_first_child(&code("1")).unwrap();
-        assert_eq!(wbs.attribute(&code("1.1"), "Details"), Some("Good"));
+        assert_eq!(wbs.attribute(&code("1"), "Details"), Some("éé"));
+        assert_eq!(wbs.attribute(&code("1.1"), "Details"), Some(""));
     }
 
     #[test]
-    fn workbook_values_outside_text_constraints_use_default() {
+    fn workbook_values_outside_text_constraints_fall_back_to_blank() {
         let mut definitions = AttributeDefinitions::default();
         definitions.insert_text(0, "Name").unwrap();
-        definitions
-            .set_text_settings(0, Some(2), Some(4), "Good".into())
-            .unwrap();
+        definitions.set_text_settings(0, Some(2), Some(4)).unwrap();
         let tree = NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["x".into()]))
             .child(NodeBuilder::new(WorkPackageSeed::new(
                 code("1.1"),
@@ -799,7 +785,7 @@ mod tests {
             .build();
         let mut imported = WorkBreakdownStructure::new(tree, vec!["Name".into()]).unwrap();
         imported.reconcile_definitions(definitions).unwrap();
-        assert_eq!(imported.attribute(&code("1"), "Name"), Some("Good"));
+        assert_eq!(imported.attribute(&code("1"), "Name"), Some(""));
         assert_eq!(imported.attribute(&code("1.1"), "Name"), Some("Ok"));
         assert_eq!(imported.attribute(&code("1.2"), "Name"), Some(""));
     }

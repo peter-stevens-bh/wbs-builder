@@ -6,9 +6,12 @@ Normalized settings stored by a Text definition.
 
 | Field | Type | Rule |
 |---|---|---|
-| `min_length` | `Option<usize>` | Non-negative whole number |
-| `max_length` | `Option<usize>` | Non-negative whole number; >= minimum |
-| `default_value` | `String` | Empty is allowed; if nonempty, character count must satisfy bounds |
+| `min_length` | `Option<usize>` | Non-negative whole number, maximum 160 |
+| `max_length` | `Option<usize>` | Non-negative whole number, maximum 160; >= minimum |
+
+Text definitions do not have a configurable default. The shared
+`AttributeDefinition.default_value` remains available to other types and is
+cleared for Text definitions.
 
 ## TextSettingsDraft
 
@@ -16,9 +19,8 @@ Editable, temporarily invalid UI-independent draft.
 
 | Field | Type | Notes |
 |---|---|---|
-| `min` | `String` | Blank means unconfigured; otherwise parsed as `usize` |
-| `max` | `String` | Blank means unconfigured; otherwise parsed as `usize` |
-| `default_value` | `String` | Preserved exactly while editing |
+| `min` | `String` | Blank means unconfigured; otherwise parsed as `usize`, maximum 160 |
+| `max` | `String` | Blank means unconfigured; otherwise parsed as `usize`, maximum 160 |
 
 `validated()` returns `TextSettings` or an actionable field/domain error.
 
@@ -49,7 +51,7 @@ kind = AttributeType::Text {
     min_length,
     max_length,
 }
-default_value = settings.default_value
+default_value = ""
 ```
 
 ID, name, and visibility remain unchanged.
@@ -84,7 +86,7 @@ Text row definition
 - Minimum field: independent numeric parse.
 - Maximum field: independent numeric parse.
 - Range relationship: evaluated when both parses succeed.
-- Default field: evaluated after bounds can be interpreted; invalid bounds do
-  not overwrite or erase the draft.
 - Parent compatibility: existing work-package values are checked only during
   parent Save.
+- Clearing a Text definition default does not alter existing work-package
+  values.

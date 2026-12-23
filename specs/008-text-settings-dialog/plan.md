@@ -7,9 +7,9 @@
 ## Summary
 
 Add a nested Text settings child to the Attribute Definitions editor. The child
-accepts a complete `AttributeDefinition`, edits optional minimum length, maximum
-length, and default text in an isolated draft, and returns a complete updated
-definition only after valid Save. Cancel/Escape returns no definition.
+accepts a complete `AttributeDefinition`, edits optional minimum and maximum
+lengths in an isolated draft, and returns a complete updated definition only
+after valid Save. Text defaults are cleared; Cancel/Escape returns no definition.
 
 The implementation will follow the existing `DialogOutcome<AttributeDefinition>`
 pattern used by the other settings children, add Text to the normalized
@@ -116,7 +116,7 @@ Key decisions:
 - Add a dedicated Text domain adapter rather than validate directly in the
   Iced component.
 - Use one `TextSettingsDraft` with string fields for temporarily invalid
-  numeric input and Unicode text.
+  numeric input.
 - Add a `Text` variant to `SettingsDialog` and one parent
   `Event::TextSettings(...)`.
 - Keep parent Save responsible for existing work-package compatibility checks.

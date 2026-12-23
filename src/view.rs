@@ -7,9 +7,7 @@ use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_dialog, stdwidget_menu_bar, stdwidget_value_editor,
     stdwidget_wbs_table,
 };
-use crate::ui::style::{
-    Style, control_style, panel_style,
-};
+use crate::ui::style::{Style, control_style, panel_style};
 use crate::ui::{Action, ViewMode};
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
@@ -267,8 +265,12 @@ fn modal_overlay(panel: impl Into<Element<'static, Event>>) -> Element<'static, 
             .center_y(Fill)
             .padding(Style::DIALOG_PADDING)
             .style(|_| {
-                container::Style::default()
-                    .background(Color::from_rgba(Style::OVERLAY.r, Style::OVERLAY.g, Style::OVERLAY.b, 0.68))
+                container::Style::default().background(Color::from_rgba(
+                    Style::OVERLAY.r,
+                    Style::OVERLAY.g,
+                    Style::OVERLAY.b,
+                    0.68,
+                ))
             }),
     )
 }
@@ -330,9 +332,18 @@ fn welcome_content(import_error: Option<String>) -> Element<'static, Event> {
         Some(iced::widget::Id::new(ADD_ATTRIBUTE_BUTTON_ID)),
     );
     let mut content = column![
-        container(text("YOUR PLANNING WORKSPACE").size(12).color(Style::ACCENT)).padding([0, 0]),
-        text("A clear start for complex work.").size(30).color(Style::INK),
-        text("Your workspace is ready.").size(17).color(Style::MUTED),
+        container(
+            text("YOUR PLANNING WORKSPACE")
+                .size(12)
+                .color(Style::ACCENT)
+        )
+        .padding([0, 0]),
+        text("A clear start for complex work.")
+            .size(30)
+            .color(Style::INK),
+        text("Your workspace is ready.")
+            .size(17)
+            .color(Style::MUTED),
         text("Import an .xls work breakdown to begin.")
             .size(15)
             .color(Style::MUTED),

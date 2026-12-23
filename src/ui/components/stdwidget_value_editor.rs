@@ -358,8 +358,7 @@ impl<'a> ValueEditorView<'a> {
             AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
         };
-        let mut content =
-            column![text(title).dialog_title()].spacing_section();
+        let mut content = column![text(title).dialog_title()].spacing_section();
         if let AttributeTarget::Package { values, code } = editor.target {
             content = content.push(
                 text(format!("Hierarchy Code: {code} (read-only)"))
@@ -587,9 +586,7 @@ mod tests {
     fn package_fields_validate_on_blur_and_save_and_revalidate_after_correction() {
         let mut definitions = AttributeDefinitions::default();
         let text_id = definitions.insert_text(0, "Text").unwrap();
-        definitions
-            .set_text_settings(0, None, Some(2), String::new())
-            .unwrap();
+        definitions.set_text_settings(0, None, Some(2)).unwrap();
         let integer_id = definitions.insert_text(1, "Count").unwrap();
         definitions
             .set_integer_settings(1, Some(1), Some(5), "1".into())

@@ -1,6 +1,5 @@
 //! Adapts the Boolean settings draft to a child settings dialog.
 
-
 use crate::model::{AttributeDefinition, AttributeType, BooleanSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
@@ -57,16 +56,13 @@ impl State {
         Self::from_definition(definition, draft)
     }
 
-    fn from_definition(
-        definition: AttributeDefinition,
-        draft: BooleanSettingsDraft,
-    ) -> Self {
+    fn from_definition(definition: AttributeDefinition, draft: BooleanSettingsDraft) -> Self {
         Self {
             definition,
             draft,
             error: None,
             touched: false,
-            field_error: None
+            field_error: None,
         }
     }
 
@@ -77,7 +73,6 @@ impl State {
 
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
-
             Event::Default(value) => self.draft.default_value = value,
             Event::Blur => {
                 self.touched = true;
@@ -92,9 +87,7 @@ impl State {
         Outcome::None
     }
 
-
     /// Mounted in the outer modal's actual available viewport, not the Attributes stack.
-
 
     pub(crate) fn view<Renderer: iced::advanced::text::Renderer + 'static>(
         &self,
@@ -118,11 +111,11 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            Self::SCOPE,
-            Style::DIALOG_SETTINGS_WIDTH,
-            Style::DIALOG_SETTINGS_HEIGHT,
-            Event::Dialog,
-        )
+                Self::SCOPE,
+                Style::DIALOG_SETTINGS_WIDTH,
+                Style::DIALOG_SETTINGS_HEIGHT,
+                Event::Dialog,
+            )
     }
 }
 
@@ -130,12 +123,9 @@ pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
     stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-
 
     #[test]
     fn default_is_validated_on_blur_and_revalidated_after_editing() {

@@ -45,7 +45,9 @@ engineer agents.
 
 Review:
 
+- The route selected by `workflow-triage`
 - The approved feature scope and acceptance criteria
+- For lightweight work, the approved concise work brief
 - Existing dialog plans and specifications under `featurespecs/`
 - The dialog-rules skill
 - Existing Iced widgets that establish the application's visual and interaction
@@ -74,6 +76,12 @@ Do not invent product requirements absent from the approved scope.
 7. Review the specification against the dialog rules.
 8. Obtain explicit agreement from the product owner or user before
    implementation.
+
+For a lightweight patterned-dialog route, produce a concise state/control
+table instead of a full UX document. Check initial focus, exit/focus restoration,
+validation placement, keyboard actions, overflow, and accessibility. Escalate
+to full Spec Kit when the interaction is materially novel or a UX decision
+changes product scope.
 
 ## Clarification rules
 

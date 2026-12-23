@@ -69,9 +69,9 @@ impl WorkspaceState {
                     crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
                 ))
                 .map(Message::Definition),
-            definitions_editor::Outcome::MoveSettingsFocus(reverse) => draft
-                .move_settings_focus(reverse)
-                .map(Message::Definition),
+            definitions_editor::Outcome::MoveSettingsFocus(reverse) => {
+                draft.move_settings_focus(reverse).map(Message::Definition)
+            }
             definitions_editor::Outcome::MoveDefinitionsFocus(reverse) => {
                 crate::ui::components::stdwidget_dialog::move_focus(
                     crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,

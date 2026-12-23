@@ -4,7 +4,7 @@ use crate::model::{AttributeDefinition, AttributeType, CurrencyFormat, CurrencyS
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{ DialogStyleExt, Style };
+use crate::ui::style::{DialogStyleExt, Style};
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
 use iso_currency::IntoEnumIterator;
@@ -100,20 +100,18 @@ impl DialogHandler for State {
         self.refresh_field_errors();
         let draft = self.validated()?;
         let locale = self.locale.as_ref().map_err(Clone::clone)?;
-        let precision = draft.precision.parse::<u32>().map_err(|_| {
-            "precision must be 0 or 2.".to_owned()
-        })?;
+        let precision = draft
+            .precision
+            .parse::<u32>()
+            .map_err(|_| "precision must be 0 or 2.".to_owned())?;
         let mut definition = self.definition.clone();
         definition.kind = AttributeType::Currency {
             currency: draft.currency.0,
             format: draft.format.into(),
             precision,
         };
-        definition.default_value = locale.parse_currency(
-            draft.currency.0,
-            draft.format.into(),
-            &draft.default_value,
-        )?;
+        definition.default_value =
+            locale.parse_currency(draft.currency.0, draft.format.into(), &draft.default_value)?;
         Ok(definition)
     }
 
@@ -258,19 +256,22 @@ impl State {
                 "Precision is 0 or 2 decimal places. Use regional number separators.",
                 "Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.",
             ])
-            .push(row![
-                text("Currency")
-                    .dialog_label(),
-                currency_selector(self.draft.currency),
-            ]
-            .spacing_field()
-            .align_y(iced::Alignment::Center))
-            .push(row![
-                text("Format").dialog_label(),
-                format_selector(self.draft.format),
-            ]
-            .spacing_field()
-            .align_y(iced::Alignment::Center))
+            .push(
+                row![
+                    text("Currency").dialog_label(),
+                    currency_selector(self.draft.currency),
+                ]
+                .spacing_field()
+                .align_y(iced::Alignment::Center),
+            )
+            .push(
+                row![
+                    text("Format").dialog_label(),
+                    format_selector(self.draft.format),
+                ]
+                .spacing_field()
+                .align_y(iced::Alignment::Center),
+            )
             .push(stdwidget_dialog::text_field(
                 "Precision",
                 "",
@@ -278,7 +279,7 @@ impl State {
                 PRECISION_INPUT_ID,
                 Event::Precision,
                 Event::Blur(Field::Precision),
-                self.field_errors[Field::Precision.index()].as_deref()
+                self.field_errors[Field::Precision.index()].as_deref(),
             ))
             .push(stdwidget_dialog::text_field(
                 "Default",
@@ -287,17 +288,17 @@ impl State {
                 DEFAULT_INPUT_ID,
                 Event::Default,
                 Event::Blur(Field::Default),
-                self.field_errors[Field::Default.index()].as_deref()
+                self.field_errors[Field::Default.index()].as_deref(),
             ))
             .spacing_field();
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            Self::SCOPE,
-            Style::DIALOG_STANDARD_WIDTH,
-            Style::DIALOG_SETTINGS_HEIGHT,
-            Event::Dialog,
-        )
+                Self::SCOPE,
+                Style::DIALOG_STANDARD_WIDTH,
+                Style::DIALOG_SETTINGS_HEIGHT,
+                Event::Dialog,
+            )
     }
 }
 

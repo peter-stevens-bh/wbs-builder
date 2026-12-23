@@ -30,11 +30,11 @@ for the Text dialog without changing dependencies.
 **Purpose**: Add the UI-independent Text settings model and normalized domain
 contract required by the child dialog and parent adapter.
 
-- [X] T004 Create `TextSettings` and `TextSettingsDraft` in `src/model/attribute_definition/text.rs`, using the canonical `TextSettings.min_length` and `TextSettings.max_length` constraints from [data-model.md](./data-model.md#textsettings)
-- [X] T005 Implement parsing and normalization in `src/model/attribute_definition/text.rs`, including blank optional bounds and the `TextSettings.default_value` length rule from [data-model.md](./data-model.md#textsettings)
+- [X] T004 Create `TextSettings` and `TextSettingsDraft` in `src/model/attribute_definition/text.rs`, using the canonical `TextSettings.min_length` and `TextSettings.max_length` constraints, including the maximum of 160, from [data-model.md](./data-model.md#textsettings)
+- [X] T005 Implement parsing and normalization in `src/model/attribute_definition/text.rs`, including blank optional bounds and length constraints from [data-model.md](./data-model.md#textsettings)
 - [X] T006 Implement `TextType` and the existing `AttributeDefinitionType` contract in `src/model/attribute_definition/text.rs`, including stable type name `text`, settings retrieval, settings loading, editable draft creation, and value normalization
 - [X] T007 Declare and re-export the Text adapter from `src/model/attribute_definition.rs` and update existing Text construction/normalization paths to use it
-- [X] T008 Add focused Text model tests for blank bounds, `0`, equal bounds, inverted bounds, invalid numeric input, Unicode scalar length, valid defaults, and invalid defaults in `src/model/attribute_definition/text.rs`
+- [X] T008 Add focused Text model tests for blank bounds, `0`, equal bounds, inverted bounds, invalid numeric input, and Unicode scalar length in `src/model/attribute_definition/text.rs`
 
 **Checkpoint**: Text settings can be represented, edited as raw strings, validated,
 normalized, and applied independently of Iced.
@@ -54,12 +54,12 @@ definition, and verify Cancel/Escape stages nothing.
 ### Child dialog implementation
 
 - [X] T009 [P] [US1] Create the documented local event and field enums plus complete-definition state contract in `src/ui/components/stdwidget_text_settings.rs`
-- [X] T010 [US1] Implement `State::new(AttributeDefinition)` and draft initialization for existing Text bounds/default in `src/ui/components/stdwidget_text_settings.rs`
+- [X] T010 [US1] Implement `State::new(AttributeDefinition)` and draft initialization for existing Text bounds in `src/ui/components/stdwidget_text_settings.rs`
 - [X] T011 [US1] Implement blur and Save validation using `TextSettingsDraft`, preserving raw input and assigning per-field errors in `src/ui/components/stdwidget_text_settings.rs`
 - [X] T012 [US1] Implement `DialogHandler::save` to return a cloned complete `AttributeDefinition` with validated Text settings and unchanged ID/name/visibility in `src/ui/components/stdwidget_text_settings.rs`
-- [X] T013 [US1] Build the three-field Text settings view with Minimum, Maximum, Default, semantic text/help styles, Save/Cancel, and documented focus scope in `src/ui/components/stdwidget_text_settings.rs`
+- [X] T013 [US1] Build the two-field Text settings view with Minimum and Maximum, semantic text/help styles, Save/Cancel, and documented focus scope in `src/ui/components/stdwidget_text_settings.rs`
 - [X] T014 [US1] Expose and test focus movement for the Text dialog scope in `src/ui/components/stdwidget_text_settings.rs`
-- [X] T015 [US1] Add child-dialog tests for invalid numeric input, inverted bounds, invalid default, blank/zero/equal boundary values, valid complete-definition Save, and Cancel in `src/ui/components/stdwidget_text_settings.rs`
+- [X] T015 [US1] Add child-dialog tests for invalid numeric input, inverted bounds, blank/zero/equal boundary values, valid complete-definition Save, and Cancel in `src/ui/components/stdwidget_text_settings.rs`
 
 ### Attribute editor integration
 
@@ -69,14 +69,14 @@ definition, and verify Cancel/Escape stages nothing.
 - [X] T019 [US1] Route Text rows from `update_open_type_settings_handler` to the Text child and preserve the first-field focus contract in `src/ui/components/stdwidget_attribute_editor/mod.rs`
 - [X] T020 [US1] Enable the row Edit/settings control for Text definitions in `src/ui/components/stdwidget_attribute_editor/row.rs`
 - [X] T021 [US1] Update active-child guards and normalized `DialogOutcome<AttributeDefinition>` dispatch to include Text in `src/ui/components/stdwidget_attribute_editor/mod.rs`
-- [ ] T022 [US1] Add parent integration tests proving Text settings open from Edit/F3, valid Save stages one complete definition, and Cancel/Escape preserves the pre-open parent row in `src/ui/components/stdwidget_attribute_editor/mod.rs`
-- [ ] T023 [US1] Add settings-adapter tests for Text key routing, focus movement, and normalized Save/Cancel outcomes in `src/ui/components/stdwidget_attribute_editor/settings_dialog.rs`
-- [ ] T024 [US1] Add row/view tests proving Text rows expose the Edit control and mount the child in `src/ui/components/stdwidget_attribute_editor/row.rs` and `src/ui/components/stdwidget_attribute_editor/view.rs`
+- [X] T022 [US1] Add parent integration tests proving Text settings open from Edit/F3, valid Save stages one complete definition, and Cancel/Escape preserves the pre-open parent row in `src/ui/components/stdwidget_attribute_editor/mod.rs`
+- [X] T023 [US1] Add settings-adapter tests for Text key routing, focus movement, and normalized Save/Cancel outcomes in `src/ui/components/stdwidget_attribute_editor/settings_dialog.rs`
+- [X] T024 [US1] Add row/view tests proving Text rows expose the Edit control and mount the child in `src/ui/components/stdwidget_attribute_editor/row.rs` and `src/ui/components/stdwidget_attribute_editor/view.rs`
 
 ### Compatibility and application behavior
 
-- [ ] T025 [US1] Verify parent Save reuses existing Text default/value compatibility validation without child-side work-package checks in `src/ui/components/stdwidget_attribute_editor/mod.rs` and `src/app/workspace/definitions_editor.rs`
-- [ ] T026 [US1] Add an application-level Save/Cancel routing scenario proving child Save does not persist until parent Save in `src/app/tests.rs`
+- [X] T025 [US1] Verify parent Save preserves existing work-package values and clears legacy Text definition defaults without child-side work-package checks in `src/ui/components/stdwidget_attribute_editor/mod.rs` and `src/app/workspace/definitions_editor.rs`
+- [X] T026 [US1] Add an application-level Save/Cancel routing scenario proving child Save does not persist until parent Save in `src/app/tests.rs`
 
 **Checkpoint**: Text settings work end-to-end: Edit/F3, valid/invalid Save, child
 Cancel/Escape, complete-definition staging, and parent persistence behavior.
@@ -87,13 +87,13 @@ Cancel/Escape, complete-definition staging, and parent persistence behavior.
 
 **Purpose**: Documentation, maintainability, and complete repository verification.
 
-- [ ] T027 [P] Add rustdoc responsibility and ownership documentation to `src/model/attribute_definition/text.rs` and `src/ui/components/stdwidget_text_settings.rs`
-- [ ] T028 [P] Update the Text-settings help/inventory and editing documentation to reflect the new nested dialog in `specs/007-external-dialog-help/help-inventory.md` and `README.md`
-- [ ] T029 Run `cargo fmt --all -- --check` and fix only files changed for this feature
-- [ ] T030 Run `cargo test --bin wbs-builder` and resolve regressions across dialog, editor, and workspace tests
-- [ ] T031 Run `cargo check --target wasm32-unknown-unknown` and resolve target-specific issues
-- [ ] T032 Run `cargo doc --no-deps --document-private-items` and resolve rustdoc warnings/errors for the new contracts
-- [ ] T033 Execute the scenarios in `specs/008-text-settings-dialog/quickstart.md` and record any manual-only gaps in that file
+- [X] T027 [P] Add rustdoc responsibility and ownership documentation to `src/model/attribute_definition/text.rs` and `src/ui/components/stdwidget_text_settings.rs`
+- [X] T028 [P] Update the Text-settings help/inventory and editing documentation to reflect the new nested dialog in `specs/007-external-dialog-help/help-inventory.md` and `README.md`
+- [X] T029 Run `cargo fmt --all -- --check` and fix only files changed for this feature
+- [X] T030 Run `cargo test --bin wbs-builder` and resolve regressions across dialog, editor, and workspace tests
+- [X] T031 Run `cargo check --target wasm32-unknown-unknown` and resolve target-specific issues
+- [X] T032 Run `cargo doc --no-deps --document-private-items` and resolve rustdoc warnings/errors for the new contracts
+- [X] T033 Execute the scenarios in `specs/008-text-settings-dialog/quickstart.md` and record any manual-only gaps in that file
 
 ---
 
@@ -168,3 +168,6 @@ T016 -> T017/T018 -> T019/T020/T021 -> T022/T023/T024 -> T025/T026
 - Child Save returns a complete `AttributeDefinition`; Cancel returns no value.
 - Preserve raw invalid draft input after failed Save.
 - Do not add parent-level copies of Text settings fields.
+- [X] T034 Clear Text definition defaults in the model and when saving parent definitions; preserve non-Text defaults and existing work-package values.
+- [X] T035 Remove Text default editing and validation from the child dialog and its model contract.
+- [X] T036 Update focused tests and feature documentation for Text definitions without defaults.

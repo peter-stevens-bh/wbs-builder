@@ -60,6 +60,12 @@ Use the specialist agents for the work they own:
 8. Manual tester: native/browser/screen-reader scenarios
 9. Iced architecture reviewer: deeper routing and maintainability review
 
+Before routing a request, run `workflow-triage` and choose either the full
+Spec Kit route or the lightweight skill-driven route. A new feature no longer
+automatically means full documentation: use the score and hard-escalation
+rules. If lightweight, work from a concise approved work brief and do not
+initialize a `specs/NNN-*` directory.
+
 Do not ask a downstream agent to settle unresolved upstream product or UX
 decisions.
 
@@ -82,17 +88,45 @@ Preserve unrelated worktree changes and do not revert or amend user work.
 
 ### Stage 0: New feature or continuation
 
+First apply `workflow-triage`.
+
+- For the lightweight route, confirm one bounded step, direct skill coverage,
+  explicit acceptance criteria, and no material unresolved decision. Preserve
+  TDD, review, integration, and applicable manual verification gates.
+- For the full route, continue with the Spec Kit workflow below.
+
+If the lightweight work expands beyond its original scope, touches a
+hard-escalation area, or requires a second major implementation step, stop and
+upgrade to the full route.
+
 Determine whether the user is starting a new feature or resuming an existing
 one. Ask when the selected feature or intent is ambiguous.
 
-For a new feature, run `git branch --show-current` and
+For a full-route new feature, run `git branch --show-current` and
 `git status --porcelain --untracked-files=all` before discovery. Require exactly
 `master` and no staged, unstaged, or untracked changes. This check concerns
 uncommitted work, not unpushed commits. Report failed commands or pending paths;
 do not commit, stash, switch branches, or delete work automatically.
 
-Do not create a branch or files yet. Proceed to product discovery, keeping the
-proposal in the conversation until approval.
+Create the feature branch and selected-feature metadata immediately after the
+readiness check by running the initializer with a provisional short name and
+outcome derived from the user's request. The initializer must use an approved
+or provisional product outcome without claiming acceptance criteria approval:
+
+```powershell
+& .\.github\skills\speckit-specify\scripts\initialize-feature.ps1 `
+    -ShortName 'short-name' -Description 'Provisional feature outcome' `
+    -Provisional
+```
+
+Parse the result and report the created branch before product discovery. The
+branch must be created before the product-owner is routed for a full-route
+feature. This early branch creation establishes feature identity only; it does
+not mark requirements approved.
+
+Do not create implementation files before product approval. Keep the proposal
+and acceptance criteria in the conversation until approval, then persist them
+into the initialized feature specification.
 
 For continuation, read the selected feature's abstract, spec, plan, tasks, and
 verification evidence. Confirm the current branch matches the abstract and
@@ -115,16 +149,17 @@ The stage is complete only when:
 
 Stop if the user has not approved the product scope.
 
-After approval of a NEW feature, the orchestrator is the sole initialization
-owner. Run the following from the repository root, substituting the agreed
-short name and description:
+After approval of a NEW full-route feature, the orchestrator updates the
+already-initialized feature artifacts with the agreed short name/description
+and approval evidence. Do not create a second branch or feature folder. If
+an initializer is rerun for a workflow reason, it must be idempotent and
+against the same selected feature.
+
+The original initialization creates only feature identity and provisional
+templates. Product-owner then persists approval into the returned
+specification and abstract.
 
 ```powershell
-& .\.github\skills\speckit-specify\scripts\initialize-feature.ps1 `
-    -ShortName 'short-name' -Description 'Agreed feature outcome' `
-    -RequirementsApproved
-```
-
 The initializer rechecks clean `master`, resolves one sequential identity and
 the composed templates, checks collisions, then creates the matching branch,
 specification folder, abstract, and selected-feature metadata. Parse its JSON

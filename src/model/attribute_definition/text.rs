@@ -2,20 +2,26 @@
 
 use super::AttributeDefinitionType;
 
-/// Validated length bounds and default for a Text attribute.
+/// Validated length bounds for a Text attribute.
+///
+/// Length values count Unicode scalar values when runtime values are validated.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextSettings {
     pub min_length: Option<usize>,
     pub max_length: Option<usize>,
-    pub default_value: String,
 }
 
+/// Maximum configurable Text length.
+pub const MAX_TEXT_LENGTH: usize = 160;
+
 /// Editable Text settings, including incomplete or invalid input.
+///
+/// Numeric fields remain strings so decimal, negative, and temporarily invalid
+/// input is preserved for correction after validation fails.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextSettingsDraft {
     pub min: String,
     pub max: String,
-    pub default_value: String,
 }
 
 impl TextSettingsDraft {
@@ -25,11 +31,14 @@ impl TextSettingsDraft {
             if value.trim().is_empty() {
                 Ok(None)
             } else {
-                value
+                let parsed = value
                     .trim()
                     .parse::<usize>()
-                    .map(Some)
-                    .map_err(|_| "lengths must be non-negative whole numbers.".to_owned())
+                    .map_err(|_| "lengths must be non-negative whole numbers.".to_owned())?;
+                if parsed > MAX_TEXT_LENGTH {
+                    return Err(format!("lengths cannot exceed {MAX_TEXT_LENGTH}."));
+                }
+                Ok(Some(parsed))
             }
         }
 
@@ -37,7 +46,6 @@ impl TextSettingsDraft {
         text.load_settings(TextSettings {
             min_length: bound(&self.min)?,
             max_length: bound(&self.max)?,
-            default_value: self.default_value.clone(),
         })?;
         Ok(text.settings())
     }
@@ -51,7 +59,7 @@ pub struct TextType {
 
 pub(super) enum TextSettingsError {
     InvalidRange,
-    InvalidDefault(String),
+    LengthLimit,
 }
 
 impl TextType {
@@ -60,14 +68,13 @@ impl TextType {
             settings: TextSettings {
                 min_length,
                 max_length,
-                default_value: String::new(),
             },
         }
     }
 
     pub(super) fn load_settings_detailed(
         &mut self,
-        mut settings: TextSettings,
+        settings: TextSettings,
     ) -> Result<(), TextSettingsError> {
         if matches!(
             (settings.min_length, settings.max_length),
@@ -75,12 +82,15 @@ impl TextType {
         ) {
             return Err(TextSettingsError::InvalidRange);
         }
-        let candidate = Self {
-            settings: settings.clone(),
-        };
-        settings.default_value = candidate
-            .normalize_value(&settings.default_value)
-            .map_err(TextSettingsError::InvalidDefault)?;
+        if settings
+            .min_length
+            .is_some_and(|value| value > MAX_TEXT_LENGTH)
+            || settings
+                .max_length
+                .is_some_and(|value| value > MAX_TEXT_LENGTH)
+        {
+            return Err(TextSettingsError::LengthLimit);
+        }
         self.settings = settings;
         Ok(())
     }
@@ -102,7 +112,9 @@ impl AttributeDefinitionType for TextType {
         self.load_settings_detailed(settings)
             .map_err(|error| match error {
                 TextSettingsError::InvalidRange => "minimum exceeds maximum.".to_owned(),
-                TextSettingsError::InvalidDefault(error) => error,
+                TextSettingsError::LengthLimit => {
+                    format!("lengths cannot exceed {MAX_TEXT_LENGTH}.")
+                }
             })
     }
 
@@ -118,7 +130,6 @@ impl AttributeDefinitionType for TextType {
                 .max_length
                 .map(|value| value.to_string())
                 .unwrap_or_default(),
-            default_value: self.settings.default_value.clone(),
         }
     }
 
@@ -153,24 +164,15 @@ mod tests {
         text.load_settings(TextSettings {
             min_length: Some(2),
             max_length: Some(5),
-            default_value: "Good".into(),
         })
         .unwrap();
         let original = text.settings();
         assert_eq!(text.edit_settings().validated().unwrap(), original);
         assert_eq!(text.type_name(), "text");
-        for invalid in [
-            TextSettings {
-                min_length: Some(6),
-                max_length: Some(5),
-                default_value: String::new(),
-            },
-            TextSettings {
-                min_length: Some(2),
-                max_length: Some(5),
-                default_value: "x".into(),
-            },
-        ] {
+        for invalid in [TextSettings {
+            min_length: Some(6),
+            max_length: Some(5),
+        }] {
             assert!(text.load_settings(invalid).is_err());
             assert_eq!(text.settings(), original);
         }
@@ -183,12 +185,10 @@ mod tests {
             TextSettingsDraft {
                 min: "0".into(),
                 max: "0".into(),
-                default_value: String::new(),
             },
             TextSettingsDraft {
                 min: "4".into(),
                 max: "4".into(),
-                default_value: "Good".into(),
             },
         ] {
             assert!(draft.validated().is_ok());
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn draft_rejects_invalid_numbers_ranges_and_defaults() {
+    fn draft_rejects_invalid_numbers_and_ranges() {
         for draft in [
             TextSettingsDraft {
                 min: "-1".into(),
@@ -207,18 +207,12 @@ mod tests {
                 ..Default::default()
             },
             TextSettingsDraft {
+                max: "161".into(),
+                ..Default::default()
+            },
+            TextSettingsDraft {
                 min: "5".into(),
                 max: "3".into(),
-                ..Default::default()
-            },
-            TextSettingsDraft {
-                min: "3".into(),
-                default_value: "x".into(),
-                ..Default::default()
-            },
-            TextSettingsDraft {
-                max: "2".into(),
-                default_value: "toolong".into(),
                 ..Default::default()
             },
         ] {
@@ -231,7 +225,6 @@ mod tests {
         let draft = TextSettingsDraft {
             min: "2".into(),
             max: "3".into(),
-            default_value: String::new(),
         };
         let mut text = TextType::default();
         text.load_settings(draft.validated().unwrap()).unwrap();

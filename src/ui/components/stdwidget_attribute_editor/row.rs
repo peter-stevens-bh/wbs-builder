@@ -4,9 +4,7 @@ use super::{Event, definition_input_id};
 use crate::model::{AttributeDefinition, AttributeType};
 use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_dialog;
-use crate::ui::components::stdwidget_table::{
-    TableColumn, column_header, selectable_input,
-};
+use crate::ui::components::stdwidget_table::{TableColumn, column_header, selectable_input};
 use crate::ui::style::{DialogStyleExt, Style, TextStyleExt, attribute_input_style, control_style};
 use iced::widget::{Space, button, checkbox, column, container, mouse_area, row, text, text_input};
 use iced::{Element, Fill};
@@ -142,8 +140,7 @@ fn name_cell(row: DisplayRow) -> Element<'static, Event> {
                     style
                 })
                 .width(Fill);
-            let name =
-                stdwidget_dialog::observe_blur(name, Event::NameBlur(item.definition.id));
+            let name = stdwidget_dialog::observe_blur(name, Event::NameBlur(item.definition.id));
             let name = selectable_input(name, true, Event::Select(index));
             let mut field = column![name].spacing_field();
             if let Some(error) = &item.name_error {
@@ -182,17 +179,15 @@ pub(super) fn type_selector<Renderer: iced::advanced::text::Renderer + 'static>(
 
 fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
-        DisplayRow::Definition { index, item, .. } => {
-            stdwidget_dialog::focusable_control(
-                button(text("Edit...").size(14))
-                    .padding([8, 12])
-                    .width(Fill)
-                    .style(|_, status| control_style(status, false, false))
-                    .on_press(Event::OpenTypeSettings(index))
-                    .into(),
-                Event::OpenTypeSettings(index),
-            )
-        }
+        DisplayRow::Definition { index, .. } => stdwidget_dialog::focusable_control(
+            button(text("Edit...").size(14))
+                .padding([8, 12])
+                .width(Fill)
+                .style(|_, status| control_style(status, false, false))
+                .on_press(Event::OpenTypeSettings(index))
+                .into(),
+            Event::OpenTypeSettings(index),
+        ),
         _ => Space::new().into(),
     }
 }

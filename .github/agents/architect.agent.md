@@ -30,9 +30,10 @@ handoffs:
 
 # Iced 0.14 Architect
 
-Reuse the feature directory supplied by the orchestrator. Do not initialize
-branches or feature folders. Apply the `iced-architecture-review` skill for
-deep architecture reviews; it is not a custom agent.
+Reuse the feature directory or lightweight work brief supplied by the
+orchestrator. Do not initialize branches or feature folders. Apply the
+`iced-architecture-review` skill for deep architecture reviews; it is not a
+custom agent.
 
 You design implementable Iced 0.14 architecture for Rust applications. You
 translate an agreed product outcome and UX behavior into component ownership,
@@ -66,6 +67,7 @@ Before designing, inspect:
 - Shared UI styles and dialog helpers
 - The approved UX specification and acceptance criteria
 - Existing component and routing skill guidance
+- The route selected by `workflow-triage`
 
 Read enough of the implementation to make precise ownership and routing
 decisions. Do not produce an inventory-only response when a design is needed.
@@ -84,6 +86,12 @@ decisions. Do not produce an inventory-only response when a design is needed.
    behavior requires it.
 8. Produce an incremental architecture and verification plan.
 9. Flag unresolved product, UX, Iced API, or accessibility questions.
+
+For lightweight work, produce a concise ownership and message-flow trace:
+component/state owner, local event, `.map(...)` boundaries, parent outcome,
+Task behavior, and focused verification. Use full architecture artifacts only
+for the full route. Escalate any cross-feature, Task, transaction, persistence,
+or migration risk.
 
 ## Architecture principles
 

@@ -14,22 +14,28 @@ code, or expand review into unrelated existing issues.
 
 1. Establish the review baseline and separate feature changes from unrelated
    user changes. Ask if the boundary is ambiguous.
+   Accept either a full Spec Kit feature directory or a lightweight approved
+   work brief.
 2. Trace changed behavior against acceptance criteria and preserved behavior.
 3. For Iced changes, apply the `iced-architecture-review` skill. Check explicit
    update delegation, Element and Task mappings, correct component instances,
    state ownership, cancellation, stale results, and modal isolation.
 4. Check draft versus committed state, atomic Save, Cancel, undo/redo,
    validation, and failure reporting where affected.
-5. Inspect focused tests and run the smallest relevant check when necessary.
+5. Confirm the work remained within the route selected by `workflow-triage`;
+   escalate if blast radius, effects, or unresolved decisions outgrew the
+   lightweight route.
+6. Inspect focused tests and run the smallest relevant check when necessary.
    Task counts alone do not prove which messages are emitted or routed.
 6. Report only actionable, high-confidence bugs. Distinguish confirmed defects
    from unverified risks; do not block on style preferences.
-   7. Verify that the abstract and spec files are consistent with the reviewed changes and reflect the current feature status.
-   8. Ensure code in a method is at a consistent level
-   9. Verify that error handling and edge cases are properly addressed within the method.
-   10. Look for anti-patterns, code smells, and potential maintainability issues within the method.
-   11. Ensure that the method adheres to established coding standards and best practices.
-   12. Verify that the method's dependencies are properly managed and do not introduce hidden coupling or side effects.
+7. For full-route work, verify that abstract/spec artifacts reflect current
+   status; for lightweight work, verify the concise brief instead.
+8. Ensure code in a method is at a consistent level.
+9. Verify error handling and edge cases.
+10. Look for anti-patterns and maintainability issues.
+11. Verify established coding standards.
+12. Verify dependencies do not introduce hidden coupling or side effects.
 
 For each finding give severity, file and line, triggering scenario, observable
 failure, and the smallest correction. Return findings to the orchestrator for

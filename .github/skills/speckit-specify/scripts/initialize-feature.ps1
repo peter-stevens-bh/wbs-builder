@@ -8,7 +8,9 @@ param(
     [ValidateScript({ -not [string]::IsNullOrWhiteSpace($_) })]
     [string] $Description,
 
-    [switch] $RequirementsApproved
+    [switch] $RequirementsApproved,
+
+    [switch] $Provisional
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,8 +47,12 @@ function Assert-Ready {
     }
 }
 
-if (-not $RequirementsApproved) {
-    throw 'Obtain explicit user approval of scope and acceptance criteria before initialization.'
+if ($Provisional -and $RequirementsApproved) {
+    throw 'Use either -Provisional or -RequirementsApproved, not both.'
+}
+
+if (-not $RequirementsApproved -and -not $Provisional) {
+    throw 'Obtain explicit user approval of scope and acceptance criteria before initialization, or use -Provisional only for early full-route feature identity.'
 }
 
 $root = Invoke-Git -Arguments @('rev-parse', '--show-toplevel')
@@ -110,6 +116,7 @@ try {
         SPECIFY_FEATURE_DIRECTORY = $directory
         SPEC_FILE = Join-Path $directory 'spec.md'
         ABSTRACT_FILE = Join-Path $directory 'abstract.md'
+        PROVISIONAL = [bool] $Provisional
     } | ConvertTo-Json -Compress
 }
 finally {

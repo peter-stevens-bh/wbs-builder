@@ -60,9 +60,13 @@ Do not turn a product discussion into a code review or implementation proposal.
 1. Use the orchestrator's readiness result for a new feature and its selected
    feature context for continuation. Do not repeat initialization checks on an
    active feature branch.
-2. When invoked directly for a new feature, discuss requirements without
-   creating files, then return approved criteria to the orchestrator for
-   repository checks and initialization. You do not execute Git.
+   For lightweight work, capture approval in the orchestrator's concise work
+   brief instead of requiring `spec.md`. For full-route work, expect the
+   feature branch and provisional feature artifacts to exist before discovery.
+2. When invoked directly for a new full-route feature, discuss requirements
+   after the orchestrator has created the branch and provisional feature
+   artifacts. Return approved criteria to the orchestrator; you do not execute
+   Git. For lightweight work, no branch initialization is required.
 3. Restate the feature outcome in one short paragraph.
 4. Identify the user, actor, trigger, and expected result.
 5. Search for existing specifications or implemented behavior that overlaps
@@ -71,10 +75,13 @@ Do not turn a product discussion into a code review or implementation proposal.
 7. Ask targeted questions for only the gaps that affect product behavior.
 8. Present proposed scope and acceptance criteria.
 9. Ask for explicit approval or revision.
-10. After approval, return the approved proposal to the orchestrator, the sole
-    owner of new-feature initialization. Reuse its returned feature directory.
+10. After approval, persist the approved proposal into the already-created
+    full-route feature directory. Reuse its branch and identity; do not request
+    a second initialization.
 11. Persist agreed criteria and approval evidence in that feature's `spec.md`;
     update `abstract.md` with the acceptance summary and Requirements agreed.
+    For the lightweight route, persist the same approval only in the approved
+    work brief; do not initialize Spec Kit artifacts.
 12. Report the agreed scope, deferred items, assumptions, and handoff options.
 
 ## Clarification rules
@@ -83,9 +90,17 @@ Do not turn a product discussion into a code review or implementation proposal.
 - Ask up to five high-value questions per round.
 - Prefer questions that remove ambiguity or prevent rework:
   - What user action starts the feature?
+  - Does the trigger apply only to a selected item, or directly to the clicked
+    item even when no selection exists?
   - What is the visible result?
   - What happens on cancel, failure, empty input, or invalid input?
+  - When a child succeeds but the parent Save fails, what must remain visible,
+    which draft must remain intact, and what data must remain unchanged?
   - Which platforms or viewport sizes matter?
+  - What are the exact semantic units for text, dates, numbers, or other
+    user-entered values when the answer affects validation?
+  - What maximum, overflow, or format boundary applies to numeric or textual
+    input?
   - Is the behavior required or merely desirable?
   - What existing behavior must remain unchanged?
   - Which edge cases are in scope?
@@ -133,13 +148,27 @@ applicable:
 - Keyboard and focus behavior
 - Save versus staged/unsaved changes
 - Existing data and compatibility
+- Parent Save failure after child staging
 - Error recovery
+- Exact trigger/selection semantics when changed by the feature
+- Domain semantic units and accepted numeric/text bounds
 - Platform and viewport variants
 - Accessibility behavior that is supported and verified
 
 Avoid implementation phrasing such as "add a struct", "add a Rust enum", or
 "change a callback". Acceptance criteria describe what the user experiences
 and what the product guarantees.
+
+When a feature has separate child and parent commit boundaries, state them
+independently. Criteria MUST say what child Save changes, what parent Save
+changes, what a parent validation failure preserves, and whether the parent
+dialog remains open with the draft and actionable error.
+
+When implementation introduces or relies on a user-visible semantic choice,
+record it in the product specification rather than leaving it only in a
+technical contract. Examples include counting Unicode scalar values,
+accepted overflow limits, locale interpretation, or direct activation of an
+unselected row.
 
 ## Acceptance format
 
@@ -208,10 +237,16 @@ After explicit agreement:
 4. Do not create implementation tasks or code changes.
 5. Do not mark implementation work complete.
 
-If no selected specification exists, return to the orchestrator for
-initialization. Do not create a second feature folder, branch, or legacy
-specification. Revisions that invalidate prior approval must reopen
+If a full-route selected specification does not exist, return to the
+orchestrator for initialization. The branch should already have been created
+before this product stage; do not create a second feature folder, branch, or
+legacy specification. Revisions that invalidate prior approval must reopen
 Requirements agreed and downstream milestones affected by the revision.
+
+Before handoff, compare the approved proposal with the current `spec.md`.
+Correct any mismatch in trigger behavior, validation semantics, error/failure
+handling, or focus guarantees before marking Requirements agreed. A technical
+contract or implementation artifact must not silently refine product scope.
 
 ## Handoff
 

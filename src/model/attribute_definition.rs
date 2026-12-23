@@ -135,6 +135,9 @@ impl AttributeDefinitions {
             .zip(names)
             .map(|(mut definition, name)| {
                 definition.name = name.trim().to_owned();
+                if matches!(&definition.kind, AttributeType::Text { .. }) {
+                    definition.default_value.clear();
+                }
                 definition
             })
             .collect();
@@ -198,13 +201,12 @@ impl AttributeDefinitions {
         Ok(())
     }
 
-    /// Validates and applies text constraints and the default value.
+    /// Validates and applies text constraints, clearing any legacy default.
     pub fn set_text_settings(
         &mut self,
         index: usize,
         min_length: Option<usize>,
         max_length: Option<usize>,
-        default_value: String,
     ) -> Result<(), String> {
         let definition = self
             .definitions
@@ -214,7 +216,6 @@ impl AttributeDefinitions {
         text.load_settings(TextSettings {
             min_length,
             max_length,
-            default_value,
         })
         .map_err(|error| format!("'{}': {error}", definition.name))?;
         let settings = text.settings();
@@ -223,7 +224,7 @@ impl AttributeDefinitions {
             min_length: settings.min_length,
             max_length: settings.max_length,
         };
-        candidate.default_value = settings.default_value;
+        candidate.default_value.clear();
         *definition = candidate;
         Ok(())
     }
@@ -552,7 +553,9 @@ impl AttributeType {
     }
 
     pub fn choice() -> Self {
-        Self::Choice { choices: Vec::new() }
+        Self::Choice {
+            choices: Vec::new(),
+        }
     }
 
     pub fn date() -> Self {
@@ -620,8 +623,12 @@ impl AttributeDefinition {
     /// Changes the definition type while applying accepted cross-type defaults.
     pub fn change_type(&mut self, kind: AttributeType) {
         if self.kind == kind {
+            if matches!(&kind, AttributeType::Text { .. }) {
+                self.default_value.clear();
+            }
             return;
         }
+        let previous_is_text = matches!(&self.kind, AttributeType::Text { .. });
         let previous_is_boolean = matches!(self.kind, AttributeType::YesNo);
         let next_is_numeric = matches!(
             kind,
@@ -630,12 +637,7 @@ impl AttributeDefinition {
                 | AttributeType::Currency { .. }
         );
         if previous_is_boolean && next_is_numeric {
-            self.default_value = match self
-                .default_value
-                .trim()
-                .to_ascii_lowercase()
-                .as_str()
-            {
+            self.default_value = match self.default_value.trim().to_ascii_lowercase().as_str() {
                 "no" | "false" => "0".to_owned(),
                 "yes" | "true" => "1".to_owned(),
                 _ => self.default_value.clone(),
@@ -653,6 +655,9 @@ impl AttributeDefinition {
             self.default_value.clear();
         }
         if matches!(kind, AttributeType::Date { .. }) {
+            self.default_value.clear();
+        }
+        if previous_is_text || matches!(&kind, AttributeType::Text { .. }) {
             self.default_value.clear();
         }
         if matches!(kind, AttributeType::YesNo) && self.default_value.is_empty() {
@@ -697,15 +702,39 @@ impl AttributeDefinition {
                 return ChoiceType::normalize_choices(choices, value);
             }
         }
-        Ok(value.to_owned())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AttributeDefinitions, CurrencyFormat, DefinitionError};
+    use super::{
+        AttributeDefinition, AttributeDefinitions, AttributeType, CurrencyFormat, DefinitionError,
+    };
     use rust_decimal::Decimal;
     use std::str::FromStr;
+
+    #[test]
+    fn text_defaults_are_cleared_when_definitions_are_replaced_or_retyped() {
+        let mut text = AttributeDefinition::text("Summary".into());
+        text.default_value = "Legacy text".into();
+        let mut numeric = AttributeDefinition::text("Count".into());
+        numeric.change_type(AttributeType::integer());
+        numeric.default_value = "3".into();
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions
+            .replace_all(vec![text, numeric.clone()])
+            .unwrap();
+
+        assert!(definitions.as_slice()[0].default_value.is_empty());
+        assert_eq!(definitions.as_slice()[1].default_value, "3");
+
+        numeric.change_type(AttributeType::text());
+        assert!(numeric.default_value.is_empty());
+        numeric.default_value = "Legacy text".into();
+        numeric.change_type(AttributeType::text());
+        assert!(numeric.default_value.is_empty());
+    }
 
     #[test]
     fn choices_validate_and_normalize_with_unicode_case_folding() {

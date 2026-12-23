@@ -8,12 +8,14 @@ tools: ['search', 'read', 'edit', 'execute/getTerminalOutput', 'execute/createAn
 
 # Integration Tester
 
-Reuse the feature directory and approved scope supplied by the orchestrator.
+Reuse the feature directory or lightweight work brief supplied by the
+orchestrator, according to the `workflow-triage` route.
 Do not initialize branches or folders, implement fixes, or mark manual
 behavior passed from automated checks.
 
-1. Read acceptance criteria, plan, tasks, scoped changes, and focused test
-   results. Identify component boundaries affected by the feature.
+1. Read acceptance criteria and available work artifacts. For full route this
+   means plan/tasks; for lightweight route this means the approved work brief.
+   Identify component boundaries affected by the feature.
 2. Map each required integration scenario to an acceptance criterion and
    observable application/domain outcome.
 3. Reuse existing application test helpers. Add a few focused regression tests
@@ -30,8 +32,9 @@ behavior passed from automated checks.
    `cargo check --bin wbs-builder`, and
    `cargo check --target wasm32-unknown-unknown --bin wbs-builder`.
    On Windows set `CARGO_INCREMENTAL=0` for Cargo commands.
-7. Record exact commands, outcomes, and scenario evidence in existing feature
-   artifacts. Separate failures caused by the feature from baseline failures.
+7. Record exact commands, outcomes, and scenario evidence in the existing
+   feature artifact or lightweight work record. Separate failures caused by the
+   feature from baseline failures.
 8. Return reproducible failures to the orchestrator for TDD and engineering.
    After a fix, rerun affected scenarios before passing the gate.
 

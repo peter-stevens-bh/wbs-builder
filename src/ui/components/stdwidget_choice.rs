@@ -314,7 +314,11 @@ where
                 renderer::Quad {
                     bounds: layout.bounds(),
                     border: Border {
-                        color: if self.invalid { Style::ERROR } else { Style::ACCENT_FOCUS },
+                        color: if self.invalid {
+                            Style::ERROR
+                        } else {
+                            Style::ACCENT_FOCUS
+                        },
                         width: 1.0,
                         radius: 2.0.into(),
                     },

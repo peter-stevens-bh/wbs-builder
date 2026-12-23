@@ -1,8 +1,6 @@
 //! Shared content-sized dialog layout and actions.
 
-use crate::ui::style::{
-    DialogStyleExt, Style, attribute_input_style, control_style, panel_style,
-};
+use crate::ui::style::{DialogStyleExt, Style, attribute_input_style, control_style, panel_style};
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
@@ -397,13 +395,10 @@ pub(crate) fn text_field<Message: Clone + 'static, Renderer: TextRenderer + 'sta
     if let Some(error) = error {
         field = field.push(text(error.to_owned()).dialog_error());
     }
-    row![
-        text(label).dialog_label(),
-        field,
-    ]
-    .spacing_field()
-    .align_y(iced::Alignment::Center)
-    .into()
+    row![text(label).dialog_label(), field,]
+        .spacing_field()
+        .align_y(iced::Alignment::Center)
+        .into()
 }
 
 #[derive(Default)]
@@ -632,7 +627,6 @@ pub(crate) fn focusable_control_with_id<
         expose_content: false,
     })
 }
-
 
 pub(crate) fn panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
     scope: &'static str,

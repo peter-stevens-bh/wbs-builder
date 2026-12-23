@@ -79,19 +79,24 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
         );
     let child = state.active_settings.view();
     if let Some(child) = child {
-        stack![parent, opaque(container(opaque(child))
-            .center_x(Fill)
-            .center_y(Fill)
-            .style(|_| {
-                container::Style::default().background(Color::from_rgba(
-                    Style::OVERLAY.r,
-                    Style::OVERLAY.g,
-                    Style::OVERLAY.b,
-                    0.68,
-                ))
-            }))]
-            .width_dialog_definitions()
-            .into()
+        stack![
+            parent,
+            opaque(
+                container(opaque(child))
+                    .center_x(Fill)
+                    .center_y(Fill)
+                    .style(|_| {
+                        container::Style::default().background(Color::from_rgba(
+                            Style::OVERLAY.r,
+                            Style::OVERLAY.g,
+                            Style::OVERLAY.b,
+                            0.68,
+                        ))
+                    })
+            )
+        ]
+        .width_dialog_definitions()
+        .into()
     } else {
         parent
     }
@@ -165,6 +170,7 @@ mod tests {
         }
 
         for kind in [
+            AttributeType::text(),
             AttributeType::yes_no(),
             AttributeType::integer(),
             AttributeType::choice(),

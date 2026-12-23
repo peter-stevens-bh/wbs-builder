@@ -19,11 +19,13 @@ feature should not add a new exception to the shared-file pattern.
 
 ## Draft representation
 
-**Decision**: Store minimum and maximum as `String`, and default as `String`.
+**Decision**: Store minimum and maximum as `String`; Text has no configurable
+default.
 
 **Rationale**: Length inputs may temporarily be empty or invalid, and those
 states must remain editable after blur or failed Save. Converting too early
-would discard user input or create silent coercion.
+would discard user input or create silent coercion. Defaults remain supported
+for other attribute types, but existing Text defaults are cleared.
 
 **Alternatives considered**:
 
@@ -39,8 +41,8 @@ would discard user input or create silent coercion.
 - blank minimum/maximum become `None`;
 - parsed minimum/maximum are `usize`;
 - minimum must not exceed maximum;
-- configured default length is measured in Unicode scalar values and must
-  satisfy both bounds.
+- configured bounds cannot exceed 160;
+- Text definition defaults are always empty.
 
 **Rationale**: This matches existing Text value semantics and the approved
 acceptance criteria.
@@ -82,11 +84,11 @@ explicitly preserved by the specification.
 
 ## UX and focus
 
-**Decision**: Follow existing three-field settings dialogs and `dialog-rules`.
+**Decision**: Follow existing two-field settings dialogs and `dialog-rules`.
 
 - Initial focus: minimum length.
 - Navigation: Enter/Tab/Shift+Tab/arrow behavior from existing child dialogs.
-- Fields: Minimum, Maximum, Default.
+- Fields: Minimum, Maximum.
 - Save left of Cancel.
 - Blur and Save validation with field-level errors.
 - Escape maps to child Cancel.

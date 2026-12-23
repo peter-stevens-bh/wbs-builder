@@ -19,6 +19,17 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Pre-Execution Checks
 
+**Workflow triage gate**:
+- Apply `workflow-triage` before this full-route specification flow.
+- If the change scores as lightweight and a skill directly covers it, return
+  the approved lightweight work brief instead of initializing Spec Kit files.
+- Enter this skill only for the full route or to edit an existing initialized
+  specification.
+- For full-route work, the orchestrator may create the branch and provisional
+  templates before product approval by using the initializer's `-Provisional`
+  switch. This mode establishes identity only and must not mark requirements
+  approved or begin implementation.
+
 **Repository initialization gate**:
 - These gates apply to NEW feature specification, not editing workflow
   instructions or resuming an already initialized feature.

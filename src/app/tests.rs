@@ -418,6 +418,58 @@ fn integer_settings_dialog_routes_through_application_and_saves() {
 }
 
 #[test]
+fn text_settings_child_save_stages_until_parent_save_and_cancel_preserves_parent() {
+    use crate::ui::components::stdwidget_text_settings as text_settings;
+
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Summary").unwrap();
+    project
+        .definitions
+        .set_text_settings(0, Some(1), Some(8))
+        .unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    for event in [
+        text_settings::Event::Minimum("2".into()),
+        text_settings::Event::Maximum("5".into()),
+        text_settings::Event::Dialog(DialogAction::Save),
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::TextSettings(event),
+        )));
+    }
+
+    assert!(app.workspace.shell.attributes_open);
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].default_value,
+        ""
+    );
+
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::TextSettings(text_settings::Event::Dialog(DialogAction::Cancel)),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+
+    let definition = &app.workspace.project.definitions.as_slice()[0];
+    assert!(definition.default_value.is_empty());
+    assert_eq!(
+        definition.kind,
+        crate::model::AttributeType::Text {
+            min_length: Some(2),
+            max_length: Some(5),
+        }
+    );
+}
+
+#[test]
 fn number_settings_save_after_changing_new_yes_no_definition() {
     use crate::ui::components::stdwidget_number_settings as number_settings;
 
@@ -425,10 +477,7 @@ fn number_settings_save_after_changing_new_yes_no_definition() {
     project.definitions.insert_text(0, "Amount").unwrap();
     let mut app = App::new(|| {}, |_| {}, project);
     let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
-    for kind in [
-        AttributeType::yes_no(),
-        AttributeType::number(),
-    ] {
+    for kind in [AttributeType::yes_no(), AttributeType::number()] {
         let _ = app.update(Message::View(ViewEvent::Definition(
             definitions_editor::Event::Kind(0, kind),
         )));
@@ -2362,7 +2411,7 @@ fn package_validation_routes_blur_and_preserves_atomic_save() {
     let mut definitions = app.workspace.project.definitions.clone();
     for index in 0..2 {
         definitions
-            .set_text_settings(index, None, Some(100), String::new())
+            .set_text_settings(index, None, Some(100))
             .unwrap();
     }
     app.workspace.apply_definitions(definitions, &[]).unwrap();

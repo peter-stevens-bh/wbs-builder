@@ -552,9 +552,7 @@ mod tests {
         let original_definitions = workspace.project.definitions.clone();
         let original_widths = workspace.table.column_widths.clone();
         let mut changed = original_definitions.clone();
-        changed
-            .set_text_settings(0, None, Some(2), "".into())
-            .unwrap();
+        changed.set_text_settings(0, None, Some(2)).unwrap();
 
         assert!(workspace.apply_definitions(changed, &[]).is_err());
         assert_eq!(workspace.project.wbs, original_wbs);

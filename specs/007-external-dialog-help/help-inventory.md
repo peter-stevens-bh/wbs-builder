@@ -26,7 +26,7 @@ were checked only to the extent that they are not component dialogs.
 | Work-package/attribute value editor | Existing-attribute title and field label/placeholder; work-package hierarchy code, attribute labels/values and date “editing is not yet supported” status text. | **Exclude**; no help icon. Preserve labels, placeholders, status text and validation behavior. | Package mode has several field types; date field is conditional; existing-attribute mode is a separate target. | `src/ui/components/stdwidget_value_editor.rs:359-395`, `399-445` | State, blur, save/cancel and package validation tests exist; modal routing tests exist. |
 | About | Product tagline and purpose text. | **Exclude**; keep all About content visible and show no help icon. | Open from Help menu. | `src/view.rs:243-257` | Modal and close-focus tests exist, plus menu route tests. |
 | Currency settings (inline in Attributes) | No prose beyond table labels and validation; precision/currency/format/default are editable cells. | **Exclude**; preserve labels and validation; no help icon. | Inline by selected attribute kind; no separate dialog panel. | `src/ui/components/stdwidget_attribute_editor.rs:1540-1550` and currency column construction `1142-1150` | Currency validation and staged-save tests exist. No separate dialog view or help text exists. |
-| Text settings (inline in Attributes) | Min/Max/Default table labels and validation text. | **Exclude**; preserve labels and validation; no help icon. | Inline by selected Text attribute. | `src/ui/components/stdwidget_attribute_editor.rs:1147-1150`, `1440-1478`, `1547-1550` | Text constraints and save tests exist. No inventory or external-help view test. |
+| Text settings | Optional bounds, Unicode scalar length counting, Save staging, and Escape/Cancel behavior. | Preserve the labels, help, and validation; no help icon unless the current type-dialog migration defines one. | Nested child dialog for selected Text attribute. | `src/ui/components/stdwidget_text_settings.rs` | Dialog, model, editor-routing, cancellation, staging, and parent-save tests cover this flow. |
 
 ## Approved Help Classification
 
@@ -44,7 +44,7 @@ Approved classification:
   existing cancellation instructions; all its current text remains visible.
 - About content; it remains visible without a help icon.
 - Existing-attribute and work-package value editors.
-- Inline Currency and Text settings.
+- Inline Currency settings.
 - Native file-picker/import dialog, which is operating-system UI rather than
   an application `stdwidget_dialog::panel`.
 

@@ -10,6 +10,9 @@
 - [ ] State has a clear owner; sibling components do not directly manipulate each other's internals.
 - [ ] `view` does not perform side effects; updates mutate state.
 - [ ] Parent orchestration and cross-component communication use semantic outcomes.
+- [ ] Child validation/staging and parent persistence are separate named commit boundaries.
+- [ ] A failed parent commit retains the staged draft, reports an actionable error, and leaves persisted/domain state unchanged.
+- [ ] Tests cover both successful and failed parent commits after a successful child Save.
 - [ ] No claim of event bubbling; mapping and dispatch are distinct.
 - [ ] `cargo fmt --check`, `cargo check`, and relevant tests are run or explicitly marked not run.
 

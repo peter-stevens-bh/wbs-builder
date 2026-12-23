@@ -208,9 +208,7 @@ mod tests {
         let old_wbs = project.wbs.clone();
         let old_definitions = project.definitions.clone();
         let mut changed = old_definitions.clone();
-        changed
-            .set_text_settings(0, None, Some(2), "".into())
-            .unwrap();
+        changed.set_text_settings(0, None, Some(2)).unwrap();
         assert!(project.apply_definitions(changed, &[]).is_err());
         assert_eq!(project.wbs, old_wbs);
         assert_eq!(project.definitions, old_definitions);

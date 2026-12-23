@@ -23,6 +23,13 @@ must receive that complete value and return that complete value on Save. Cancel
 returns no edited value. Do not pass only one field and reconstruct identity,
 name, visibility, or other unchanged properties in the parent.
 
+Name the two commit boundaries explicitly:
+
+- **Child commit**: validates the child draft and returns/stages a complete
+  value in the parent. It must not persist project/domain state.
+- **Parent commit**: persists the staged collection after cross-entity and
+  existing-data compatibility validation.
+
 Keep domain validation in domain types. Store UI-specific draft strings only
 where parsing, formatting, or temporarily invalid input requires them.
 
@@ -68,6 +75,13 @@ Outcome::MoveSettingsFocus(reverse)
 Do not create one outcome variant per child type when the active child is
 already known. Keep parent outcome variants only when their consumers need
 different behavior.
+
+The child and parent must use different save semantics. A child `Save` outcome
+must mean "validated child value available," not "persisted." A parent failure
+after child staging must retain the staged draft, keep the parent dialog open,
+report an actionable parent-level error, and leave persisted definitions and
+work-package values unchanged. Route that failure through a typed parent error
+path rather than swallowing it or reconstructing the child state.
 
 ## 4. Keep `update` as a dispatcher
 
@@ -191,11 +205,15 @@ For a new dialog:
 1. Exercise Save, Cancel, invalid Save, reopen, and stale/in-progress states.
 2. Verify focus entry, cycling, Escape, and active modal boundaries.
 3. Verify the child receives and returns a complete domain value.
-4. Verify the parent collection is unchanged after Cancel or failed commit.
-5. Run focused tests, the full relevant test suite, `cargo check`, and the
+4. Verify child Save alone does not persist domain state.
+5. Verify the parent collection is unchanged after child Cancel or failed
+   parent commit, and the staged draft remains available for correction.
+6. Include one successful parent-commit test and one failed parent-commit test
+   after child staging.
+7. Run focused tests, the full relevant test suite, `cargo check`, and the
    supported WebAssembly check.
-6. Run `cargo doc --document-private-items` for this component's rustdoc.
-7. Run `cargo fmt --check`; avoid unrelated formatting churn.
+8. Run `cargo doc --document-private-items` for this component's rustdoc.
+9. Run `cargo fmt --check`; avoid unrelated formatting churn.
 
 ## Apply with existing skills
 

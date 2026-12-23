@@ -3,8 +3,7 @@
 use crate::model::{AttributeDefinition, AttributeType, ChoiceSettingsDraft};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{ DialogStyleExt, Style,
-};
+use crate::ui::style::{DialogStyleExt, Style};
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
 
@@ -172,30 +171,27 @@ impl State {
             ])
             .push(stdwidget_dialog::text_field(
                 "Choices",
-                ""
-                ,
+                "",
                 &self.draft.choices,
                 CHOICES_INPUT_ID,
                 Event::Choices,
                 Event::Blur(Field::Choices),
                 self.field_errors[Field::Choices.index()].as_deref(),
             ))
-            .push(row![
-                text("Default")
-                    .dialog_label(),
-                default_field,
-            ]
-            .spacing_field()
-            .align_y(iced::Alignment::Center))
+            .push(
+                row![text("Default").dialog_label(), default_field,]
+                    .spacing_field()
+                    .align_y(iced::Alignment::Center),
+            )
             .spacing_field();
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            Self::SCOPE,
-            Style::DIALOG_SETTINGS_WIDTH,
-            Style::DIALOG_SETTINGS_HEIGHT,
-            Event::Dialog,
-        )
+                Self::SCOPE,
+                Style::DIALOG_SETTINGS_WIDTH,
+                Style::DIALOG_SETTINGS_HEIGHT,
+                Event::Dialog,
+            )
     }
 }
 

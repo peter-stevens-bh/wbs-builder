@@ -6,9 +6,7 @@ use crate::model::{
 };
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{
-    DialogStyleExt, Style
-};
+use crate::ui::style::{DialogStyleExt, Style};
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
 
@@ -307,12 +305,11 @@ impl State {
                 "Ctrl+Enter applies; Escape cancels.",
                 "Save stages these settings; save Attributes to apply them.",
             ])
-            .push(row![
-                text("Format").dialog_label(),
-                {
+            .push(
+                row![text("Format").dialog_label(), {
                     let choice = stdwidget_choice::focusable_invalid(
                         vec![
-                            DateFormat::Short,  
+                            DateFormat::Short,
                             DateFormat::Medium,
                             DateFormat::Long,
                             DateFormat::Custom,
@@ -323,10 +320,10 @@ impl State {
                         format_invalid,
                     );
                     stdwidget_dialog::observe_blur(choice, Event::Blur(Field::Format))
-                },
-            ]
-            .spacing_field()
-            .align_y(iced::Alignment::Center))
+                },]
+                .spacing_field()
+                .align_y(iced::Alignment::Center),
+            )
             .spacing_field();
         if let Some(error) = self.field_error(Field::Format) {
             content = content.push(text(error.to_owned()).dialog_error());
@@ -360,11 +357,11 @@ impl State {
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            Self::SCOPE,
-            Style::DIALOG_STANDARD_WIDTH,
-            Style::DIALOG_SETTINGS_HEIGHT,
-            Event::Dialog,
-        )
+                Self::SCOPE,
+                Style::DIALOG_STANDARD_WIDTH,
+                Style::DIALOG_SETTINGS_HEIGHT,
+                Event::Dialog,
+            )
     }
 }
 

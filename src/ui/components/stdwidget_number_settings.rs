@@ -78,9 +78,10 @@ impl DialogHandler for State {
                     .map_err(|error| error.to_string())?,
             )
         };
-        let precision = settings.precision.parse::<u32>().map_err(|_| {
-            "precision must be a whole number between 0 and 9.".to_owned()
-        })?;
+        let precision = settings
+            .precision
+            .parse::<u32>()
+            .map_err(|_| "precision must be a whole number between 0 and 9.".to_owned())?;
         let mut definition = self.definition.clone();
         definition.kind = AttributeType::Number {
             precision,
@@ -295,7 +296,7 @@ impl State {
                 PRECISION_INPUT_ID,
                 Event::Precision,
                 Event::Blur(Field::Precision),
-                self.field_errors[Field::Precision.index()].as_deref()
+                self.field_errors[Field::Precision.index()].as_deref(),
             ))
             .push(stdwidget_dialog::text_field(
                 "Minimum",
@@ -304,7 +305,7 @@ impl State {
                 MINIMUM_INPUT_ID,
                 Event::Minimum,
                 Event::Blur(Field::Minimum),
-                self.field_errors[Field::Minimum.index()].as_deref()
+                self.field_errors[Field::Minimum.index()].as_deref(),
             ))
             .push(stdwidget_dialog::text_field(
                 "Maximum",
@@ -313,7 +314,7 @@ impl State {
                 MAXIMUM_INPUT_ID,
                 Event::Maximum,
                 Event::Blur(Field::Maximum),
-                self.field_errors[Field::Maximum.index()].as_deref()
+                self.field_errors[Field::Maximum.index()].as_deref(),
             ))
             .push(stdwidget_dialog::text_field(
                 "Default",
@@ -322,17 +323,17 @@ impl State {
                 DEFAULT_INPUT_ID,
                 Event::Default,
                 Event::Blur(Field::Default),
-                self.field_errors[Field::Default.index()].as_deref()
+                self.field_errors[Field::Default.index()].as_deref(),
             ))
             .spacing_field();
         content
             .dialog_error_message(self.error.as_deref())
             .into_save_cancel_panel(
-            Self::SCOPE,
-            Style::DIALOG_SETTINGS_WIDTH,
-            Style:: DIALOG_SETTINGS_HEIGHT,
-            Event::Dialog,
-        )
+                Self::SCOPE,
+                Style::DIALOG_SETTINGS_WIDTH,
+                Style::DIALOG_SETTINGS_HEIGHT,
+                Event::Dialog,
+            )
     }
 }
 

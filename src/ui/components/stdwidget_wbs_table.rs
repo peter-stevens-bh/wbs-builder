@@ -9,9 +9,7 @@ use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
-use crate::ui::style::{
-    Style, TextStyleExt, attribute_input_style, control_style, panel_style,
-};
+use crate::ui::style::{Style, TextStyleExt, attribute_input_style, control_style, panel_style};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
 };

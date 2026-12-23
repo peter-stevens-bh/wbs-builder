@@ -200,6 +200,10 @@ Ctrl+Shift+Up/Down, to reorder definitions. Save applies the order; Cancel
 discards it. Column widths remain attached to their attributes.
 Text definitions accept optional inclusive minimum and maximum lengths and a
 default value. Length counts Unicode scalar values; empty values remain valid.
+Choose **Edit...** in the Text row's Settings column, click that control, or
+select the row and press F3 to edit all three settings in a child dialog.
+Save stages the complete Text definition for the parent Save; Cancel or Escape
+discards child-only changes.
 Saving rejects constraints that existing work packages violate and identifies
 their codes. Invalid workbook values use the configured default.
 Yes/No values use checkboxes in the grid and whole-package editor. Their default
