@@ -410,6 +410,29 @@ mod tests {
     }
 
     #[test]
+    fn every_format_round_trips_full_open_candidates_for_all_supported_project_shapes() {
+        use crate::persistence::{NativeFileFormat, decode, encode};
+
+        let documents = [
+            populated_document(),
+            document(vec![definition(DEFINITION_ID, "Complete")], vec![]),
+            document(vec![], vec![]),
+        ];
+        for source in documents {
+            let expected = validate_document(source.clone()).unwrap();
+            for format in [
+                NativeFileFormat::Json,
+                NativeFileFormat::Xml,
+                NativeFileFormat::Yaml,
+            ] {
+                let bytes = encode(format, &source).unwrap();
+                let actual = validate_document(decode(format, &bytes).unwrap()).unwrap();
+                assert_eq!(actual, expected, "format {format:?}");
+            }
+        }
+    }
+
+    #[test]
     fn rejects_unsupported_schema_before_restoring_domain_state() {
         let mut document = populated_document();
         document.schema_version += 1;

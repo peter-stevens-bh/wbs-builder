@@ -29,6 +29,7 @@ pub(crate) enum Event {
     Table(stdwidget_wbs_table::Event),
     Tree(org_chart::Event),
     ValueEditor(stdwidget_value_editor::Event),
+    NativeFile(workspace::native_file::Event),
     #[cfg(target_os = "windows")]
     ResizeWindow(iced::window::Direction),
 }
@@ -59,6 +60,7 @@ pub(crate) fn route_event(event: Event) -> Message {
         Event::Table(event) => workspace::Message::Table(event),
         Event::Tree(event) => workspace::Message::Tree(event),
         Event::ValueEditor(event) => workspace::Message::ValueEditor(event),
+        Event::NativeFile(event) => workspace::Message::NativeFile(event),
         event => return Message::View(event),
     };
     Message::Workspace(message)
@@ -184,6 +186,9 @@ fn shell(
     if state.about_open {
         layers = layers.push(about_panel());
     }
+    if let Some(error) = workspace.native_file.error() {
+        layers = layers.push(open_error_panel(error));
+    }
     if let Some(draft) = &workspace.definitions_draft {
         layers = layers.push(modal_overlay(
             stdwidget_attribute_editor::AttributeEditorView::new(draft)
@@ -251,6 +256,26 @@ fn about_panel() -> Element<'static, Event> {
             text("Import a work breakdown to manage custom attributes.")
                 .size(15)
                 .color(Style::MUTED),
+        ]
+        .spacing(Style::DIALOG_SECTION_SPACING),
+        row![Space::new().width(Fill), close],
+    );
+    modal_overlay(panel)
+}
+
+fn open_error_panel(error: &str) -> Element<'static, Event> {
+    let close = stdwidget_dialog::action(
+        "Close",
+        Event::NativeFile(workspace::native_file::Event::CloseError),
+        true,
+    );
+    let panel = stdwidget_dialog::panel(
+        stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        column![
+            text("Could not open file").size(25).color(Style::INK),
+            text(error.to_owned()).size(15).color(Style::MUTED),
         ]
         .spacing(Style::DIALOG_SECTION_SPACING),
         row![Space::new().width(Fill), close],

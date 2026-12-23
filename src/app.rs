@@ -230,11 +230,14 @@ impl App {
         };
         let import_poll = iced::time::every(Duration::from_millis(100))
             .map(|_| Message::Workspace(workspace::Message::PollImport));
+        let native_file_poll = iced::time::every(Duration::from_millis(100))
+            .map(|_| Message::Workspace(workspace::Message::PollNativeFile));
         let browser_undo = crate::startup::undo_subscription().map(|_| Message::Undo);
         if self.frame_seen {
             Subscription::batch([
                 events,
                 import_poll,
+                native_file_poll,
                 editor_escape,
                 definitions_keys,
                 browser_undo,
@@ -243,6 +246,7 @@ impl App {
             Subscription::batch([
                 events,
                 import_poll,
+                native_file_poll,
                 editor_escape,
                 definitions_keys,
                 browser_undo,
@@ -281,7 +285,8 @@ impl App {
             | ViewEvent::Definition(_)
             | ViewEvent::Table(_)
             | ViewEvent::Tree(_)
-            | ViewEvent::ValueEditor(_)) => self.update(crate::view::route_event(event)),
+            | ViewEvent::ValueEditor(_)
+            | ViewEvent::NativeFile(_)) => self.update(crate::view::route_event(event)),
             #[cfg(target_os = "windows")]
             ViewEvent::ResizeWindow(direction) if self.workspace.permits_window_message() => {
                 self.window_action(|id| window::drag_resize(id, direction))

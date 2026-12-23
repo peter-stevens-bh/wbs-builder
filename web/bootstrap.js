@@ -77,8 +77,47 @@
     }
   }
 
+  function selectNative(input, createReader, onBytes, onCancel, onError) {
+    let settled = false;
+    function finish(callback, ...values) {
+      if (settled) return;
+      settled = true;
+      input.onchange = null;
+      input.oncancel = null;
+      callback(...values);
+    }
+
+    input.value = "";
+    input.oncancel = () => finish(onCancel);
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (!file) {
+        finish(onCancel);
+        return;
+      }
+      if (!/\.(json|xml|yaml|yml)$/i.test(file.name)) {
+        finish(onError, "Unsupported file. Select a .json, .xml, .yaml, or .yml WBS file.");
+        return;
+      }
+      try {
+        const reader = createReader();
+        reader.onload = () => finish(onBytes, new Uint8Array(reader.result), file.name);
+        reader.onerror = () => finish(onError, "The selected file could not be read.");
+        reader.onabort = () => finish(onError, "The selected file could not be read.");
+        reader.readAsArrayBuffer(file);
+      } catch (error) {
+        finish(onError, `The selected file could not be read: ${error}`);
+      }
+    };
+    try {
+      input.click();
+    } catch (error) {
+      finish(onError, `The Open picker could not be opened: ${error}`);
+    }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { createController, suppressCanvasContextMenu, selectWorkbook };
+    module.exports = { createController, suppressCanvasContextMenu, selectNative, selectWorkbook };
   }
 
   if (typeof window === "undefined") return;
@@ -87,6 +126,15 @@
 
   window.wbsSelectFile = (onBytes, onError) => {
     selectWorkbook(document.getElementById("wbs-file-input"), () => new FileReader(), onBytes, onError);
+  };
+  window.wbsSelectNativeFile = (onBytes, onCancel, onError) => {
+    selectNative(
+      document.getElementById("wbs-native-file-input"),
+      () => new FileReader(),
+      onBytes,
+      onCancel,
+      onError,
+    );
   };
 
   const status = document.getElementById("boot-status");

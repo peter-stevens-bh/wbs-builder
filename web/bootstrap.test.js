@@ -1,6 +1,11 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createController, suppressCanvasContextMenu, selectWorkbook } = require("./bootstrap.js");
+const {
+  createController,
+  suppressCanvasContextMenu,
+  selectNative,
+  selectWorkbook,
+} = require("./bootstrap.js");
 
 test("workbook picker reports cancellation and ignores late events", () => {
   const input = { value: "old", files: [], click() {} };
@@ -42,6 +47,50 @@ test("workbook picker rejects unsupported files and picker failures", () => {
   input.click = () => { throw new Error("blocked"); };
   selectWorkbook(input, () => assert.fail(), () => assert.fail(), error => errors.push(error));
   assert.match(errors[1], /could not be opened.*blocked/);
+});
+
+test("native picker accepts supported extensions and returns name with bytes", () => {
+  for (const name of ["project.json", "project.XML", "project.YaMl", "PROJECT.YML"]) {
+    const input = { value: "", files: [{ name }], click() {} };
+    const reader = { result: new Uint8Array([1, 2]).buffer, readAsArrayBuffer() {} };
+    const results = [];
+    selectNative(
+      input,
+      () => reader,
+      (bytes, selectedName) => results.push([[...bytes], selectedName]),
+      () => assert.fail("unexpected cancellation"),
+      error => assert.fail(error),
+    );
+    input.onchange();
+    reader.onload();
+    assert.deepEqual(results, [[[1, 2], name]]);
+  }
+});
+
+test("native picker reports cancellation once and ignores later reader events", () => {
+  const input = { value: "", files: [], click() {} };
+  const results = [];
+  selectNative(input, () => assert.fail(), () => assert.fail(), () => results.push("cancel"), error => results.push(error));
+  const change = input.onchange;
+  input.oncancel();
+  change();
+  assert.deepEqual(results, ["cancel"]);
+  assert.equal(input.onchange, null);
+  assert.equal(input.oncancel, null);
+});
+
+test("native picker rejects workbook files and isolates separate requests", () => {
+  const input = { value: "", files: [{ name: "workbook.xlsx" }], click() {} };
+  const first = [];
+  selectNative(input, () => assert.fail(), () => assert.fail(), () => assert.fail(), error => first.push(error));
+  input.onchange();
+  assert.match(first[0], /Unsupported file/);
+
+  const second = [];
+  input.files = [];
+  selectNative(input, () => assert.fail(), () => assert.fail(), () => second.push("cancel"), error => second.push(error));
+  input.oncancel();
+  assert.deepEqual(second, ["cancel"]);
 });
 
 test("late reader completion cannot call back into a later picker request", () => {

@@ -2,7 +2,7 @@
 
 mod definitions_editor;
 pub(super) mod import;
-mod native_file;
+pub(crate) mod native_file;
 mod table;
 mod value_editor;
 
@@ -35,6 +35,8 @@ pub(crate) enum Message {
     OpenImport,
     Import(import::Event),
     PollImport,
+    NativeFile(native_file::Event),
+    PollNativeFile,
 }
 
 pub(super) enum ActionOutcome {
@@ -60,6 +62,7 @@ pub(crate) struct WorkspaceState {
     pub(crate) definitions_draft: Option<stdwidget_attribute_editor::State>,
     pub(super) definition_opener: Option<DefinitionOpener>,
     pub(crate) import: ImportState,
+    pub(crate) native_file: native_file::State,
     pub(crate) value_editor: stdwidget_value_editor::State,
     pub(crate) attribute_error: Option<String>,
     pub(crate) dialog_feedback: Option<&'static str>,
@@ -107,6 +110,7 @@ impl WorkspaceState {
             definitions_draft: None,
             definition_opener: None,
             import: ImportState::default(),
+            native_file: native_file::State::default(),
             value_editor: stdwidget_value_editor::State::default(),
             attribute_error: None,
             dialog_feedback: None,
@@ -120,6 +124,25 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> ActionOutcome {
+        if self.native_file.is_active() {
+            return ActionOutcome::Handled(Task::none());
+        }
+        if self.native_file.error().is_some() {
+            use keyboard::key::Named;
+            let task = match key.as_ref() {
+                keyboard::Key::Named(Named::Escape | Named::Enter) => {
+                    self.update(Message::NativeFile(native_file::Event::CloseError))
+                }
+                keyboard::Key::Named(Named::Tab) => {
+                    crate::ui::components::stdwidget_dialog::move_focus(
+                        crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
+                        modifiers.shift(),
+                    )
+                }
+                _ => Task::none(),
+            };
+            return ActionOutcome::Handled(task);
+        }
         if self.shell.attributes_open {
             let event = self
                 .definitions_draft
@@ -163,7 +186,10 @@ impl WorkspaceState {
 
     /// Handles a view action unless a modal value editor blocks it.
     pub(super) fn handle_view_action(&mut self, action: Action) -> ActionOutcome {
-        if self.modal_editor_open() {
+        if self.native_file.is_active()
+            || self.native_file.error().is_some()
+            || self.modal_editor_open()
+        {
             ActionOutcome::Handled(Task::none())
         } else {
             self.handle_action(action)
@@ -172,8 +198,14 @@ impl WorkspaceState {
 
     /// Coordinates shell actions with editors, import, focus, and window outcomes.
     pub(super) fn handle_action(&mut self, action: Action) -> ActionOutcome {
+        if self.native_file.is_active() {
+            return ActionOutcome::Handled(Task::none());
+        }
         if action == Action::FocusLeft {
             self.table.stop_resize();
+        }
+        if self.native_file.error().is_some() {
+            return ActionOutcome::Handled(Task::none());
         }
         if self.shell.attributes_open {
             return ActionOutcome::Handled(self.handle_modal_action(action));
@@ -228,6 +260,11 @@ impl WorkspaceState {
         }
         if action == Action::Execute(CommandId::Import) {
             return ActionOutcome::Handled(Task::done(Message::OpenImport));
+        }
+        if action == Action::Execute(CommandId::Open) {
+            return ActionOutcome::Handled(Task::done(Message::NativeFile(
+                native_file::Event::Open,
+            )));
         }
         #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
         if action == Action::Execute(CommandId::ToggleExpanded)
@@ -311,6 +348,105 @@ impl WorkspaceState {
         }
     }
 
+    fn can_open_native_file(&self) -> bool {
+        self.import.status != ImportStatus::Reading
+            && !self.shell.attributes_open
+            && !self.shell.about_open
+            && self.value_editor.draft.is_none()
+            && self.definitions_draft.is_none()
+            && !self.native_file.is_active()
+            && self.native_file.error().is_none()
+    }
+
+    fn start_native_open(&mut self) -> Task<Message> {
+        if !self.can_open_native_file() {
+            return Task::none();
+        }
+        let Some(request) = self.native_file.start_open() else {
+            return Task::none();
+        };
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        (self.sync_focus)(self.shell);
+        native_file::pick_task(request).map(Message::NativeFile)
+    }
+
+    fn complete_native_picker(
+        &mut self,
+        request: u64,
+        result: Result<native_file::SelectedFile, wbs_builder_core::persistence::NativeFileError>,
+    ) -> Task<Message> {
+        let Some(result) = self.native_file.picker_completed(request, result) else {
+            return Task::none();
+        };
+        match result {
+            Ok(selected) => native_file::decode_task(request, selected).map(Message::NativeFile),
+            Err(_) if self.native_file.error().is_some() => {
+                crate::ui::components::stdwidget_dialog::focus_first(
+                    crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
+                )
+            }
+            Err(_) => Task::none(),
+        }
+    }
+
+    fn complete_native_decode(
+        &mut self,
+        request: u64,
+        result: Result<
+            native_file::DecodedDocument,
+            wbs_builder_core::persistence::NativeFileError,
+        >,
+    ) -> Task<Message> {
+        if !matches!(self.native_file.phase(), native_file::OpenPhase::Decoding)
+            || self.native_file.active_request() != Some(request)
+        {
+            eprintln!("Ignoring stale native-file decode completion {request}.");
+            return Task::none();
+        }
+        let result = result.and_then(|decoded| {
+            wbs_builder_core::persistence::validate_document(decoded.document).map(|candidate| {
+                native_file::OpenCandidate::new(candidate, decoded.path, decoded.format)
+            })
+        });
+        let Some(result) = self.native_file.decode_completed(request, result) else {
+            return Task::none();
+        };
+        match result {
+            Ok(opened) => {
+                self.install_native_candidate(opened.candidate);
+                Task::none()
+            }
+            Err(_) => crate::ui::components::stdwidget_dialog::focus_first(
+                crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
+            ),
+        }
+    }
+
+    fn install_native_candidate(
+        &mut self,
+        candidate: wbs_builder_core::persistence::ProjectCandidate,
+    ) {
+        self.project.replace_native(candidate);
+        self.value_editor = stdwidget_value_editor::State::default();
+        self.definitions_draft = None;
+        self.definition_opener = None;
+        self.shell.about_open = false;
+        self.shell.attributes_open = false;
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        self.attribute_error = None;
+        self.dialog_feedback = None;
+        self.import = ImportState::default();
+        if let Some(wbs) = self.project.wbs.as_ref() {
+            self.table.reset(wbs);
+        } else {
+            self.table = wbs_table::State::default();
+        }
+        crate::startup::sync_attribute_editor(false);
+        (self.sync_focus)(self.shell);
+    }
+
     #[cfg(test)]
     pub(crate) fn apply_import_result(&mut self, result: Result<Vec<u8>, String>) {
         if self.import.status != ImportStatus::Reading {
@@ -353,12 +489,37 @@ impl Workspace for WorkspaceState {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        if self.native_file.is_active()
+            && !matches!(
+                &message,
+                Message::NativeFile(_)
+                    | Message::PollNativeFile
+                    | Message::PointerMoved(_)
+                    | Message::PointerReleased
+            )
+        {
+            return Task::none();
+        }
+        if self.native_file.error().is_some()
+            && !matches!(
+                &message,
+                Message::NativeFile(_)
+                    | Message::PollImport
+                    | Message::PollNativeFile
+                    | Message::PointerMoved(_)
+                    | Message::PointerReleased
+            )
+        {
+            return Task::none();
+        }
         if self.shell.attributes_open
             && !matches!(
                 &message,
                 Message::Definition(_)
                     | Message::PollImport
                     | Message::Import(_)
+                    | Message::NativeFile(_)
+                    | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
             )
@@ -370,6 +531,8 @@ impl Workspace for WorkspaceState {
                 &message,
                 Message::PollImport
                     | Message::Import(_)
+                    | Message::NativeFile(_)
+                    | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
             )
@@ -382,6 +545,8 @@ impl Workspace for WorkspaceState {
                 Message::ValueEditor(_)
                     | Message::PollImport
                     | Message::Import(_)
+                    | Message::NativeFile(_)
+                    | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
             )
@@ -432,6 +597,28 @@ impl Workspace for WorkspaceState {
                     Task::none()
                 }
             }
+            Message::NativeFile(native_file::Event::Open) => self.start_native_open(),
+            Message::NativeFile(native_file::Event::PickerCompleted(request, result)) => {
+                self.complete_native_picker(request, result)
+            }
+            Message::NativeFile(native_file::Event::Decoded(request, result)) => {
+                self.complete_native_decode(request, result)
+            }
+            Message::NativeFile(native_file::Event::CloseError) => {
+                self.native_file.close_error();
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                (self.sync_focus)(self.shell);
+                Task::none()
+            }
+            Message::PollNativeFile => {
+                if let Some((request, result)) = crate::startup::take_native_file_result() {
+                    self.update(Message::NativeFile(native_file::Event::PickerCompleted(
+                        request, result,
+                    )))
+                } else {
+                    Task::none()
+                }
+            }
         }
     }
 
@@ -445,7 +632,11 @@ impl Workspace for WorkspaceState {
 
     #[cfg(target_os = "windows")]
     fn permits_window_message(&self) -> bool {
-        !self.shell.attributes_open && !self.shell.about_open && !self.modal_editor_open()
+        !self.native_file.is_active()
+            && self.native_file.error().is_none()
+            && !self.shell.attributes_open
+            && !self.shell.about_open
+            && !self.modal_editor_open()
     }
 
     fn apply_definitions(

@@ -24,6 +24,7 @@ workflow.
 - [x] Specification clarified
 - [x] Plan created
 - [x] Tasks created
+- [x] User Story 1 Open workflow implemented and automated verification completed
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -68,8 +69,23 @@ workflow.
 | UX behavior | Dirty Open prompts before the picker; unnamed Save follows Save As; the continuation prompt uses Continue Opening / Stop After Saving; browser Blob handoff remains dirty and cannot continue Open. | pass |
 | Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [native-file-contract.md](./contracts/native-file-contract.md), and [quickstart.md](./quickstart.md) now cover the approved UX and architecture, including browser Blob filename/format selection. | pass |
 | Tasks created | [tasks.md](./tasks.md) covers all three user stories, each acceptance criterion, focused red-green increments, dependencies, and native/browser verification. | pass |
+| T040-T055 Open workflow | Tagged native/browser picker, decode, validation, atomic replacement, stale-result rejection, active-workflow isolation, close-only errors, menu routing, and preservation tests are implemented. | pass (automated) |
+| AC-1 Open native formats | Format, picker, and candidate tests cover JSON/XML/YAML/YML extension dispatch, including case-insensitive extensions and browser/native adapters. | pass (automated) |
+| AC-2 Import remains Excel-only | Browser workbook picker remains `.xls`/`.xlsx` only; native Open uses a separate input and picker/filter. | pass (automated) |
+| AC-4 and AC-5 schema and identity | Existing strict decode/validation plus Open semantic round-trip tests reject unsupported schema and invalid identity without replacement. | pass (automated) |
+| AC-6 and AC-7 atomic consistency | Valid candidates commit once through `ProjectState::replace_native`; stale, malformed, and inconsistent Open results leave prior project state and undo unchanged. | pass (automated) |
+| AC-8 empty WBS | Candidate restoration and JSON/XML/YAML semantic round-trip tests cover the valid empty project shape. | pass (automated) |
+| AC-12 cancel or fail while opening | Cancellation, read, parse, and validation paths preserve the current project; user-readable failures use a Close-only modal. | pass (automated) |
 
-**Next Gate**: Begin T001 and the focused test-first persistence foundation.
+**Automated verification**: focused Open state/routing/helper tests, browser
+`node --test`, library and binary tests, all-target Cargo tests, native Clippy,
+WebAssembly check, rustdoc, formatting, and `git diff --check`.
+
+**Manual verification pending**: native `rfd` picker interaction and browser
+WBS-file input behavior in an actual browser. Save, Save As, dirty prompts, and
+browser save remain intentionally outside this User Story 1 increment.
+
+**Next Gate**: Begin T056 and User Story 2 Save/Save As.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate

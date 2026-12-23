@@ -136,45 +136,45 @@ cancelled Open operations leave the previous project unchanged.
 
 ### Tests for User Story 1
 
-- [ ] T040 [US1] Add a failing valid-open completion test that asserts one
+- [X] T040 [US1] Add a failing valid-open completion test that asserts one
   atomic candidate commit and dependent UI reset in `src/app/tests.rs`
-- [ ] T041 [P] [US1] Add failing invalid/read/cancel Open preservation tests in
+- [X] T041 [P] [US1] Add failing invalid/read/cancel Open preservation tests in
   `src/app/tests.rs`
-- [ ] T042 [P] [US1] Add failing stale picker/decode completion tests in
+- [X] T042 [P] [US1] Add failing stale picker/decode completion tests in
   `src/app/workspace/native_file.rs`
-- [ ] T043 [P] [US1] Add a native temporary-file read-helper test in
+- [X] T043 [P] [US1] Add a native temporary-file read-helper test in
   `src/startup.rs`
-- [ ] T044 [P] [US1] Add browser native-input acceptance, cancellation, and
+- [X] T044 [P] [US1] Add browser native-input acceptance, cancellation, and
   late-event tests in `web/bootstrap.test.js`
-- [ ] T045 [US1] Add a full save-document/open-candidate semantic equivalence
+- [X] T045 [US1] Add a full save-document/open-candidate semantic equivalence
   test for each format, including empty and definition-only states, in
   `src/persistence/validation.rs`
 
 ### Implementation for User Story 1
 
-- [ ] T046 [US1] Add the Open phase, request ID, picker/read/decode completion
+- [X] T046 [US1] Add the Open phase, request ID, picker/read/decode completion
   events, and `ProjectCandidate` outcome to
   `src/app/workspace/native_file.rs`
-- [ ] T047 [US1] Add native-file Open initiation and matching-completion
+- [X] T047 [US1] Add native-file Open initiation and matching-completion
   handling to `src/app/workspace.rs`
-- [ ] T048 [US1] Route valid Open outcomes through
+- [X] T048 [US1] Route valid Open outcomes through
   `ProjectState::replace_native` and reset table, selection, editor, menu, and
   undo-dependent UI in `src/app/workspace.rs`
-- [ ] T049 [US1] Preserve prior project, definitions, undo, file association,
+- [X] T049 [US1] Preserve prior project, definitions, undo, file association,
   and dirty state on every Open cancellation or failure in
   `src/app/workspace/native_file.rs`
-- [ ] T050 [P] [US1] Add native `rfd` Open filtering and blocking read helpers
+- [X] T050 [P] [US1] Add native `rfd` Open filtering and blocking read helpers
   for JSON, XML, YAML, and YML in `src/startup.rs`
-- [ ] T051 [P] [US1] Add the browser-native picker with case-insensitive native
+- [X] T051 [P] [US1] Add the browser-native picker with case-insensitive native
   filtering while keeping workbook Import unchanged in `web/bootstrap.js`
-- [ ] T052 [US1] Add browser Open callbacks and tagged result polling in
+- [X] T052 [US1] Add browser Open callbacks and tagged result polling in
   `src/startup.rs`
-- [ ] T053 [US1] Add Open error feedback through `src/app/workspace.rs` and
+- [X] T053 [US1] Add Open error feedback through `src/app/workspace.rs` and
   `src/view.rs`, using one Close-only user-readable dialog
-- [ ] T054 [US1] Add and enable the File > Open command, route it through
+- [X] T054 [US1] Add and enable the File > Open command, route it through
   `native_file::Event`, and keep File > Import Excel-only in `src/app.rs`,
   `src/view.rs`, and `src/ui/components/stdwidget_menu_bar.rs`
-- [ ] T055 [US1] Run User Story 1 focused native, browser-script, library, and
+- [X] T055 [US1] Run User Story 1 focused native, browser-script, library, and
   workspace tests and record the AC-1, AC-2, AC-4 through AC-8, and AC-12
   results in `specs/009-import-export/abstract.md`
 
