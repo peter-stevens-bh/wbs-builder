@@ -46,7 +46,7 @@ identity restoration, and atomic candidate boundary required by all stories.
   unsupported suffix, and `.json.bak`
 - [X] T007 Add failing current/missing/malformed/unsupported schema-version tests
   for empty and populated documents in `src/persistence/document.rs`
-- [ ] T008 [P] Add a populated JSON golden-fixture round-trip test in
+- [X] T008 [P] Add a populated JSON golden-fixture round-trip test in
   `src/persistence/json.rs`, covering every definition kind, ordering, IDs,
   defaults, visibility, hierarchy, and values
 - [ ] T009 [P] Add a populated XML golden-fixture round-trip test in
@@ -90,7 +90,7 @@ identity restoration, and atomic candidate boundary required by all stories.
   `src/persistence/document.rs`
 - [X] T025 Resolve `data-model.md` `AttributeValueDocument.definition_id` and
   `.value` through the list-based value DTO in `src/persistence/document.rs`
-- [ ] T026 [P] Implement JSON encode/decode and error mapping in
+- [X] T026 [P] Implement JSON encode/decode and error mapping in
   `src/persistence/json.rs`
 - [ ] T027 [P] Implement XML encode/decode and explicit list/enum representation
   in `src/persistence/xml.rs`

@@ -12,3 +12,4 @@ pub use document::{
     NativeFileError, NativeSchemaError, WorkPackageDocument,
 };
 pub use format::NativeFileFormat;
+pub use json::{decode as decode_json, encode as encode_json};
