@@ -19,6 +19,17 @@ pub(super) enum SettingsDialog {
 }
 
 impl SettingsDialog {
+    pub(super) fn view(&self) -> Option<iced::Element<'static, Event>> {
+        match self {
+            Self::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
+            Self::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
+            Self::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
+            Self::Number(_, editor) => Some(editor.view().map(Event::NumberSettings)),
+            Self::Currency(_, editor) => Some(editor.view().map(Event::CurrencySettings)),
+            Self::Date(_, editor) => Some(editor.view().map(Event::DateSettings)),
+            Self::Closed => None,
+        }
+    }
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
         let action = match key.as_ref() {
             Key::Named(Named::Escape) => DialogAction::Cancel,

@@ -1,10 +1,10 @@
 //! Implements the definitions editor's draft, messages, validation, and view.
 
 mod settings_dialog;
-#[path = "stdwidget_attribute_editor\\row.rs"]
-mod row_view;
+mod row;
+mod view;
 
-use self::row_view::DraftRow;
+use self::row::DraftRow;
 use self::settings_dialog::SettingsDialog;
 use crate::model::{
     AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType,
@@ -22,16 +22,10 @@ use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
-use crate::ui::components::stdwidget_table::{TableOptions, stdwidget_table};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{DialogStyleExt, Style, TextStyleExt};
-use crate::ui::style::control_style;
 #[cfg(test)]
 use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
-use iced::widget::{
-    Space, button, column, container, opaque, row, scrollable, stack, text,
-};
-use iced::{Color, Element, Fill, Task, keyboard};
+use iced::{Element, Task, keyboard};
 
 pub(crate) fn definition_input_id(index: usize) -> String {
     format!("definition-input-{index}")
@@ -601,135 +595,7 @@ impl<'a> AttributeEditorView<'a> {
 
     /// Builds the definitions editor panel and its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        panel(self.state)
-    }
-}
-
-fn panel(state: &State) -> Element<'static, Event> {
-    if let Some(index) = state.confirming_removal {
-        if let Some(value) = remove_attribute_definition(state, index) {
-            return value;
-        }
-    }
-    let rows = row_view::display_rows(&state.rows, state.selected, state.menu);
-    let columns = row_view::column_headers();
-    let table = stdwidget_table(
-        columns,
-        rows,
-        TableOptions {
-            enabled: false,
-            on_start_resize: None,
-        },
-    );
-    let mut content = column![
-        text("Attributes").dialog_title(),
-        text(
-            "Ctrl+Up/Down selects; Ctrl+Shift+Up/Down reorders; F2 inserts; F3 opens type settings; F4 removes; F9 saves."
-        )
-        .dialog_detail(),
-        definition_button(
-            "Type settings", 14, [8, 12],
-            state.selected
-                .filter(|index| !matches!(state.rows[*index].definition.kind, AttributeType::Text { .. }))
-                .map(Event::OpenTypeSettings),
-        ),
-        scrollable(table)
-            .direction(scrollable::Direction::Both {
-                vertical: scrollable::Scrollbar::default(),
-                horizontal: scrollable::Scrollbar::default(),
-            })
-            .height_dialog_content()
-            .width(Fill),
-        row![
-            definition_button("Insert", 15, Style::DIALOG_ACTION_PADDING, Some(Event::Insert)),
-            definition_button("Remove", 15, Style::DIALOG_ACTION_PADDING, state.selected.map(|_| Event::Remove)),
-            definition_button(
-                "Up", 15, [10, 8],
-                state.selected.filter(|index| *index > 0).map(|_| Event::Reorder(true)),
-            ),
-            definition_button(
-                "Down", 15, [10, 8],
-                state.selected.filter(|index| *index + 1 < state.rows.len()).map(|_| Event::Reorder(false)),
-            ),
-        ]
-        .spacing_action(),
-    ]
-    .spacing_section();
-    if let Some(notice) = state.notice {
-        content = content.push(text(notice).size(14).color_ink());
-    }
-    let parent = content
-        .dialog_error_message(state.error.as_deref())
-        .into_save_cancel_panel(
-            stdwidget_dialog::DEFINITIONS_SCOPE,
-            Style::DIALOG_DEFINITIONS_WIDTH,
-            Style::DIALOG_DEFINITIONS_HEIGHT,
-            (Event::Save, Event::Cancel),
-        );
-    let child = match &state.active_settings {
-        SettingsDialog::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
-        SettingsDialog::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
-        SettingsDialog::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
-        SettingsDialog::Number(_, editor) => Some(editor.view().map(Event::NumberSettings)),
-        SettingsDialog::Currency(_, editor) => Some(editor.view().map(Event::CurrencySettings)),
-        SettingsDialog::Date(_, editor) => Some(editor.view().map(Event::DateSettings)),
-        SettingsDialog::Closed => None,
-    };
-    if let Some(child) = child {
-        let overlay = container(opaque(child))
-            .center_x(Fill)
-            .center_y(Fill)
-            .style(|_| {
-                container::Style::default()
-                    .background(Color::from_rgba(Style::OVERLAY.r, Style::OVERLAY.g, Style::OVERLAY.b, 0.68))
-            });
-        stack![parent, opaque(overlay)]
-            .width_dialog_definitions()
-            .into()
-    } else {
-        parent
-    }
-}
-
-fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'static, Event>> {
-    let name = &state.rows[index].definition.name;
-    Some(stdwidget_dialog::panel(
-        stdwidget_dialog::CONFIRM_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text("Remove attribute?").dialog_title(),
-            text(format!(
-                "Remove '{name}' and its work-package values? Changes take effect only when you save."
-            ))
-            .size(15)
-            .color_ink(),
-            text("Tab or Enter moves; Space selects; Escape cancels.").dialog_detail(),
-        ]
-        .spacing_section(),
-        row![
-            Space::new().width(Fill),
-            stdwidget_dialog::action("Yes", Event::ConfirmRemove, true),
-            stdwidget_dialog::action("No", Event::CancelRemove, false),
-        ]
-        .spacing_action(),
-    ))
-}
-
-fn definition_button<Renderer: iced::advanced::text::Renderer + 'static>(
-    label: &'static str,
-    size: u32,
-    padding: impl Into<iced::Padding>,
-    event: Option<Event>,
-) -> Element<'static, Event, iced::Theme, Renderer> {
-    let content = button(text(label).size(size))
-        .padding(padding)
-        .style(|_, status| control_style(status, false, false))
-        .on_press_maybe(event.clone())
-        .into();
-    match event {
-        Some(event) => stdwidget_dialog::focusable_control(content, event),
-        None => content,
+        view::panel(self.state)
     }
 }
 
@@ -762,10 +628,10 @@ mod tests {
             ));
             assert_eq!(state.active_settings.index(), Some(0));
 
-            let open_count = widget_count(&Tree::new(&panel(&state)));
+            let open_count = widget_count(&Tree::new(&view::panel(&state)));
             state.update(Event::Cancel);
             assert_eq!(state.active_settings.index(), None);
-            let closed_count = widget_count(&Tree::new(&panel(&state)));
+            let closed_count = widget_count(&Tree::new(&view::panel(&state)));
             assert!(
                 open_count > closed_count,
                 "{kind:?} settings must be mounted when opened and removed on cancellation"
@@ -1020,10 +886,10 @@ mod tests {
         };
         use iced::{Rectangle, Size, Theme};
 
-        let mut controls: Element<'_, Event, Theme, ()> = row![
-            definition_button("Insert", 15, [8, 12], Some(Event::Insert)),
-            definition_button("Remove", 15, [8, 12], None),
-            row_view::visibility_control(0, true),
+        let mut controls: Element<'_, Event, Theme, ()> = iced::widget::row![
+            view::test_definition_button("Insert", 15, [8, 12], Some(Event::Insert)),
+            view::test_definition_button("Remove", 15, [8, 12], None),
+            row::visibility_control(0, true),
         ]
         .into();
         let mut tree = Tree::new(&controls);
@@ -1157,7 +1023,7 @@ mod tests {
         definitions.insert_text(0, "First").unwrap();
         definitions.insert_text(1, "Second").unwrap();
         let mut state = State::with_locale(&definitions, NumberLocale::new("en-US"));
-        state.update(choose(row_view::type_selector(1, AttributeType::text()), 4));
+        state.update(choose(row::type_selector(1, AttributeType::text()), 4));
         assert_eq!(state.rows[1].kind(), AttributeType::currency());
         assert_eq!(state.selected, Some(1));
 
