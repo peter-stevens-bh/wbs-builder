@@ -23,7 +23,7 @@ Story 3 delivers protection of unsaved work.
 **Purpose**: Add only the dependencies and module structure required by the
 approved native-file contract.
 
-- [ ] T001 Add `serde` derive support and compatible JSON, XML, and YAML
+- [X] T001 Add `serde` derive support and compatible JSON, XML, and YAML
   dependencies in `Cargo.toml` after verifying native and WASM compatibility
 - [ ] T002 [P] Add the public `persistence` module declaration in `src/lib.rs`
 - [ ] T003 [P] Create the persistence module shell and declarations in
