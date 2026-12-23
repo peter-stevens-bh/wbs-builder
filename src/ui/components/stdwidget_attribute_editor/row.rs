@@ -1,3 +1,5 @@
+//! Owns editable row state and table-cell rendering for one attribute definition.
+
 use super::{Event, definition_input_id};
 use crate::model::{AttributeDefinition, AttributeType};
 use crate::ui::components::stdwidget_choice;

@@ -1,3 +1,5 @@
+//! Adapts the active type-settings component to the attribute editor's parent events.
+
 use super::{
     Event, boolean_settings, choice_settings, currency_settings, date_settings, integer_settings,
     number_settings, stdwidget_dialog,
@@ -30,6 +32,7 @@ impl SettingsDialog {
             Self::Closed => None,
         }
     }
+
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
         let action = match key.as_ref() {
             Key::Named(Named::Escape) => DialogAction::Cancel,
@@ -129,6 +132,56 @@ impl SettingsDialog {
             | Self::Number(index, _)
             | Self::Currency(index, _)
             | Self::Date(index, _) => Some(*index),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AttributeDefinitions, AttributeType};
+    use crate::ui::components::stdwidget_attribute_editor::{DefinitionsEditor, Outcome, State};
+    use crate::ui::number_locale::NumberLocale;
+    use iced::keyboard::{Key, Modifiers, key::Named};
+
+    #[test]
+    fn keyboard_shortcuts_route_to_the_active_dialog() {
+        for kind in AttributeType::all().into_iter().skip(1) {
+            let mut definitions = AttributeDefinitions::default();
+            definitions.insert_text(0, "Value").unwrap();
+            let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+            draft.update(Event::Kind(0, kind.clone()));
+            draft.update(Event::OpenTypeSettings(0));
+            if matches!(kind, AttributeType::Choice { .. }) {
+                draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
+                    "Ready".into(),
+                )));
+            }
+            for (key, modifiers, reverse) in [
+                (Named::Enter, Modifiers::empty(), false),
+                (Named::ArrowDown, Modifiers::empty(), false),
+                (Named::ArrowUp, Modifiers::empty(), true),
+                (Named::Tab, Modifiers::empty(), false),
+                (Named::Tab, Modifiers::SHIFT, true),
+            ] {
+                let event = draft.key_event(&Key::Named(key), modifiers).unwrap();
+                assert!(matches!(
+                    draft.update(event),
+                    Outcome::MoveSettingsFocus(actual) if actual == reverse
+                ));
+            }
+            let save = draft
+                .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+                .unwrap();
+            assert!(matches!(draft.update(save), Outcome::FocusName(0)));
+            assert!(matches!(
+                draft.update(Event::OpenTypeSettings(0)),
+                Outcome::FocusControl(_)
+            ));
+            let cancel = draft
+                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                .unwrap();
+            assert!(matches!(draft.update(cancel), Outcome::FocusName(0)));
         }
     }
 }

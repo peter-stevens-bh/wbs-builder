@@ -1,4 +1,5 @@
-//! Implements the definitions editor's draft, messages, validation, and view.
+//! Owns the attribute-definition editor's collection state, event routing, validation,
+//! staged settings, and final Save/Cancel outcomes.
 
 mod settings_dialog;
 mod row;
@@ -602,42 +603,6 @@ impl<'a> AttributeEditorView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn type_settings_dialogs_are_mounted_after_opening() {
-        use iced::advanced::widget::Tree;
-
-        fn widget_count(tree: &Tree) -> usize {
-            1 + tree.children.iter().map(widget_count).sum::<usize>()
-        }
-
-        for kind in [
-            AttributeType::yes_no(),
-            AttributeType::integer(),
-            AttributeType::choice(),
-            AttributeType::number(),
-            AttributeType::currency(),
-            AttributeType::date(),
-        ] {
-            let mut state = State::new(&AttributeDefinitions::default());
-            assert_eq!(state.active_settings.index(), None);
-            state.update(Event::Kind(0, kind.clone()));
-            assert!(matches!(
-                state.update(Event::OpenTypeSettings(0)),
-                Outcome::FocusControl(_)
-            ));
-            assert_eq!(state.active_settings.index(), Some(0));
-
-            let open_count = widget_count(&Tree::new(&view::panel(&state)));
-            state.update(Event::Cancel);
-            assert_eq!(state.active_settings.index(), None);
-            let closed_count = widget_count(&Tree::new(&view::panel(&state)));
-            assert!(
-                open_count > closed_count,
-                "{kind:?} settings must be mounted when opened and removed on cancellation"
-            );
-        }
-    }
 
     #[test]
     fn active_settings_blocks_other_dialogs_and_preserves_its_draft() {
@@ -1445,114 +1410,6 @@ mod tests {
             }
         );
         assert_eq!(saved.as_slice()[0].default_value, "5");
-    }
-
-    #[test]
-    fn settings_keyboard_shortcuts_route_to_the_active_dialog() {
-        use keyboard::{Key, Modifiers, key::Named};
-        for kind in [
-            AttributeType::integer(),
-            AttributeType::number(),
-            AttributeType::currency(),
-            AttributeType::yes_no(),
-            AttributeType::choice(),
-            AttributeType::date(),
-        ] {
-            let mut definitions = AttributeDefinitions::default();
-            definitions.insert_text(0, "Value").unwrap();
-            let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
-            draft.update(Event::Kind(0, kind.clone()));
-            draft.update(Event::OpenTypeSettings(0));
-            if kind == AttributeType::choice() {
-                draft.update(Event::ChoiceSettings(choice_settings::Event::Choices(
-                    "Ready".into(),
-                )));
-            }
-            for (key, modifiers, reverse) in [
-                (Named::Enter, Modifiers::empty(), false),
-                (Named::ArrowDown, Modifiers::empty(), false),
-                (Named::ArrowUp, Modifiers::empty(), true),
-                (Named::Tab, Modifiers::empty(), false),
-                (Named::Tab, Modifiers::SHIFT, true),
-            ] {
-                let event = draft.key_event(&Key::Named(key), modifiers).unwrap();
-                let outcome = draft.update(event);
-                assert!(match outcome {
-                    Outcome::MoveSettingsFocus(actual) => actual == reverse,
-                    _ => false,
-                });
-            }
-            assert!(
-                draft
-                    .key_event(&Key::Named(Named::ArrowDown), Modifiers::ALT)
-                    .is_none()
-            );
-            assert!(
-                draft
-                    .key_event(&Key::Named(Named::F9), Modifiers::empty())
-                    .is_none()
-            );
-            let save = draft
-                .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
-                .unwrap();
-            assert!(matches!(
-                (&kind, &save),
-                (
-                    AttributeType::Integer { .. },
-                    Event::IntegerSettings(integer_settings::Event::Dialog(DialogAction::Save))
-                ) | (
-                    AttributeType::Number { .. },
-                    Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Save))
-                ) | (
-                    AttributeType::Currency { .. },
-                    Event::CurrencySettings(currency_settings::Event::Dialog(DialogAction::Save))
-                ) | (
-                    AttributeType::YesNo,
-                    Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Save))
-                ) | (
-                    AttributeType::Choice { .. },
-                    Event::ChoiceSettings(choice_settings::Event::Dialog(DialogAction::Save))
-                ) | (
-                    AttributeType::Date { .. },
-                    Event::DateSettings(date_settings::Event::Dialog(DialogAction::Save))
-                )
-            ));
-            assert!(matches!(draft.update(save), Outcome::FocusName(0)));
-            assert!(matches!(
-                draft.update(Event::OpenTypeSettings(0)),
-                Outcome::FocusControl(_)
-            ));
-            let cancel = draft
-                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
-                .unwrap();
-            assert!(matches!(
-                (&kind, &cancel),
-                (
-                    AttributeType::Integer { .. },
-                    Event::IntegerSettings(integer_settings::Event::Dialog(DialogAction::Cancel))
-                ) | (
-                    AttributeType::Number { .. },
-                    Event::NumberSettings(number_settings::Event::Dialog(DialogAction::Cancel))
-                ) | (
-                    AttributeType::Currency { .. },
-                    Event::CurrencySettings(currency_settings::Event::Dialog(DialogAction::Cancel))
-                ) | (
-                    AttributeType::YesNo,
-                    Event::BooleanSettings(boolean_settings::Event::Dialog(DialogAction::Cancel))
-                ) | (
-                    AttributeType::Choice { .. },
-                    Event::ChoiceSettings(choice_settings::Event::Dialog(DialogAction::Cancel))
-                ) | (
-                    AttributeType::Date { .. },
-                    Event::DateSettings(date_settings::Event::Dialog(DialogAction::Cancel))
-                )
-            ));
-            assert!(matches!(draft.update(cancel), Outcome::FocusName(0)));
-            assert!(matches!(
-                draft.key_event(&Key::Named(Named::F9), Modifiers::empty()),
-                Some(Event::Save)
-            ));
-        }
     }
 
     #[test]

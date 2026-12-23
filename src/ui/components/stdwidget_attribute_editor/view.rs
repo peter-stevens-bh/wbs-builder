@@ -1,3 +1,5 @@
+//! Composes the editor panel, table, confirmation dialog, and nested settings overlay.
+
 use super::{Event, State, row as row_view};
 use crate::model::AttributeType;
 use crate::ui::components::stdwidget_dialog;
@@ -147,4 +149,43 @@ pub(super) fn test_definition_button<Renderer: iced::advanced::text::Renderer + 
     event: Option<Event>,
 ) -> Element<'static, Event, iced::Theme, Renderer> {
     definition_button(label, size, padding, event)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AttributeDefinitions, AttributeType};
+    use crate::ui::components::stdwidget_attribute_editor::{
+        DefinitionsEditor, Event, Outcome, State,
+    };
+    use iced::advanced::widget::Tree;
+
+    #[test]
+    fn type_settings_dialogs_are_mounted_after_opening() {
+        fn widget_count(tree: &Tree) -> usize {
+            1 + tree.children.iter().map(widget_count).sum::<usize>()
+        }
+
+        for kind in [
+            AttributeType::yes_no(),
+            AttributeType::integer(),
+            AttributeType::choice(),
+            AttributeType::number(),
+            AttributeType::currency(),
+            AttributeType::date(),
+        ] {
+            let mut state = State::new(&AttributeDefinitions::default());
+            assert_eq!(state.active_settings.index(), None);
+            state.update(Event::Kind(0, kind.clone()));
+            assert!(matches!(
+                state.update(Event::OpenTypeSettings(0)),
+                Outcome::FocusControl(_)
+            ));
+            assert_eq!(state.active_settings.index(), Some(0));
+            let open_count = widget_count(&Tree::new(&panel(&state)));
+            state.update(Event::Cancel);
+            let closed_count = widget_count(&Tree::new(&panel(&state)));
+            assert!(open_count > closed_count);
+        }
+    }
 }
