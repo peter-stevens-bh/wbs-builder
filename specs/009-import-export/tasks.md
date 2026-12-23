@@ -53,7 +53,7 @@ identity restoration, and atomic candidate boundary required by all stories.
   `src/persistence/xml.rs` for the same semantic document
 - [X] T010 [P] Add a populated YAML golden-fixture round-trip test in
   `src/persistence/yaml.rs` for the same semantic document
-- [ ] T011 Add the failing empty-document round-trip test across all adapters in
+- [X] T011 Add the failing empty-document round-trip test across all adapters in
   `src/persistence/tests.rs`
 - [ ] T012 Add failing persisted-ID parsing and canonical formatting tests in
   `src/model/attribute_definition.rs` and `src/model/work_package.rs`
@@ -96,7 +96,7 @@ identity restoration, and atomic candidate boundary required by all stories.
   in `src/persistence/xml.rs`
 - [X] T028 [P] Implement YAML encode/decode, including YML dispatch, in
   `src/persistence/yaml.rs`
-- [ ] T029 Export serializer-neutral encode/decode entry points in
+- [X] T029 Export serializer-neutral encode/decode entry points in
   `src/persistence/mod.rs`
 - [ ] T030 Add validated UUID parsing and canonical display for `AttributeId`
   in `src/model/attribute_definition.rs`
