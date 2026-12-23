@@ -8,6 +8,11 @@ use crate::ui::style::{DialogStyleExt, Style, TextStyleExt, control_style};
 use iced::widget::{Space, button, column, container, opaque, row, scrollable, stack, text};
 use iced::{Color, Element, Fill};
 
+/// Builds the currently visible attribute editor dialog.
+///
+/// This function selects the confirmation dialog when removal is pending.
+/// Otherwise it composes the definitions table with Save/Cancel actions and
+/// mounts the active child settings dialog as an opaque modal overlay.
 pub(super) fn panel(state: &State) -> Element<'static, Event> {
     if let Some(index) = state.confirming_removal
         && let Some(value) = remove_attribute_definition(state, index)

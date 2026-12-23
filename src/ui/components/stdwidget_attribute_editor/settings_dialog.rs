@@ -10,6 +10,11 @@ use stdwidget_dialog::DialogAction;
 use stdwidget_dialog::DialogOutcome;
 
 #[derive(Debug, Clone)]
+/// Active child settings component for one attribute definition row.
+///
+/// This enum is the adapter between the editor's parent [`Event`] and the six
+/// typed settings components. Every successful child update returns the same
+/// normalized result type: a complete [`crate::model::AttributeDefinition`].
 pub(super) enum SettingsDialog {
     Closed,
     Integer(usize, integer_settings::State),
@@ -21,6 +26,7 @@ pub(super) enum SettingsDialog {
 }
 
 impl SettingsDialog {
+    /// Builds the active child view and maps its local event into the parent.
     pub(super) fn view(&self) -> Option<iced::Element<'static, Event>> {
         match self {
             Self::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
@@ -33,6 +39,7 @@ impl SettingsDialog {
         }
     }
 
+    /// Converts an editor key event into the active child's dialog action.
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
         let action = match key.as_ref() {
             Key::Named(Named::Escape) => DialogAction::Cancel,
@@ -50,10 +57,12 @@ impl SettingsDialog {
         })
     }
 
+    /// Closes the child settings component without changing its definition row.
     pub(super) fn close(&mut self) {
         *self = Self::Closed;
     }
 
+    /// Moves focus within the active child's scope.
     pub(super) fn move_focus(&self, reverse: bool) -> Task<Event> {
         match self {
             Self::Integer(..) => integer_settings::move_focus(reverse).map(Event::IntegerSettings),
@@ -66,6 +75,10 @@ impl SettingsDialog {
         }
     }
 
+    /// Dispatches a parent event to the active child when the event matches it.
+    ///
+    /// Returns the row index and normalized child outcome, or `None` for a
+    /// closed or mismatched child dialog.
     pub(super) fn update(
         &mut self,
         event: Event,
@@ -123,6 +136,7 @@ impl SettingsDialog {
         }
     }
 
+    /// Returns the row index currently owned by the active child dialog.
     pub(super) fn index(&self) -> Option<usize> {
         match self {
             Self::Closed => None,

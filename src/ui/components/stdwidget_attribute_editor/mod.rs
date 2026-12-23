@@ -28,10 +28,21 @@ use crate::ui::number_locale::NumberLocale;
 use currency_settings::{CurrencyChoice, CurrencyFormatChoice};
 use iced::{Element, Task, keyboard};
 
+/// Returns the widget ID used by an editable attribute-name field.
+///
+/// The ID is derived from the row's current display index. Focus is restored by
+/// index after parent operations such as insert, reorder, and removal.
 pub(crate) fn definition_input_id(index: usize) -> String {
     format!("definition-input-{index}")
 }
 
+/// Owned draft state for the attribute-definition editor.
+///
+/// Each row contains a complete [`AttributeDefinition`]. The original
+/// definitions are retained only to compute removed IDs on Save; edits never
+/// mutate the caller's collection. Child type-settings dialogs are staged back
+/// into their row and committed to the application only when the editor emits
+/// [`Outcome::Save`].
 #[derive(Debug, Clone)]
 pub(crate) struct State {
     original: AttributeDefinitions,
@@ -46,6 +57,10 @@ pub(crate) struct State {
     pub(crate) error: Option<String>,
 }
 
+/// Messages emitted by the attribute editor and its table rows.
+///
+/// Collection-level messages are handled by this component. Type-specific
+/// messages are forwarded to the active child settings component.
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Select(usize),
@@ -75,6 +90,11 @@ pub(crate) enum Event {
     Cancel,
 }
 
+/// Result of handling an attribute-editor event.
+///
+/// Focus outcomes are consumed by the workspace and translated into Iced
+/// operations. Save returns a complete replacement definition set plus removed
+/// identities; Cancel intentionally returns no edited definitions.
 pub(crate) enum Outcome {
     None,
     FocusName(usize),
@@ -114,6 +134,10 @@ pub(crate) fn forwards_captured_key(key: &keyboard::Key, modifiers: keyboard::Mo
 
 impl State {
     /// Creates a definitions draft using the system number locale.
+    ///
+    /// Existing definitions are cloned into row drafts. An empty collection
+    /// starts with one unsaved Text row so the editor has an initial focus
+    /// target.
     pub(crate) fn new(definitions: &AttributeDefinitions) -> Self {
         Self::with_locale(definitions, NumberLocale::system())
     }
@@ -149,10 +173,14 @@ impl State {
     }
 
     /// Returns the row that should receive focus immediately after opening.
+    ///
+    /// This is `Some(0)` only when the editor supplied an initial empty draft;
+    /// existing definitions do not steal focus from the editor actions.
     pub(crate) fn initial_focus_index(&self) -> Option<usize> {
         (self.original.as_slice().is_empty() && !self.rows.is_empty()).then_some(0)
     }
 
+    /// Moves focus within the currently active type-settings dialog.
     pub(crate) fn move_settings_focus(&self, reverse: bool) -> Task<Event> {
         self.active_settings.move_focus(reverse)
     }
@@ -584,6 +612,10 @@ impl DefinitionsEditor for State {
     }
 }
 
+/// Borrows an editor state to construct its Iced view.
+///
+/// The view delegates composition to the private `view` module and emits
+/// [`Event`] values only; it never mutates the state.
 pub(crate) struct AttributeEditorView<'a> {
     state: &'a State,
 }

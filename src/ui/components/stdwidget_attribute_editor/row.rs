@@ -12,6 +12,10 @@ use iced::widget::{Space, button, checkbox, column, container, mouse_area, row, 
 use iced::{Element, Fill};
 
 #[derive(Debug, Clone)]
+/// Editable row state for one complete attribute definition.
+///
+/// Name validation is row-local UI state; the definition itself remains the
+/// source of truth for the ID, name, visibility, kind, settings, and default.
 pub(super) struct DraftRow {
     pub(super) definition: AttributeDefinition,
     pub(super) name_touched: bool,
@@ -54,6 +58,10 @@ impl DraftRow {
 }
 
 #[derive(Clone)]
+/// A table presentation row.
+///
+/// Definition rows contain a snapshot for static rendering. Menu rows add the
+/// inline Insert/Remove actions associated with an open row context menu.
 pub(super) enum DisplayRow {
     Definition {
         index: usize,
@@ -63,6 +71,7 @@ pub(super) enum DisplayRow {
     Menu,
 }
 
+/// Builds the stable table column definitions and their cell adapters.
 pub(super) fn column_headers() -> Vec<TableColumn<'static, DisplayRow, Event>> {
     vec![
         TableColumn::new(column_header("", 35.0), 35.0, drag_cell),
@@ -73,6 +82,7 @@ pub(super) fn column_headers() -> Vec<TableColumn<'static, DisplayRow, Event>> {
     ]
 }
 
+/// Expands editor rows into table rows, inserting an inline menu row when open.
 pub(super) fn display_rows(
     rows: &[DraftRow],
     selected: Option<usize>,
@@ -157,6 +167,7 @@ fn type_cell(row: DisplayRow) -> Element<'static, Event> {
     }
 }
 
+/// Builds the attribute type selector used by a definition row.
 pub(super) fn type_selector<Renderer: iced::advanced::text::Renderer + 'static>(
     index: usize,
     kind: AttributeType,
@@ -199,6 +210,10 @@ fn visible_cell(row: DisplayRow) -> Element<'static, Event> {
     }
 }
 
+/// Builds the row visibility control.
+///
+/// This is exposed only to the parent editor's focused-control integration
+/// tests.
 pub(super) fn visibility_control<Renderer: iced::advanced::text::Renderer + 'static>(
     index: usize,
     visible: bool,
