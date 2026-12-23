@@ -56,6 +56,21 @@ pub struct WorkPackageData {
     pub(super) attributes: HashMap<AttributeId, String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum WorkPackageRestorationError {
+    EmptyHierarchy,
+}
+
+impl fmt::Display for WorkPackageRestorationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyHierarchy => formatter.write_str("Work package hierarchy code is empty."),
+        }
+    }
+}
+
+impl std::error::Error for WorkPackageRestorationError {}
+
 impl WorkPackageData {
     /// Creates a package with a new identity, hierarchy code, and attributes.
     pub fn new(hierarchy_code: HierarchyCode, attributes: HashMap<AttributeId, String>) -> Self {
@@ -64,6 +79,22 @@ impl WorkPackageData {
             hierarchy_code,
             attributes,
         }
+    }
+
+    /// Restores a package with its persisted identity and complete typed values.
+    pub(crate) fn from_persisted(
+        id: WorkPackageId,
+        hierarchy_code: HierarchyCode,
+        attributes: HashMap<AttributeId, String>,
+    ) -> Result<Self, WorkPackageRestorationError> {
+        if hierarchy_code.is_empty() {
+            return Err(WorkPackageRestorationError::EmptyHierarchy);
+        }
+        Ok(Self {
+            id,
+            hierarchy_code,
+            attributes,
+        })
     }
 
     /// Returns the package's values keyed by attribute identity.
@@ -142,6 +173,31 @@ mod tests {
         let second = WorkPackageId::from_persisted(PERSISTED_WORK_PACKAGE_ID).unwrap();
 
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn persisted_work_package_restores_typed_identity_code_and_id_keyed_values() {
+        let id = WorkPackageId::from_persisted(PERSISTED_WORK_PACKAGE_ID).unwrap();
+        let owner = AttributeId::new();
+        let cost = AttributeId::new();
+        let code = HierarchyCode::parse("1.2.3").unwrap();
+        let attributes = HashMap::from([(owner, "Ada".to_owned()), (cost, "12.50".to_owned())]);
+
+        let package =
+            WorkPackageData::from_persisted(id, code.clone(), attributes.clone()).unwrap();
+
+        assert_eq!(package.id(), id);
+        assert_eq!(package.hierarchy_code(), &code);
+        assert_eq!(package.attributes(), &attributes);
+    }
+
+    #[test]
+    fn persisted_work_package_rejects_an_empty_hierarchy_code() {
+        let id = WorkPackageId::from_persisted(PERSISTED_WORK_PACKAGE_ID).unwrap();
+
+        assert!(
+            WorkPackageData::from_persisted(id, HierarchyCode::default(), HashMap::new()).is_err()
+        );
     }
 
     #[test]

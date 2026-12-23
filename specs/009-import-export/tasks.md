@@ -102,11 +102,11 @@ identity restoration, and atomic candidate boundary required by all stories.
   in `src/model/attribute_definition.rs`
 - [X] T031 Add validated UUID parsing and canonical display for `WorkPackageId`
   in `src/model/work_package.rs`
-- [ ] T032 Add a private, validated persisted-definition restoration boundary
+- [X] T032 Add a private, validated persisted-definition restoration boundary
   in `src/model/attribute_definition.rs`
-- [ ] T033 Add a validated `WorkPackageData` restoration constructor that accepts
+- [X] T033 Add a validated `WorkPackageData` restoration constructor that accepts
   a typed identity in `src/model/work_package.rs`
-- [ ] T034 Add a validated persisted-tree constructor for complete typed
+- [X] T034 Add a validated persisted-tree constructor for complete typed
   definitions, package identities, preorder hierarchy, and values in
   `src/model/work_breakdown_structure.rs`
 - [ ] T035 Define `ProjectCandidate` for populated, definition-only, and empty

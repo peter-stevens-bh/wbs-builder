@@ -2,7 +2,7 @@
 
 use super::{
     AttributeDefinitions, AttributeId, AttributeType, DefinitionError, HierarchyCode,
-    WorkPackageData, WorkPackageSeed,
+    WorkPackageData, WorkPackageId, WorkPackageSeed,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -111,7 +111,148 @@ pub struct WorkBreakdownStructure {
     tree: Tree<WorkPackageData>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TreeRestorationError {
+    EmptyTree,
+    EmptyCode,
+    DuplicatePackageId(WorkPackageId),
+    DuplicateCode(HierarchyCode),
+    MultipleRoots(HierarchyCode),
+    MissingParent {
+        code: HierarchyCode,
+        parent: HierarchyCode,
+    },
+    NonPreorder {
+        code: HierarchyCode,
+        parent: HierarchyCode,
+    },
+    InvalidSiblingOrder(HierarchyCode),
+    UnknownAttribute(AttributeId),
+    MissingAttribute {
+        code: HierarchyCode,
+        id: AttributeId,
+    },
+    InvalidValue {
+        code: HierarchyCode,
+        id: AttributeId,
+        reason: String,
+    },
+}
+
+impl fmt::Display for TreeRestorationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyTree => formatter.write_str("Persisted work breakdown has no root."),
+            Self::EmptyCode => {
+                formatter.write_str("Persisted work package hierarchy code is empty.")
+            }
+            Self::DuplicatePackageId(id) => {
+                write!(formatter, "Work package ID '{id}' appears more than once.")
+            }
+            Self::DuplicateCode(code) => {
+                write!(formatter, "Hierarchy code '{code}' appears more than once.")
+            }
+            Self::MultipleRoots(code) => {
+                write!(formatter, "Hierarchy code '{code}' is an additional root.")
+            }
+            Self::MissingParent { code, parent } => write!(
+                formatter,
+                "Work package '{code}' references missing parent '{parent}'."
+            ),
+            Self::NonPreorder { code, parent } => write!(
+                formatter,
+                "Work package '{code}' is not in preorder below parent '{parent}'."
+            ),
+            Self::InvalidSiblingOrder(code) => {
+                write!(formatter, "Work package '{code}' is out of sibling order.")
+            }
+            Self::UnknownAttribute(id) => {
+                write!(formatter, "Attribute ID '{id}' is not defined.")
+            }
+            Self::MissingAttribute { code, id } => write!(
+                formatter,
+                "Work package '{code}' is missing value for attribute '{id}'."
+            ),
+            Self::InvalidValue { code, id, reason } => write!(
+                formatter,
+                "Work package '{code}' has invalid value for attribute '{id}': {reason}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TreeRestorationError {}
+
 impl WorkBreakdownStructure {
+    /// Restores a complete package tree from authoritative persisted preorder.
+    pub(crate) fn from_persisted(
+        definitions: AttributeDefinitions,
+        packages: Vec<WorkPackageData>,
+    ) -> Result<Self, TreeRestorationError> {
+        let Some(root) = packages.first() else {
+            return Err(TreeRestorationError::EmptyTree);
+        };
+        if root.hierarchy_code.is_empty() {
+            return Err(TreeRestorationError::EmptyCode);
+        }
+        if let Some(parent) = root.hierarchy_code.parent() {
+            return Err(TreeRestorationError::MissingParent {
+                code: root.hierarchy_code.clone(),
+                parent,
+            });
+        }
+
+        let mut ids = HashSet::new();
+        let mut codes = HashSet::new();
+        for package in &packages {
+            if !ids.insert(package.id()) {
+                return Err(TreeRestorationError::DuplicatePackageId(package.id()));
+            }
+            if !codes.insert(package.hierarchy_code.clone()) {
+                return Err(TreeRestorationError::DuplicateCode(
+                    package.hierarchy_code.clone(),
+                ));
+            }
+        }
+
+        validate_persisted_preorder(&packages)?;
+        let definition_ids = definitions
+            .as_slice()
+            .iter()
+            .map(|definition| definition.id)
+            .collect::<HashSet<_>>();
+        let mut restored_packages = Vec::with_capacity(packages.len());
+        for mut package in packages {
+            for id in package.attributes.keys() {
+                if !definition_ids.contains(id) {
+                    return Err(TreeRestorationError::UnknownAttribute(*id));
+                }
+            }
+            for definition in definitions.as_slice() {
+                let value = package.attributes.get(&definition.id).ok_or(
+                    TreeRestorationError::MissingAttribute {
+                        code: package.hierarchy_code.clone(),
+                        id: definition.id,
+                    },
+                )?;
+                let normalized = definition.normalize_value(value).map_err(|reason| {
+                    TreeRestorationError::InvalidValue {
+                        code: package.hierarchy_code.clone(),
+                        id: definition.id,
+                        reason,
+                    }
+                })?;
+                package.attributes.insert(definition.id, normalized);
+            }
+            restored_packages.push(package);
+        }
+
+        let mut next = 0;
+        let tree = restore_subtree(&restored_packages, &mut next).build();
+        debug_assert_eq!(next, restored_packages.len());
+        Ok(Self { definitions, tree })
+    }
+
     /// Validates an imported seed tree and constructs a WBS with the named attributes.
     pub fn new(
         tree: Tree<WorkPackageSeed>,
@@ -572,6 +713,67 @@ enum InsertionKind {
     FirstChild,
 }
 
+fn validate_persisted_preorder(packages: &[WorkPackageData]) -> Result<(), TreeRestorationError> {
+    let root = &packages[0].hierarchy_code;
+    let mut active = vec![root];
+    let mut last_sibling: HashMap<HierarchyCode, u32> = HashMap::new();
+    for package in &packages[1..] {
+        let code = &package.hierarchy_code;
+        let Some(parent) = code.parent() else {
+            return Err(TreeRestorationError::MultipleRoots(code.clone()));
+        };
+        while active
+            .last()
+            .is_some_and(|active_code| active_code.segments().len() >= code.segments().len())
+        {
+            active.pop();
+        }
+        let active_parent = active.last().copied();
+        if active_parent != Some(&parent) {
+            let error = if packages
+                .iter()
+                .any(|candidate| candidate.hierarchy_code == parent)
+            {
+                TreeRestorationError::NonPreorder {
+                    code: code.clone(),
+                    parent,
+                }
+            } else {
+                TreeRestorationError::MissingParent {
+                    code: code.clone(),
+                    parent,
+                }
+            };
+            return Err(error);
+        }
+        let segment = *code
+            .segments()
+            .last()
+            .expect("restored work packages cannot have an empty hierarchy code");
+        if last_sibling
+            .get(&parent)
+            .is_some_and(|previous| segment <= *previous)
+        {
+            return Err(TreeRestorationError::InvalidSiblingOrder(code.clone()));
+        }
+        last_sibling.insert(parent, segment);
+        active.push(code);
+    }
+    Ok(())
+}
+
+fn restore_subtree(packages: &[WorkPackageData], next: &mut usize) -> NodeBuilder<WorkPackageData> {
+    let content = packages[*next].clone();
+    *next += 1;
+    let mut children = Vec::new();
+    while *next < packages.len()
+        && packages[*next].hierarchy_code.parent().as_ref() == Some(&content.hierarchy_code)
+    {
+        children.push(restore_subtree(packages, next));
+    }
+    NodeBuilder { content, children }
+}
+
 fn validate_hierarchy(node: &Node<WorkPackageData>) -> Result<(), InsertionError> {
     let code = &node.content.hierarchy_code;
     if code.is_empty() {
@@ -695,7 +897,8 @@ fn rebase_subtree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::WorkPackageSeed;
+    use crate::model::{AttributeDefinition, WorkPackageId, WorkPackageSeed};
+    use std::collections::HashMap;
     use tree_struct::NodeBuilder;
 
     fn package(code: &str) -> WorkPackageSeed {
@@ -716,6 +919,218 @@ mod tests {
             .child(NodeBuilder::new(package("1.4")))
             .build();
         WorkBreakdownStructure::new(tree, vec!["Name".to_owned(), "Details".to_owned()]).unwrap()
+    }
+
+    fn persisted_definitions() -> (AttributeDefinitions, AttributeId) {
+        let id = AttributeId::from_persisted("550e8400-e29b-41d4-a716-446655440000").unwrap();
+        let definitions = AttributeDefinitions::from_persisted(vec![AttributeDefinition {
+            id,
+            name: "Complete".into(),
+            kind: AttributeType::yes_no(),
+            visible: true,
+            default_value: "No".into(),
+        }])
+        .unwrap();
+        (definitions, id)
+    }
+
+    fn persisted_package(
+        id: &str,
+        hierarchy_code: &str,
+        definition: AttributeId,
+        value: &str,
+    ) -> WorkPackageData {
+        WorkPackageData::from_persisted(
+            WorkPackageId::from_persisted(id).unwrap(),
+            code(hierarchy_code),
+            HashMap::from([(definition, value.to_owned())]),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn persisted_tree_restores_authoritative_preorder_and_canonical_values() {
+        let (definitions, definition_id) = persisted_definitions();
+        let root_id = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+        let child_id = "f47ac10b-58cc-4372-a567-0e02b2c3d47a";
+        let grandchild_id = "f47ac10b-58cc-4372-a567-0e02b2c3d47b";
+        let wbs = WorkBreakdownStructure::from_persisted(
+            definitions,
+            vec![
+                persisted_package(root_id, "1", definition_id, "false"),
+                persisted_package(child_id, "1.2", definition_id, "true"),
+                persisted_package(grandchild_id, "1.2.3", definition_id, ""),
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(
+            wbs.iter().map(|node| node.content.id()).collect::<Vec<_>>(),
+            [
+                WorkPackageId::from_persisted(root_id).unwrap(),
+                WorkPackageId::from_persisted(child_id).unwrap(),
+                WorkPackageId::from_persisted(grandchild_id).unwrap(),
+            ]
+        );
+        assert_eq!(codes(&wbs), ["1", "1.2", "1.2.3"]);
+        assert_eq!(wbs.parent_code(&code("1.2.3")), Some(&code("1.2")));
+        assert_eq!(
+            wbs.child_codes(&code("1"))
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            ["1.2"]
+        );
+        assert_eq!(wbs.attribute(&code("1.2"), "Complete"), Some("Yes"));
+        assert_eq!(
+            wbs.node(&code("1.2.3")).unwrap().content.attributes(),
+            &HashMap::from([(definition_id, String::new())])
+        );
+    }
+
+    #[test]
+    fn persisted_tree_reports_invalid_structure_and_package_identities() {
+        let (definitions, definition_id) = persisted_definitions();
+        let root_id = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+        let child_id = "f47ac10b-58cc-4372-a567-0e02b2c3d47a";
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(definitions.clone(), vec![]),
+            Err(TreeRestorationError::EmptyTree)
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(
+                definitions.clone(),
+                vec![
+                    persisted_package(root_id, "1", definition_id, "No"),
+                    persisted_package(root_id, "1.1", definition_id, "No"),
+                ],
+            ),
+            Err(TreeRestorationError::DuplicatePackageId(_))
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(
+                definitions.clone(),
+                vec![
+                    persisted_package(root_id, "1", definition_id, "No"),
+                    persisted_package(child_id, "1", definition_id, "No"),
+                ],
+            ),
+            Err(TreeRestorationError::DuplicateCode(_))
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(
+                definitions.clone(),
+                vec![persisted_package(root_id, "1.1", definition_id, "No")],
+            ),
+            Err(TreeRestorationError::MissingParent { .. })
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(
+                definitions.clone(),
+                vec![
+                    persisted_package(root_id, "1", definition_id, "No"),
+                    persisted_package(child_id, "2", definition_id, "No"),
+                ],
+            ),
+            Err(TreeRestorationError::MultipleRoots(_))
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(
+                definitions.clone(),
+                vec![
+                    persisted_package(root_id, "1", definition_id, "No"),
+                    persisted_package(child_id, "1.1.1", definition_id, "No"),
+                ],
+            ),
+            Err(TreeRestorationError::MissingParent { .. })
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(
+                definitions.clone(),
+                vec![
+                    persisted_package(root_id, "1", definition_id, "No"),
+                    persisted_package(child_id, "1.2", definition_id, "No"),
+                    persisted_package(
+                        "f47ac10b-58cc-4372-a567-0e02b2c3d47b",
+                        "1.1",
+                        definition_id,
+                        "No",
+                    ),
+                ],
+            ),
+            Err(TreeRestorationError::InvalidSiblingOrder(_))
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(
+                definitions,
+                vec![
+                    persisted_package(root_id, "1", definition_id, "No"),
+                    persisted_package(child_id, "1.1", definition_id, "No"),
+                    persisted_package(
+                        "f47ac10b-58cc-4372-a567-0e02b2c3d47b",
+                        "1.2",
+                        definition_id,
+                        "No",
+                    ),
+                    persisted_package(
+                        "f47ac10b-58cc-4372-a567-0e02b2c3d47c",
+                        "1.1.1",
+                        definition_id,
+                        "No",
+                    ),
+                ],
+            ),
+            Err(TreeRestorationError::NonPreorder { .. })
+        ));
+    }
+
+    #[test]
+    fn persisted_tree_rejects_an_empty_package_code() {
+        let (definitions, definition_id) = persisted_definitions();
+        let package = WorkPackageData::new(
+            HierarchyCode::default(),
+            HashMap::from([(definition_id, "No".into())]),
+        );
+
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(definitions, vec![package]),
+            Err(TreeRestorationError::EmptyCode)
+        ));
+    }
+
+    #[test]
+    fn persisted_tree_requires_exact_valid_definition_values() {
+        let (definitions, definition_id) = persisted_definitions();
+        let root_id = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+        let unknown_id =
+            AttributeId::from_persisted("550e8400-e29b-41d4-a716-446655440001").unwrap();
+        let valid = persisted_package(root_id, "1", definition_id, "No");
+        let mut missing = valid.clone();
+        missing.attributes.clear();
+        let mut unknown = valid.clone();
+        unknown.attributes.remove(&definition_id);
+        unknown.attributes.insert(unknown_id, "No".into());
+        let mut extra = valid.clone();
+        extra.attributes.insert(unknown_id, "No".into());
+        let invalid_value = persisted_package(root_id, "1", definition_id, "Maybe");
+
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(definitions.clone(), vec![missing]),
+            Err(TreeRestorationError::MissingAttribute { .. })
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(definitions.clone(), vec![unknown]),
+            Err(TreeRestorationError::UnknownAttribute(_))
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(definitions.clone(), vec![extra]),
+            Err(TreeRestorationError::UnknownAttribute(_))
+        ));
+        assert!(matches!(
+            WorkBreakdownStructure::from_persisted(definitions, vec![invalid_value]),
+            Err(TreeRestorationError::InvalidValue { .. })
+        ));
     }
 
     fn codes(wbs: &WorkBreakdownStructure) -> Vec<String> {
