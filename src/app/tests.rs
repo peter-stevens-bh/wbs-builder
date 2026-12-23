@@ -257,6 +257,102 @@ fn file_open_is_enabled_routed_and_guarded_by_existing_workflow_state() {
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn file_save_routes_existing_unnamed_and_save_as_destinations_explicitly() {
+    use crate::app::workspace::native_file::{Event as NativeFileEvent, SaveStart};
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    assert!(CommandId::Save.enabled());
+    assert!(CommandId::SaveAs.enabled());
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+
+    app.workspace
+        .native_file
+        .associate_for_test(PathBuf::from("existing.json"), NativeFileFormat::Json);
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Save,
+    ))));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Save,
+    )));
+    assert!(matches!(
+        app.workspace.native_file.active_save_start(),
+        Some(SaveStart::Existing(_))
+    ));
+    app.workspace.native_file.cancel_active_for_test();
+
+    let mut unnamed = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = unnamed.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Save,
+    ))));
+    let _ = unnamed.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Save,
+    )));
+    assert_eq!(
+        unnamed.workspace.native_file.active_save_start(),
+        Some(&SaveStart::SelectDestination)
+    );
+    unnamed.workspace.native_file.cancel_active_for_test();
+
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::SaveAs,
+    ))));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveAs,
+    )));
+    assert_eq!(
+        app.workspace.native_file.active_save_start(),
+        Some(&SaveStart::SelectDestination)
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn save_failures_preserve_project_association_and_dirty_state_with_feedback() {
+    use crate::app::workspace::native_file::{
+        Event as NativeFileEvent, SaveCompletion, SaveIntent,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{NativeFileError, NativeFileFormat};
+
+    let mut app = attribute_app();
+    let project = app.workspace.project.wbs.clone();
+    let definitions = app.workspace.project.definitions.clone();
+    app.workspace
+        .native_file
+        .associate_for_test(PathBuf::from("before.yaml"), NativeFileFormat::Yaml);
+    app.workspace.native_file.set_dirty_for_test();
+    let before = app.workspace.native_file.association().unwrap().clone();
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::SaveAs)
+        .unwrap()
+        .0;
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(
+            request,
+            SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+        ),
+    )));
+
+    assert_eq!(app.workspace.project.wbs, project);
+    assert_eq!(app.workspace.project.definitions, definitions);
+    assert_eq!(app.workspace.native_file.association(), Some(&before));
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.error_is_save());
+    assert!(
+        app.workspace
+            .native_file
+            .error()
+            .unwrap()
+            .contains("disk full")
+    );
+}
+
+#[test]
 fn active_open_blocks_concurrent_project_edit_import_and_undo() {
     use crate::app::workspace::native_file::Event as NativeFileEvent;
 
@@ -4337,7 +4433,7 @@ fn arrow_navigation_wraps_labels_and_commands() {
     reduce(&mut state, Action::MoveCommand(true));
     assert_eq!(
         state.menu.focused_target,
-        Some(FocusTarget::Command(CommandId::Save))
+        Some(FocusTarget::Command(CommandId::SaveAs))
     );
     reduce(&mut state, Action::MoveCommand(false));
     assert_eq!(

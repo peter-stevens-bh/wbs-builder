@@ -7,7 +7,7 @@ use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_dialog, stdwidget_menu_bar, stdwidget_value_editor,
     stdwidget_wbs_table,
 };
-use crate::ui::style::{Style, control_style, panel_style};
+use crate::ui::style::{DialogStyleExt, Style, attribute_input_style, control_style, panel_style};
 use crate::ui::{Action, ViewMode};
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
@@ -15,6 +15,7 @@ use iced::widget::{
     Space, button, column, container, opaque, responsive, row, scrollable, stack, text,
 };
 use iced::{Border, Color, Element, Fill, color};
+use wbs_builder_core::persistence::NativeFileFormat;
 
 pub(crate) const ADD_ATTRIBUTE_BUTTON_ID: &str = "add-attribute";
 
@@ -187,7 +188,13 @@ fn shell(
         layers = layers.push(about_panel());
     }
     if let Some(error) = workspace.native_file.error() {
-        layers = layers.push(open_error_panel(error));
+        layers = layers.push(file_error_panel(
+            error,
+            workspace.native_file.error_is_save(),
+        ));
+    }
+    if let Some(dialog) = workspace.native_file.browser_save_as() {
+        layers = layers.push(browser_save_as_panel(dialog));
     }
     if let Some(draft) = &workspace.definitions_draft {
         layers = layers.push(modal_overlay(
@@ -263,7 +270,7 @@ fn about_panel() -> Element<'static, Event> {
     modal_overlay(panel)
 }
 
-fn open_error_panel(error: &str) -> Element<'static, Event> {
+fn file_error_panel(error: &str, save: bool) -> Element<'static, Event> {
     let close = stdwidget_dialog::action(
         "Close",
         Event::NativeFile(workspace::native_file::Event::CloseError),
@@ -274,13 +281,87 @@ fn open_error_panel(error: &str) -> Element<'static, Event> {
         Style::DIALOG_STANDARD_WIDTH,
         Style::DIALOG_INFO_HEIGHT,
         column![
-            text("Could not open file").size(25).color(Style::INK),
+            text(if save {
+                "Could not save file"
+            } else {
+                "Could not open file"
+            })
+            .size(25)
+            .color(Style::INK),
             text(error.to_owned()).size(15).color(Style::MUTED),
         ]
         .spacing(Style::DIALOG_SECTION_SPACING),
         row![Space::new().width(Fill), close],
     );
     modal_overlay(panel)
+}
+
+fn browser_save_as_panel(
+    dialog: &workspace::native_file::BrowserSaveAs,
+) -> Element<'static, Event> {
+    const FILENAME_ID: &str = "browser-save-filename";
+    let invalid = dialog.error.is_some();
+    let input = iced::widget::text_input("File name", &dialog.filename)
+        .id(FILENAME_ID)
+        .on_input(|filename| {
+            Event::NativeFile(workspace::native_file::Event::SaveFilenameChanged(filename))
+        })
+        .padding_dialog_input()
+        .style(move |theme, status| {
+            let mut style = attribute_input_style(theme, status);
+            if invalid {
+                style.border.color = Style::ERROR;
+            }
+            style
+        })
+        .width(Fill);
+    let filename = stdwidget_dialog::observe_blur(
+        input,
+        Event::NativeFile(workspace::native_file::Event::ValidateBrowserSaveAs),
+    );
+    let formats = [
+        (NativeFileFormat::Json, "JSON"),
+        (NativeFileFormat::Xml, "XML"),
+        (NativeFileFormat::Yaml, "YAML"),
+    ]
+    .into_iter()
+    .fold(row![].spacing(8), |choices, (format, label)| {
+        let selected = dialog.format == format;
+        choices.push(
+            button(text(label).size(14))
+                .padding([8, 14])
+                .style(move |_, status| control_style(status, false, selected))
+                .on_press(Event::NativeFile(
+                    workspace::native_file::Event::SaveFormatSelected(format),
+                )),
+        )
+    });
+    let mut content = column![
+        text("Save WBS file as").size(25).color(Style::INK),
+        column![text("File name").dialog_label(), filename,].spacing(6),
+        column![text("Format").dialog_label(), formats].spacing(6),
+    ]
+    .spacing(Style::DIALOG_SECTION_SPACING);
+    if let Some(error) = &dialog.error {
+        content = content.push(text(error.clone()).dialog_error());
+    }
+    let save = stdwidget_dialog::action(
+        "Save",
+        Event::NativeFile(workspace::native_file::Event::ConfirmBrowserSaveAs),
+        true,
+    );
+    let cancel = stdwidget_dialog::action(
+        "Cancel",
+        Event::NativeFile(workspace::native_file::Event::CancelBrowserSaveAs),
+        false,
+    );
+    modal_overlay(stdwidget_dialog::panel(
+        stdwidget_dialog::BROWSER_SAVE_AS_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        content,
+        row![save, cancel].spacing(8),
+    ))
 }
 
 fn modal_overlay(panel: impl Into<Element<'static, Event>>) -> Element<'static, Event> {

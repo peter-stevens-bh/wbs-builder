@@ -1,8 +1,10 @@
 //! Owns the workspace native-file workflow.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use iced::Task;
+#[cfg(target_arch = "wasm32")]
+use wbs_builder_core::persistence::encode;
 use wbs_builder_core::persistence::{
     NativeDocument, NativeFileError, NativeFileFormat, ProjectCandidate, decode,
 };
@@ -16,9 +18,73 @@ pub(crate) enum OpenPhase {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FileAssociation {
-    pub(crate) path: PathBuf,
-    pub(crate) format: NativeFileFormat,
+pub(crate) enum FileAssociation {
+    #[cfg(not(target_arch = "wasm32"))]
+    NativePath {
+        path: PathBuf,
+        format: NativeFileFormat,
+    },
+    #[cfg(target_arch = "wasm32")]
+    BrowserHandle {
+        token: String,
+        display_name: String,
+        format: NativeFileFormat,
+    },
+}
+
+impl FileAssociation {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn native(path: PathBuf, format: NativeFileFormat) -> Self {
+        Self::NativePath { path, format }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn browser(token: String, display_name: String, format: NativeFileFormat) -> Self {
+        Self::BrowserHandle {
+            token,
+            display_name,
+            format,
+        }
+    }
+
+    pub(crate) const fn format(&self) -> NativeFileFormat {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::NativePath { format, .. } => *format,
+            #[cfg(target_arch = "wasm32")]
+            Self::BrowserHandle { format, .. } => *format,
+        }
+    }
+
+    pub(crate) fn display_name(&self) -> String {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::NativePath { path, .. } => path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            #[cfg(target_arch = "wasm32")]
+            Self::BrowserHandle { display_name, .. } => display_name.clone(),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn path(&self) -> Option<&Path> {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::NativePath { path, .. } => Some(path),
+            #[cfg(target_arch = "wasm32")]
+            Self::BrowserHandle { .. } => None,
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn browser_token(&self) -> Option<&str> {
+        match self {
+            Self::BrowserHandle { token, .. } => Some(token),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +109,7 @@ pub(crate) struct OpenCandidate {
     pub(crate) candidate: ProjectCandidate,
     pub(crate) path: PathBuf,
     pub(crate) format: NativeFileFormat,
+    association: Option<FileAssociation>,
 }
 
 impl OpenCandidate {
@@ -51,10 +118,15 @@ impl OpenCandidate {
         path: PathBuf,
         format: NativeFileFormat,
     ) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let association = Some(FileAssociation::native(path.clone(), format));
+        #[cfg(target_arch = "wasm32")]
+        let association = None;
         Self {
             candidate,
             path,
             format,
+            association,
         }
     }
 }
@@ -69,19 +141,75 @@ pub(crate) struct DecodedDocument {
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Open,
+    Save,
+    SaveAs,
     PickerCompleted(u64, Result<SelectedFile, NativeFileError>),
     Decoded(u64, Result<DecodedDocument, NativeFileError>),
+    SaveCompleted(u64, SaveCompletion),
+    SaveFilenameChanged(String),
+    ValidateBrowserSaveAs,
+    SaveFormatSelected(NativeFileFormat),
+    ConfirmBrowserSaveAs,
+    CancelBrowserSaveAs,
     CloseError,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SaveIntent {
+    Save,
+    SaveAs,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SaveStart {
+    Existing(FileAssociation),
+    SelectDestination,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SaveCompletion {
+    Verified(FileAssociation),
+    HandedOff,
+    Cancelled,
+    Failed(NativeFileError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum SavePhase {
+    #[default]
+    Idle,
+    Selecting,
+    Writing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BrowserSaveAs {
+    pub(crate) filename: String,
+    pub(crate) format: NativeFileFormat,
+    pub(crate) error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ErrorOperation {
+    Open,
+    Save,
 }
 
 #[derive(Default)]
 pub(crate) struct State {
     phase: OpenPhase,
+    save_phase: SavePhase,
     next_request: u64,
     active_request: Option<u64>,
     error: Option<String>,
+    error_operation: Option<ErrorOperation>,
     association: Option<FileAssociation>,
+    format: Option<NativeFileFormat>,
+    display_name: Option<String>,
     dirty: bool,
+    browser_save_as: Option<BrowserSaveAs>,
+    #[cfg(test)]
+    active_save_start: Option<SaveStart>,
 }
 
 impl State {
@@ -93,15 +221,22 @@ impl State {
     }
 
     fn start_request(&mut self) -> Option<u64> {
+        let request = self.next_request_id();
+        self.active_request = Some(request);
+        self.phase = OpenPhase::Picking;
+        self.save_phase = SavePhase::Idle;
+        self.browser_save_as = None;
+        self.error = None;
+        self.error_operation = None;
+        Some(request)
+    }
+
+    fn next_request_id(&mut self) -> u64 {
         self.next_request = self
             .next_request
             .checked_add(1)
             .expect("native-file request counter exhausted");
-        let request = self.next_request;
-        self.active_request = Some(request);
-        self.phase = OpenPhase::Picking;
-        self.error = None;
-        Some(request)
+        self.next_request
     }
 
     pub(crate) fn picker_completed(
@@ -119,7 +254,7 @@ impl State {
                 Some(Ok(file))
             }
             Err(error) => {
-                self.finish_error(&error);
+                self.finish_error(ErrorOperation::Open, &error);
                 Some(Err(error))
             }
         }
@@ -136,31 +271,178 @@ impl State {
         }
         match result {
             Ok(opened) => {
+                let association = opened.association.clone();
                 self.active_request = None;
                 self.phase = OpenPhase::Idle;
                 self.error = None;
-                self.association = Some(FileAssociation {
-                    path: opened.path.clone(),
-                    format: opened.format,
-                });
+                self.error_operation = None;
+                self.association = association;
+                self.format = Some(opened.format);
+                self.display_name = opened
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .or_else(|| Some(opened.path.to_string_lossy().into_owned()));
                 self.dirty = false;
                 Some(Ok(opened))
             }
             Err(error) => {
-                self.finish_error(&error);
+                self.finish_error(ErrorOperation::Open, &error);
                 Some(Err(error))
             }
         }
     }
 
-    fn finish_error(&mut self, error: &NativeFileError) {
+    pub(crate) fn start_save(&mut self, intent: SaveIntent) -> Option<(u64, SaveStart)> {
+        if self.active_request.is_some() || self.error.is_some() {
+            return None;
+        }
+        let request = self.next_request_id();
+        let start = if intent == SaveIntent::Save
+            && let Some(association) = self.association.clone()
+        {
+            self.save_phase = SavePhase::Writing;
+            SaveStart::Existing(association)
+        } else {
+            self.save_phase = SavePhase::Selecting;
+            SaveStart::SelectDestination
+        };
+        self.active_request = Some(request);
+        #[cfg(test)]
+        {
+            self.active_save_start = Some(start.clone());
+        }
+        self.phase = OpenPhase::Idle;
+        self.browser_save_as = None;
+        self.error = None;
+        self.error_operation = None;
+        Some((request, start))
+    }
+
+    pub(crate) fn begin_browser_save_as(&mut self) -> bool {
+        if self.active_request.is_none() || self.save_phase != SavePhase::Selecting {
+            return false;
+        }
+        let format = self.format.unwrap_or(NativeFileFormat::Json);
+        let filename = self
+            .display_name
+            .clone()
+            .unwrap_or_else(|| "project.json".to_owned());
+        self.browser_save_as = Some(BrowserSaveAs {
+            filename,
+            format,
+            error: None,
+        });
+        true
+    }
+
+    pub(crate) fn browser_save_as(&self) -> Option<&BrowserSaveAs> {
+        self.browser_save_as.as_ref()
+    }
+
+    pub(crate) fn set_save_filename(&mut self, filename: String) {
+        if let Some(dialog) = &mut self.browser_save_as {
+            dialog.filename = filename;
+            dialog.error = None;
+        }
+    }
+
+    pub(crate) fn set_save_format(&mut self, format: NativeFileFormat) {
+        if let Some(dialog) = &mut self.browser_save_as {
+            dialog.format = format;
+            dialog.error = None;
+        }
+    }
+
+    pub(crate) fn validate_browser_save_as(&mut self) {
+        if let Some(dialog) = &mut self.browser_save_as {
+            dialog.error = normalize_filename(&dialog.filename, dialog.format).err();
+        }
+    }
+
+    pub(crate) fn confirm_browser_save_as(&mut self) -> Option<(u64, String, NativeFileFormat)> {
+        let request = self.active_request?;
+        let dialog = self.browser_save_as.as_ref()?;
+        let destination = normalize_filename(&dialog.filename, dialog.format);
+        match destination {
+            Ok(filename) => {
+                let format = dialog.format;
+                self.browser_save_as = None;
+                self.save_phase = SavePhase::Writing;
+                Some((request, filename, format))
+            }
+            Err(error) => {
+                self.browser_save_as
+                    .as_mut()
+                    .expect("browser Save As remains open")
+                    .error = Some(error);
+                None
+            }
+        }
+    }
+
+    pub(crate) fn cancel_browser_save_as(&mut self) -> Option<u64> {
+        let request = self.active_request?;
+        if self.browser_save_as.is_none() {
+            return None;
+        }
+        self.save_completed(request, SaveCompletion::Cancelled);
+        Some(request)
+    }
+
+    pub(crate) fn save_completed(
+        &mut self,
+        request: u64,
+        completion: SaveCompletion,
+    ) -> Option<SaveCompletion> {
+        if self.active_request != Some(request) || self.save_phase == SavePhase::Idle {
+            eprintln!("Ignoring stale native-file save completion {request}.");
+            return None;
+        }
+        if let SaveCompletion::Verified(association) = &completion {
+            self.format = Some(association.format());
+            self.display_name = Some(association.display_name());
+            self.association = Some(association.clone());
+            self.dirty = false;
+        }
+        if let SaveCompletion::Failed(error) = &completion {
+            self.error = Some(error.to_string());
+            self.error_operation = Some(ErrorOperation::Save);
+        } else {
+            self.error = None;
+            self.error_operation = None;
+        }
+        self.finish_request();
+        Some(completion)
+    }
+
+    fn finish_error(&mut self, operation: ErrorOperation, error: &NativeFileError) {
         self.active_request = None;
         self.phase = OpenPhase::Idle;
+        self.save_phase = SavePhase::Idle;
+        self.browser_save_as = None;
         self.error = (!matches!(error, NativeFileError::Cancelled)).then(|| error.to_string());
+        self.error_operation = self.error.as_ref().map(|_| operation);
+        #[cfg(test)]
+        {
+            self.active_save_start = None;
+        }
+    }
+
+    fn finish_request(&mut self) {
+        self.active_request = None;
+        self.phase = OpenPhase::Idle;
+        self.save_phase = SavePhase::Idle;
+        self.browser_save_as = None;
+        #[cfg(test)]
+        {
+            self.active_save_start = None;
+        }
     }
 
     pub(crate) fn close_error(&mut self) {
         self.error = None;
+        self.error_operation = None;
     }
 
     pub(crate) const fn phase(&self) -> OpenPhase {
@@ -175,13 +457,25 @@ impl State {
         self.error.as_deref()
     }
 
+    pub(crate) fn error_is_save(&self) -> bool {
+        self.error_operation == Some(ErrorOperation::Save)
+    }
+
     pub(crate) const fn is_active(&self) -> bool {
         self.active_request.is_some()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn association(&self) -> Option<&FileAssociation> {
         self.association.as_ref()
+    }
+
+    pub(crate) const fn format(&self) -> Option<NativeFileFormat> {
+        self.format
+    }
+
+    pub(crate) fn display_name(&self) -> Option<&str> {
+        self.display_name.as_deref()
     }
 
     #[cfg(test)]
@@ -189,9 +483,13 @@ impl State {
         self.dirty
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn associate_for_test(&mut self, path: PathBuf, format: NativeFileFormat) {
-        self.association = Some(FileAssociation { path, format });
+        self.association = Some(FileAssociation::native(path.clone(), format));
+        self.format = Some(format);
+        self.display_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
     }
 
     #[cfg(test)]
@@ -203,6 +501,16 @@ impl State {
     pub(crate) fn start_open_without_dirty_guard_for_test(&mut self) -> u64 {
         self.start_request()
             .expect("test native-file request counter did not overflow")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cancel_active_for_test(&mut self) {
+        self.finish_request();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_save_start(&self) -> Option<&SaveStart> {
+        self.active_save_start.as_ref()
     }
 }
 
@@ -233,6 +541,139 @@ pub(crate) fn decode_task(request: u64, selected: SelectedFile) -> Task<Event> {
     )
 }
 
+pub(crate) fn save_existing_task(
+    request: u64,
+    association: FileAssociation,
+    document: NativeDocument,
+) -> Task<Event> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let saved_association = association.clone();
+        Task::perform(
+            crate::startup::save_native_file(association, document),
+            move |result| {
+                Event::SaveCompleted(
+                    request,
+                    match result {
+                        Ok(()) => SaveCompletion::Verified(saved_association),
+                        Err(NativeFileError::Cancelled) => SaveCompletion::Cancelled,
+                        Err(error) => SaveCompletion::Failed(error),
+                    },
+                )
+            },
+        )
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let format = association.format();
+        match encode(format, &document) {
+            Ok(bytes) => {
+                crate::startup::save_browser_file(request, association, bytes);
+                Task::none()
+            }
+            Err(error) => Task::done(Event::SaveCompleted(request, SaveCompletion::Failed(error))),
+        }
+    }
+}
+
+pub(crate) fn save_as_task(
+    request: u64,
+    document: NativeDocument,
+    suggested_format: NativeFileFormat,
+    suggested_name: String,
+) -> Task<Event> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Task::perform(
+            crate::startup::pick_and_save_native_file(document, suggested_format, suggested_name),
+            move |result| {
+                Event::SaveCompleted(
+                    request,
+                    match result {
+                        Ok(association) => SaveCompletion::Verified(association),
+                        Err(NativeFileError::Cancelled) => SaveCompletion::Cancelled,
+                        Err(error) => SaveCompletion::Failed(error),
+                    },
+                )
+            },
+        )
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = suggested_format;
+        let result = (|| {
+            Ok((
+                encode(NativeFileFormat::Json, &document)?,
+                encode(NativeFileFormat::Xml, &document)?,
+                encode(NativeFileFormat::Yaml, &document)?,
+            ))
+        })();
+        match result {
+            Ok((json, xml, yaml)) => {
+                crate::startup::pick_browser_save_file(request, json, xml, yaml, suggested_name);
+                Task::none()
+            }
+            Err(error) => Task::done(Event::SaveCompleted(request, SaveCompletion::Failed(error))),
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn blob_save_task(
+    request: u64,
+    document: NativeDocument,
+    filename: String,
+    format: NativeFileFormat,
+) -> Task<Event> {
+    match encode(format, &document) {
+        Ok(bytes) => {
+            crate::startup::handoff_browser_file(request, bytes, filename, format);
+            Task::none()
+        }
+        Err(error) => Task::done(Event::SaveCompleted(request, SaveCompletion::Failed(error))),
+    }
+}
+
+pub(crate) fn normalize_filename(
+    filename: &str,
+    format: NativeFileFormat,
+) -> Result<String, String> {
+    let filename = filename.trim();
+    if filename.is_empty() {
+        return Err("Enter a file name.".to_owned());
+    }
+    if filename == "." || filename == ".." || filename.contains(['/', '\\', '\0']) {
+        return Err("Enter a file name without path separators.".to_owned());
+    }
+    let path = Path::new(filename);
+    let extension_matches = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| match format {
+            NativeFileFormat::Json => extension.eq_ignore_ascii_case("json"),
+            NativeFileFormat::Xml => extension.eq_ignore_ascii_case("xml"),
+            NativeFileFormat::Yaml => {
+                extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml")
+            }
+        });
+    if extension_matches {
+        return Ok(filename.to_owned());
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(filename);
+    if stem.trim().is_empty() || stem == "." || stem == ".." {
+        return Err("Enter a file name before the extension.".to_owned());
+    }
+    let extension = match format {
+        NativeFileFormat::Json => "json",
+        NativeFileFormat::Xml => "xml",
+        NativeFileFormat::Yaml => "yaml",
+    };
+    Ok(format!("{stem}.{extension}"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -241,7 +682,10 @@ mod tests {
         CURRENT_SCHEMA_VERSION, NativeDocument, NativeFileError, NativeFileFormat, ProjectCandidate,
     };
 
-    use super::{OpenCandidate, OpenPhase, SelectedFile, State};
+    use super::{
+        FileAssociation, OpenCandidate, OpenPhase, SaveCompletion, SaveIntent, SaveStart,
+        SelectedFile, State,
+    };
 
     fn empty_candidate() -> ProjectCandidate {
         ProjectCandidate::try_from(NativeDocument {
@@ -322,6 +766,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn cancellation_read_and_decode_failure_preserve_commit_state() {
         for failure in [
             NativeFileError::Cancelled,
@@ -362,5 +807,122 @@ mod tests {
             assert!(state.dirty());
             assert!(!state.is_active());
         }
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_existing_unnamed_and_save_as_choose_the_expected_destination() {
+        let existing =
+            FileAssociation::native(PathBuf::from("existing.json"), NativeFileFormat::Json);
+        let mut state = State::default();
+        let (_, plan) = state.start_save(SaveIntent::Save).unwrap();
+        assert_eq!(plan, SaveStart::SelectDestination);
+        state.cancel_active_for_test();
+
+        state.associate_for_test(existing.path().unwrap().to_path_buf(), existing.format());
+        let (_, plan) = state.start_save(SaveIntent::Save).unwrap();
+        assert_eq!(plan, SaveStart::Existing(existing.clone()));
+
+        state.cancel_active_for_test();
+        let (_, plan) = state.start_save(SaveIntent::SaveAs).unwrap();
+        assert_eq!(plan, SaveStart::SelectDestination);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_completion_preserves_association_on_cancel_failure_and_handoff() {
+        for completion in [
+            SaveCompletion::Cancelled,
+            SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+            SaveCompletion::HandedOff,
+        ] {
+            let mut state = State::default();
+            let old = FileAssociation::native(PathBuf::from("old.yaml"), NativeFileFormat::Yaml);
+            state.associate_for_test(old.path().unwrap().to_path_buf(), old.format());
+            state.set_dirty_for_test();
+            let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+
+            let accepted = state
+                .save_completed(request, completion.clone())
+                .expect("matching save completion");
+
+            assert_eq!(accepted, completion);
+            assert_eq!(state.association(), Some(&old));
+            assert!(state.dirty());
+        }
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn verified_save_updates_association_clears_dirty_and_rejects_stale_results() {
+        let mut state = State::default();
+        let old = FileAssociation::native(PathBuf::from("old.json"), NativeFileFormat::Json);
+        state.associate_for_test(old.path().unwrap().to_path_buf(), old.format());
+        state.set_dirty_for_test();
+        let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+        let replacement =
+            FileAssociation::native(PathBuf::from("replacement.XML"), NativeFileFormat::Xml);
+
+        assert!(
+            state
+                .save_completed(request + 1, SaveCompletion::Verified(replacement.clone()))
+                .is_none()
+        );
+        assert_eq!(state.association(), Some(&old));
+        assert!(state.dirty());
+
+        state
+            .save_completed(request, SaveCompletion::Verified(replacement.clone()))
+            .unwrap();
+        assert_eq!(state.association(), Some(&replacement));
+        assert_eq!(state.format(), Some(NativeFileFormat::Xml));
+        assert_eq!(state.display_name(), Some("replacement.XML"));
+        assert!(!state.dirty());
+    }
+
+    #[test]
+    fn browser_filename_normalization_replaces_only_the_final_extension() {
+        assert_eq!(
+            super::normalize_filename(" plan.xml ", NativeFileFormat::Json).unwrap(),
+            "plan.json"
+        );
+        assert_eq!(
+            super::normalize_filename("plan.YML", NativeFileFormat::Yaml).unwrap(),
+            "plan.YML"
+        );
+        assert_eq!(
+            super::normalize_filename("plan.final", NativeFileFormat::Yaml).unwrap(),
+            "plan.yaml"
+        );
+        assert!(super::normalize_filename("  ", NativeFileFormat::Json).is_err());
+        assert!(super::normalize_filename("../plan", NativeFileFormat::Json).is_err());
+    }
+
+    #[test]
+    fn browser_save_as_dialog_validates_destination_and_preserves_on_cancel() {
+        let mut state = State::default();
+        state.set_dirty_for_test();
+        let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+        assert!(state.begin_browser_save_as());
+        state.set_save_filename("../bad".into());
+        assert!(state.confirm_browser_save_as().is_none());
+        assert!(state.browser_save_as().unwrap().error.is_some());
+
+        state.set_save_filename("plan.final".into());
+        state.set_save_format(NativeFileFormat::Xml);
+        let (confirmed_request, filename, format) = state.confirm_browser_save_as().unwrap();
+        assert_eq!(confirmed_request, request);
+        assert_eq!(filename, "plan.xml");
+        assert_eq!(format, NativeFileFormat::Xml);
+        state.save_completed(request, SaveCompletion::HandedOff);
+        assert!(state.dirty());
+
+        let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+        state.begin_browser_save_as();
+        state.cancel_browser_save_as();
+        assert!(!state.is_active());
+        assert!(state.dirty());
+        assert_eq!(state.active_request(), None);
+        assert_ne!(request, 0);
     }
 }

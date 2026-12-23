@@ -1,5 +1,8 @@
 //! Defines the serializer-neutral native project document.
 
+use crate::model::{
+    AttributeDefinitions, AttributeType, CurrencyFormat, DatePresentation, WorkBreakdownStructure,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
@@ -20,6 +23,105 @@ pub struct NativeDocument {
 }
 
 impl NativeDocument {
+    /// Captures the complete project model in stable persistence order.
+    #[must_use]
+    pub fn snapshot(
+        definitions: &AttributeDefinitions,
+        wbs: Option<&WorkBreakdownStructure>,
+    ) -> Self {
+        let attribute_definitions = definitions
+            .as_slice()
+            .iter()
+            .map(|definition| AttributeDefinitionDocument {
+                id: definition.id.to_string(),
+                name: definition.name.clone(),
+                kind: match &definition.kind {
+                    AttributeType::Text {
+                        min_length,
+                        max_length,
+                    } => AttributeKindDocument::Text {
+                        min_length: min_length.map(|value| {
+                            u32::try_from(value)
+                                .expect("validated text limits fit the persistence schema")
+                        }),
+                        max_length: max_length.map(|value| {
+                            u32::try_from(value)
+                                .expect("validated text limits fit the persistence schema")
+                        }),
+                    },
+                    AttributeType::YesNo => AttributeKindDocument::YesNo {},
+                    AttributeType::Integer { min, max } => AttributeKindDocument::Integer {
+                        min: *min,
+                        max: *max,
+                    },
+                    AttributeType::Number {
+                        precision,
+                        min,
+                        max,
+                    } => AttributeKindDocument::Number {
+                        precision: *precision,
+                        min: min.map(|value| value.to_string()),
+                        max: max.map(|value| value.to_string()),
+                    },
+                    AttributeType::Currency {
+                        currency,
+                        format,
+                        precision,
+                    } => AttributeKindDocument::Currency {
+                        currency: currency.code().to_owned(),
+                        format: match format {
+                            CurrencyFormat::Symbol => CurrencyFormatDocument::Symbol,
+                            CurrencyFormat::Code => CurrencyFormatDocument::Code,
+                        },
+                        precision: *precision,
+                    },
+                    AttributeType::Choice { choices } => AttributeKindDocument::Choice {
+                        choices: choices.clone(),
+                    },
+                    AttributeType::Date {
+                        presentation,
+                        min,
+                        max,
+                    } => AttributeKindDocument::Date {
+                        presentation: match presentation {
+                            DatePresentation::Short => DatePresentationDocument::Short,
+                            DatePresentation::Medium => DatePresentationDocument::Medium,
+                            DatePresentation::Long => DatePresentationDocument::Long,
+                            DatePresentation::Custom(pattern) => {
+                                DatePresentationDocument::Custom(pattern.clone())
+                            }
+                        },
+                        min: min.clone(),
+                        max: max.clone(),
+                    },
+                },
+                visible: definition.visible,
+                default_value: definition.default_value.clone(),
+            })
+            .collect();
+        let work_packages = wbs
+            .into_iter()
+            .flat_map(WorkBreakdownStructure::iter)
+            .map(|node| WorkPackageDocument {
+                id: node.content.id().to_string(),
+                hierarchy_code: node.content.hierarchy_code.to_string(),
+                attributes: definitions
+                    .as_slice()
+                    .iter()
+                    .map(|definition| AttributeValueDocument {
+                        definition_id: definition.id.to_string(),
+                        value: node.content.attributes()[&definition.id].clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        Self {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            attribute_definitions,
+            work_packages,
+        }
+    }
+
     /// Validates the wire schema version without performing semantic validation.
     pub fn validate_schema_version(&self) -> Result<(), NativeFileError> {
         if self.schema_version == CURRENT_SCHEMA_VERSION {
@@ -243,9 +345,10 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        AttributeKindDocument, CURRENT_SCHEMA_VERSION, NativeDocument, NativeFileError,
-        NativeSchemaError,
+        AttributeKindDocument, AttributeValueDocument, CURRENT_SCHEMA_VERSION, NativeDocument,
+        NativeFileError, NativeSchemaError, WorkPackageDocument,
     };
+    use crate::persistence::{NativeFileFormat, ProjectCandidate, decode, encode};
 
     fn document_json(populated: bool, schema_version: Option<&str>) -> String {
         let mut document = String::from("{");
@@ -495,6 +598,63 @@ mod tests {
             ["1", "1.1"]
         );
         assert_eq!(reparsed, document);
+    }
+
+    #[test]
+    fn snapshots_complete_project_semantics_in_definition_and_preorder() {
+        let mut document: NativeDocument =
+            serde_json::from_str(&every_kind_document_json()).unwrap();
+        let definition_ids = [
+            "10000000-0000-4000-8000-000000000001",
+            "10000000-0000-4000-8000-000000000002",
+            "10000000-0000-4000-8000-000000000003",
+            "10000000-0000-4000-8000-000000000004",
+            "10000000-0000-4000-8000-000000000005",
+            "10000000-0000-4000-8000-000000000006",
+            "10000000-0000-4000-8000-000000000007",
+        ];
+        for (definition, id) in document
+            .attribute_definitions
+            .iter_mut()
+            .zip(definition_ids)
+        {
+            definition.id = id.to_owned();
+        }
+        document.attribute_definitions[0].visible = false;
+        let values = ["Alpha", "Yes", "3", "2.50", "12.00", "Open", "2026-12-23"];
+        document.work_packages = [
+            ("1", "20000000-0000-4000-8000-000000000001"),
+            ("1.1", "20000000-0000-4000-8000-000000000002"),
+        ]
+        .into_iter()
+        .map(|(hierarchy_code, id)| WorkPackageDocument {
+            id: id.into(),
+            hierarchy_code: hierarchy_code.into(),
+            attributes: definition_ids
+                .into_iter()
+                .zip(values)
+                .map(|(definition_id, value)| AttributeValueDocument {
+                    definition_id: definition_id.into(),
+                    value: value.into(),
+                })
+                .collect(),
+        })
+        .collect();
+
+        let candidate = ProjectCandidate::try_from(document.clone()).unwrap();
+        let snapshot = NativeDocument::snapshot(candidate.definitions(), candidate.wbs());
+
+        assert_eq!(snapshot, document);
+        for format in [
+            NativeFileFormat::Json,
+            NativeFileFormat::Xml,
+            NativeFileFormat::Yaml,
+        ] {
+            let bytes = encode(format, &snapshot).unwrap();
+            let reopened = decode(format, &bytes).unwrap();
+            assert_eq!(reopened, document, "{format:?} changed the snapshot");
+            assert!(ProjectCandidate::try_from(reopened).is_ok());
+        }
     }
 
     #[test]

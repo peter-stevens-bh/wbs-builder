@@ -25,6 +25,7 @@ workflow.
 - [x] Plan created
 - [x] Tasks created
 - [x] User Story 1 Open workflow implemented and automated verification completed
+- [x] User Story 2 Save and Save As workflow implemented and automated verification completed
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -76,16 +77,23 @@ workflow.
 | AC-6 and AC-7 atomic consistency | Valid candidates commit once through `ProjectState::replace_native`; stale, malformed, and inconsistent Open results leave prior project state and undo unchanged. | pass (automated) |
 | AC-8 empty WBS | Candidate restoration and JSON/XML/YAML semantic round-trip tests cover the valid empty project shape. | pass (automated) |
 | AC-12 cancel or fail while opening | Cancellation, read, parse, and validation paths preserve the current project; user-readable failures use a Close-only modal. | pass (automated) |
+| T056-T070 Save workflow | Tagged Save/Save As state transitions, complete snapshots, platform-safe associations, verified native/FSA completion, explicit Blob handoff, browser fallback dialog, menu routing, and failure preservation are implemented. | pass (automated) |
+| AC-3 Save and Save As | Snapshot-to-encode-to-validate tests cover populated, definition-only, and empty projects through JSON, XML, and YAML; native temporary-file replacement and browser FSA/Blob adapters have focused tests. | pass (automated) |
+| AC-5 stable Save identity | Snapshot and reopen tests preserve ordered attribute-definition/work-package UUIDs, hierarchy preorder, settings, defaults, visibility, and values. | pass (automated) |
+| Save failure semantics | State, routing, and native I/O tests show failure/cancellation preserve the project, prior association, and dirty state; Blob handoff remains dirty. | pass (automated) |
 
-**Automated verification**: focused Open state/routing/helper tests, browser
-`node --test`, library and binary tests, all-target Cargo tests, native Clippy,
-WebAssembly check, rustdoc, formatting, and `git diff --check`.
+**Automated verification**: focused Save state/routing/helper tests, browser
+`node --test`, full library and binary tests, WebAssembly check, rustdoc,
+formatting, and `git diff --check` pass. Strict Clippy remains blocked by
+pre-existing unrelated lints in `src/model/attribute_definition.rs` and its
+text-settings test; no Save-slice Clippy failure was reached.
 
-**Manual verification pending**: native `rfd` picker interaction and browser
-WBS-file input behavior in an actual browser. Save, Save As, dirty prompts, and
-browser save remain intentionally outside this User Story 1 increment.
+**Manual verification pending**: native `rfd` Open/Save/Save As interaction and
+browser Open/FSA/Blob behavior in actual platform UI. Dirty Open prompts and
+dirty-state edit integration remain intentionally outside the User Story 2
+increment.
 
-**Next Gate**: Begin T056 and User Story 2 Save/Save As.
+**Next Gate**: User Story 3 dirty Open protection.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate

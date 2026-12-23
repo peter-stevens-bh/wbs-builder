@@ -124,6 +124,23 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> ActionOutcome {
+        if self.native_file.browser_save_as().is_some() {
+            use keyboard::key::Named;
+            let task = match key.as_ref() {
+                keyboard::Key::Named(Named::Escape) => {
+                    self.update(Message::NativeFile(native_file::Event::CancelBrowserSaveAs))
+                }
+                keyboard::Key::Named(
+                    Named::Tab | Named::ArrowUp | Named::ArrowDown | Named::Enter,
+                ) => crate::ui::components::stdwidget_dialog::move_focus(
+                    crate::ui::components::stdwidget_dialog::BROWSER_SAVE_AS_SCOPE,
+                    modifiers.shift()
+                        || matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowUp)),
+                ),
+                _ => Task::none(),
+            };
+            return ActionOutcome::Handled(task);
+        }
         if self.native_file.is_active() {
             return ActionOutcome::Handled(Task::none());
         }
@@ -266,6 +283,22 @@ impl WorkspaceState {
                 native_file::Event::Open,
             )));
         }
+        if action == Action::Execute(CommandId::Save) {
+            if self.value_editor.draft.is_some() && !self.commit_attribute() {
+                return ActionOutcome::Handled(Task::none());
+            }
+            return ActionOutcome::Handled(Task::done(Message::NativeFile(
+                native_file::Event::Save,
+            )));
+        }
+        if action == Action::Execute(CommandId::SaveAs) {
+            if self.value_editor.draft.is_some() && !self.commit_attribute() {
+                return ActionOutcome::Handled(Task::none());
+            }
+            return ActionOutcome::Handled(Task::done(Message::NativeFile(
+                native_file::Event::SaveAs,
+            )));
+        }
         #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
         if action == Action::Execute(CommandId::ToggleExpanded)
             && self.shell.menu.open_menu == Some(MenuId::View)
@@ -369,6 +402,87 @@ impl WorkspaceState {
         self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
         (self.sync_focus)(self.shell);
         native_file::pick_task(request).map(Message::NativeFile)
+    }
+
+    fn start_native_save(&mut self, intent: native_file::SaveIntent) -> Task<Message> {
+        if !self.can_open_native_file() {
+            return Task::none();
+        }
+        let Some((request, start)) = self.native_file.start_save(intent) else {
+            return Task::none();
+        };
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        (self.sync_focus)(self.shell);
+        let document = self.project.native_document();
+        match start {
+            native_file::SaveStart::Existing(association) => {
+                native_file::save_existing_task(request, association, document)
+                    .map(Message::NativeFile)
+            }
+            native_file::SaveStart::SelectDestination => {
+                #[cfg(target_arch = "wasm32")]
+                if !crate::startup::browser_supports_file_system_access() {
+                    self.native_file.begin_browser_save_as();
+                    return crate::ui::components::stdwidget_dialog::focus_first(
+                        crate::ui::components::stdwidget_dialog::BROWSER_SAVE_AS_SCOPE,
+                    );
+                }
+                let suggested_format = self
+                    .native_file
+                    .format()
+                    .unwrap_or(wbs_builder_core::persistence::NativeFileFormat::Json);
+                let suggested_name = self
+                    .native_file
+                    .display_name()
+                    .unwrap_or("project.json")
+                    .to_owned();
+                native_file::save_as_task(request, document, suggested_format, suggested_name)
+                    .map(Message::NativeFile)
+            }
+        }
+    }
+
+    fn complete_native_save(
+        &mut self,
+        request: u64,
+        completion: native_file::SaveCompletion,
+    ) -> Task<Message> {
+        let Some(completion) = self.native_file.save_completed(request, completion) else {
+            return Task::none();
+        };
+        match completion {
+            native_file::SaveCompletion::Verified(_) => {
+                self.dialog_feedback = Some("File saved.");
+                Task::none()
+            }
+            native_file::SaveCompletion::HandedOff => {
+                self.dialog_feedback = Some("Download handed to the browser.");
+                Task::none()
+            }
+            native_file::SaveCompletion::Cancelled => Task::none(),
+            native_file::SaveCompletion::Failed(_) => {
+                crate::ui::components::stdwidget_dialog::focus_first(
+                    crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
+                )
+            }
+        }
+    }
+
+    fn confirm_browser_save_as(&mut self) -> Task<Message> {
+        let Some((request, filename, format)) = self.native_file.confirm_browser_save_as() else {
+            return Task::none();
+        };
+        #[cfg(target_arch = "wasm32")]
+        {
+            native_file::blob_save_task(request, self.project.native_document(), filename, format)
+                .map(Message::NativeFile)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (request, filename, format);
+            Task::none()
+        }
     }
 
     fn complete_native_picker(
@@ -598,11 +712,41 @@ impl Workspace for WorkspaceState {
                 }
             }
             Message::NativeFile(native_file::Event::Open) => self.start_native_open(),
+            Message::NativeFile(native_file::Event::Save) => {
+                self.start_native_save(native_file::SaveIntent::Save)
+            }
+            Message::NativeFile(native_file::Event::SaveAs) => {
+                self.start_native_save(native_file::SaveIntent::SaveAs)
+            }
             Message::NativeFile(native_file::Event::PickerCompleted(request, result)) => {
                 self.complete_native_picker(request, result)
             }
             Message::NativeFile(native_file::Event::Decoded(request, result)) => {
                 self.complete_native_decode(request, result)
+            }
+            Message::NativeFile(native_file::Event::SaveCompleted(request, completion)) => {
+                self.complete_native_save(request, completion)
+            }
+            Message::NativeFile(native_file::Event::SaveFilenameChanged(filename)) => {
+                self.native_file.set_save_filename(filename);
+                Task::none()
+            }
+            Message::NativeFile(native_file::Event::ValidateBrowserSaveAs) => {
+                self.native_file.validate_browser_save_as();
+                Task::none()
+            }
+            Message::NativeFile(native_file::Event::SaveFormatSelected(format)) => {
+                self.native_file.set_save_format(format);
+                Task::none()
+            }
+            Message::NativeFile(native_file::Event::ConfirmBrowserSaveAs) => {
+                self.confirm_browser_save_as()
+            }
+            Message::NativeFile(native_file::Event::CancelBrowserSaveAs) => {
+                if let Some(request) = self.native_file.cancel_browser_save_as() {
+                    let _ = request;
+                }
+                Task::none()
             }
             Message::NativeFile(native_file::Event::CloseError) => {
                 self.native_file.close_error();
@@ -614,6 +758,12 @@ impl Workspace for WorkspaceState {
                 if let Some((request, result)) = crate::startup::take_native_file_result() {
                     self.update(Message::NativeFile(native_file::Event::PickerCompleted(
                         request, result,
+                    )))
+                } else if let Some((request, completion)) =
+                    crate::startup::take_native_save_result()
+                {
+                    self.update(Message::NativeFile(native_file::Event::SaveCompleted(
+                        request, completion,
                     )))
                 } else {
                     Task::none()

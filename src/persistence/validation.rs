@@ -425,7 +425,11 @@ mod tests {
                 NativeFileFormat::Xml,
                 NativeFileFormat::Yaml,
             ] {
-                let bytes = encode(format, &source).unwrap();
+                let snapshot = crate::persistence::NativeDocument::snapshot(
+                    expected.definitions(),
+                    expected.wbs(),
+                );
+                let bytes = encode(format, &snapshot).unwrap();
                 let actual = validate_document(decode(format, &bytes).unwrap()).unwrap();
                 assert_eq!(actual, expected, "format {format:?}");
             }

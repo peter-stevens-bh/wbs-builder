@@ -192,48 +192,48 @@ and FSA save verification clear dirty state; Blob handoff does not.
 
 ### Tests for User Story 2
 
-- [ ] T056 [US2] Add a failing Save/Save As state-transition test for existing
+- [X] T056 [US2] Add a failing Save/Save As state-transition test for existing
   associations, unnamed Save, cancellation, failure, and `HandedOff` in
   `src/app/workspace/native_file.rs`
-- [ ] T057 [P] [US2] Add failing save-snapshot and serializer dispatch tests in
+- [X] T057 [P] [US2] Add failing save-snapshot and serializer dispatch tests in
   `src/persistence/document.rs`
-- [ ] T058 [P] [US2] Add native temporary-file verified-write and I/O-failure
+- [X] T058 [P] [US2] Add native temporary-file verified-write and I/O-failure
   tests in `src/startup.rs`
-- [ ] T059 [P] [US2] Add browser FSA verified-write and Blob handoff JavaScript
+- [X] T059 [P] [US2] Add browser FSA verified-write and Blob handoff JavaScript
   tests in `web/bootstrap.test.js`
-- [ ] T060 [US2] Add an application routing test proving `Save` uses an existing
+- [X] T060 [US2] Add an application routing test proving `Save` uses an existing
   association, unnamed `Save` invokes Save As, and `Save As` always selects a
   destination in `src/app/tests.rs`
 
 ### Implementation for User Story 2
 
-- [ ] T061 [US2] Add native document snapshot creation from `ProjectState` with
+- [X] T061 [US2] Add native document snapshot creation from `ProjectState` with
   stable IDs, hierarchy preorder, definitions, settings, defaults, visibility,
   and values in `src/persistence/document.rs`
-- [ ] T062 [US2] Add Save and Save As intent, destination association, typed
+- [X] T062 [US2] Add Save and Save As intent, destination association, typed
   `Verified` / `HandedOff` / `Cancelled` / `Failed` completion, and filename
   extension normalization in `src/app/workspace/native_file.rs`
-- [ ] T063 [US2] Resolve `data-model.md` `NativeFileState.format`,
+- [X] T063 [US2] Resolve `data-model.md` `NativeFileState.format`,
   `.display_name`, `.dirty`, and platform association through the workspace
   file state in `src/app/workspace/native_file.rs`
-- [ ] T064 [US2] Route verified native/FSA Save completion to clear dirty state
+- [X] T064 [US2] Route verified native/FSA Save completion to clear dirty state
   and update association, while preserving both on every other outcome in
   `src/app/workspace.rs`
-- [ ] T065 [P] [US2] Add native Save and Save As `rfd` destination selection and
+- [X] T065 [P] [US2] Add native Save and Save As `rfd` destination selection and
   blocking write helpers in `src/startup.rs`
-- [ ] T066 [P] [US2] Add browser File System Access save and Blob handoff
+- [X] T066 [P] [US2] Add browser File System Access save and Blob handoff
   functions in `web/bootstrap.js`
-- [ ] T067 [US2] Add typed FSA/Blob completion polling and request matching in
+- [X] T067 [US2] Add typed FSA/Blob completion polling and request matching in
   `src/startup.rs`
-- [ ] T068 [US2] Add the browser fallback filename/format dialog contract with
+- [X] T068 [US2] Add the browser fallback filename/format dialog contract with
   JSON, XML, YAML choices and validation in
   `src/app/workspace/native_file.rs` and `src/view.rs`
-- [ ] T069 [US2] Add and enable File > Save and File > Save As, with explicit
+- [X] T069 [US2] Add and enable File > Save and File > Save As, with explicit
   message and Task mapping, in `src/app.rs`, `src/view.rs`, and
   `src/ui/components/stdwidget_menu_bar.rs`
-- [ ] T070 [US2] Add Save failure feedback while preserving the current project,
+- [X] T070 [US2] Add Save failure feedback while preserving the current project,
   prior association, and dirty state in `src/app/workspace.rs` and `src/view.rs`
-- [ ] T071 [US2] Run populated/empty/definition-only round-trip tests for each
+- [X] T071 [US2] Run populated/empty/definition-only round-trip tests for each
   format and record AC-3, AC-5, and Save failure evidence in
   `specs/009-import-export/abstract.md`
 

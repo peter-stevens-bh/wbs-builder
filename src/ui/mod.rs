@@ -35,7 +35,7 @@ impl MenuId {
     pub(crate) fn commands(self) -> &'static [CommandId] {
         use CommandId::*;
         match self {
-            Self::File => &[New, Open, Import, Save],
+            Self::File => &[New, Open, Import, Save, SaveAs],
             Self::Edit => &[Undo, Redo, Attributes],
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::View => &[ToggleExpanded, ToggleTree],
@@ -52,6 +52,7 @@ pub(crate) enum CommandId {
     Open,
     Import,
     Save,
+    SaveAs,
     Undo,
     Redo,
     Attributes,
@@ -69,6 +70,7 @@ impl CommandId {
             Self::Open => "Open",
             Self::Import => "Import",
             Self::Save => "Save",
+            Self::SaveAs => "Save As",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::Attributes => "Attributes",
@@ -82,8 +84,14 @@ impl CommandId {
     /// Reports whether this command is implemented and available in general.
     pub(crate) fn enabled(self) -> bool {
         match self {
-            Self::Import | Self::About | Self::ToggleTree | Self::Undo | Self::Attributes => true,
-            Self::Open => true,
+            Self::Import
+            | Self::About
+            | Self::ToggleTree
+            | Self::Undo
+            | Self::Attributes
+            | Self::Open
+            | Self::Save
+            | Self::SaveAs => true,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => true,
             _ => false,

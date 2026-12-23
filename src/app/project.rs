@@ -25,6 +25,14 @@ pub(crate) struct ProjectState {
 }
 
 impl ProjectState {
+    /// Captures complete committed project state without changing it.
+    pub(crate) fn native_document(&self) -> wbs_builder_core::persistence::NativeDocument {
+        wbs_builder_core::persistence::NativeDocument::snapshot(
+            &self.definitions,
+            self.wbs.as_ref(),
+        )
+    }
+
     /// Atomically installs a validated native candidate and clears committed undo.
     pub(crate) fn replace_native(&mut self, candidate: ProjectCandidate) {
         let (definitions, wbs) = candidate.into_parts();
@@ -277,6 +285,15 @@ mod tests {
         assert!(project.wbs.is_none());
         assert!(project.definitions.as_slice().is_empty());
         assert!(!project.can_undo());
+    }
+
+    #[test]
+    fn project_state_snapshot_uses_the_committed_definitions_and_preorder() {
+        let document = native_document(true);
+        let mut project = ProjectState::default();
+        project.replace_native(ProjectCandidate::try_from(document.clone()).unwrap());
+
+        assert_eq!(project.native_document(), document);
     }
 
     fn native_document(populated: bool) -> NativeDocument {
