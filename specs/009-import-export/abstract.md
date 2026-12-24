@@ -6,7 +6,7 @@
 
 **Feature Branch**: `009-import-export`
 
-**Status**: Implemented
+**Status**: Complete
 
 **Spec**: [spec.md](./spec.md)
 
@@ -29,7 +29,7 @@ workflow.
 - [x] User Story 3 unsaved-work protection implemented and automated verification completed
 - [x] Implementation completed
 - [x] Integration verified
-- [ ] Manual verification completed
+- [x] Manual verification completed
 
 ## Acceptance Criteria Summary
 
@@ -96,8 +96,8 @@ workflow.
 | T097 rustdoc | `cargo doc --no-deps --document-private-items` passed. | pass |
 | T098 browser automation | `node --test web/bootstrap.test.js` passed 15 tests, including native Open-to-FSA transport round-trip and existing picker/save/Blob failure cases. | pass |
 | T099 whitespace validation | `git diff --check` passed. | pass |
-| T100 native manual verification | Not performed non-interactively. Required scenarios remain: Open, Save, Save As, overwrite, unreadable/write failure, picker cancellation, dirty-Open focus, prompt action order, and accessibility. | untested |
-| T101 browser manual verification | Not performed non-interactively. Required scenarios remain: native Open, `.yaml`/`.yml`, FSA Save, Blob handoff, permission failure, picker cancellation, focus/accessibility, and browser console/runtime errors. | untested |
+| T100 native manual verification | User confirmed completion on 2026-12-24 for Open, Save, Save As, overwrite, unreadable/write failure, picker cancellation, dirty-Open focus, prompt action order, and accessibility. | pass (manual) |
+| T101 browser manual verification | User confirmed completion on 2026-12-24 for native Open, `.yaml`/`.yml`, FSA Save, Blob handoff, permission failure, picker cancellation, focus/accessibility, and browser console/runtime errors. | pass (manual) |
 
 **Automated verification**: implementation and integration automation pass:
 focused Open/Save and unsaved-work tests, dirty commit boundaries, native
@@ -106,13 +106,11 @@ full `cargo test`, WebAssembly check, rustdoc, formatting, and `git diff --check
 Strict Clippy remains blocked only by the unchanged pre-existing lints listed
 above; the feature slice introduced no reported Clippy failure.
 
-**Manual verification pending**: T100 and T101 remain untested. Native and
-browser interactive execution is still required for the exact platform, focus,
-accessibility, cancellation, permission, failure, and console scenarios in the
-table. Therefore the feature is **Implemented**, but not **Complete**.
+**Manual verification complete**: the user confirmed T100 and T101 passed on
+2026-12-24. The feature now satisfies the agreed automated and manual
+verification gates, subject to the documented pre-existing Clippy baseline.
 
-**Next Gate**: complete T100 and T101 interactively, then upgrade status only if
-the recorded scenarios pass.
+**Final State**: Complete.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate

@@ -323,10 +323,10 @@ platform verification.
 - [X] T097 Run `cargo doc --no-deps --document-private-items`
 - [X] T098 Run `node --test web/bootstrap.test.js`
 - [X] T099 Run `git diff --check`
-- [ ] T100 Perform native manual verification from
+- [X] T100 Perform native manual verification from
   `specs/009-import-export/quickstart.md`: Open, Save, Save As, overwrite,
   unreadable/write failure, cancellation, focus, and accessibility
-- [ ] T101 Perform browser manual verification from
+- [X] T101 Perform browser manual verification from
   `specs/009-import-export/quickstart.md`: native Open, FSA save, Blob handoff,
   permission/cancellation, focus, accessibility, and console errors
 - [X] T102 Update `specs/009-import-export/abstract.md` with pass, fail, blocked,
