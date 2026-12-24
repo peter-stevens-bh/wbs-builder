@@ -1,8 +1,10 @@
 //! Owns project data and atomic edits, insertion, import, and committed undo.
 
 use crate::model::{
-    AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode, WorkBreakdownStructure,
+    AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode,
+    WorkBreakdownStructure, WorkPackageSeed,
 };
+use tree_struct::NodeBuilder;
 use wbs_builder_core::persistence::ProjectCandidate;
 
 pub(super) enum Edit {
@@ -25,6 +27,25 @@ pub(crate) struct ProjectState {
 }
 
 impl ProjectState {
+    /// Creates a fresh unnamed project with one hierarchy-1 root package.
+    pub(crate) fn new_untitled() -> Self {
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(
+                HierarchyCode::parse("1").expect("hierarchy 1 is valid"),
+                Vec::new(),
+            ))
+            .build(),
+            Vec::new(),
+        )
+        .expect("an empty root package is a valid work breakdown");
+        let definitions = wbs.definitions().clone();
+        Self {
+            wbs: Some(wbs),
+            definitions,
+            undo_history: EditHistory::default(),
+        }
+    }
+
     /// Reports whether the project contains work packages or attribute definitions.
     pub(crate) fn has_content(&self) -> bool {
         self.wbs.is_some() || !self.definitions.as_slice().is_empty()
@@ -227,6 +248,24 @@ mod tests {
         AttributeDefinitionDocument, AttributeKindDocument, CURRENT_SCHEMA_VERSION, NativeDocument,
         WorkPackageDocument,
     };
+
+    #[test]
+    fn new_untitled_creates_one_generated_root_without_definitions_or_undo() {
+        let first = ProjectState::new_untitled();
+        let second = ProjectState::new_untitled();
+        let first_root = &first.wbs.as_ref().unwrap().root().content;
+        let second_root = &second.wbs.as_ref().unwrap().root().content;
+
+        assert_eq!(first.wbs.as_ref().unwrap().iter().count(), 1);
+        assert_eq!(
+            first_root.hierarchy_code,
+            HierarchyCode::parse("1").unwrap()
+        );
+        assert!(first_root.attributes().is_empty());
+        assert_ne!(first_root.id(), second_root.id());
+        assert!(first.definitions.as_slice().is_empty());
+        assert!(!first.can_undo());
+    }
 
     #[test]
     fn has_content_covers_package_definition_and_empty_projects() {

@@ -40,6 +40,19 @@ fn native_open_bytes() -> Vec<u8> {
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn new_untitled_app_state_is_dirty_and_unassociated() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::new_untitled());
+    app.workspace.native_file.mark_dirty();
+
+    assert!(app.workspace.project.has_content());
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.association().is_none());
+    assert!(app.workspace.native_file.display_name().is_none());
+    assert!(app.workspace.native_file.format().is_none());
+}
+
+#[test]
 fn valid_open_completion_commits_once_and_resets_dependent_ui() {
     use crate::app::workspace::native_file::{
         DecodedDocument, Event as NativeFileEvent, SelectedFile,

@@ -601,12 +601,12 @@ impl WorkspaceState {
         request: u64,
         completion: native_file::SaveCompletion,
     ) -> Task<Message> {
-        let Some((completion, close_after_verified_save)) =
+        let Some((completion, replacement_intent)) =
             self.native_file.save_completed(request, completion)
         else {
             return Task::none();
         };
-        if close_after_verified_save {
+        if replacement_intent == Some(native_file::ReplacementIntent::Close) {
             self.reset_after_close();
             return self.restore_file_menu_focus();
         }

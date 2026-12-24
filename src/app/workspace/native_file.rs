@@ -36,6 +36,12 @@ pub(crate) enum CloseStart {
     ClearNow,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReplacementIntent {
+    Close,
+    New,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FileAssociation {
     #[cfg(not(target_arch = "wasm32"))]
@@ -240,7 +246,7 @@ pub(crate) struct State {
     open_prompt: Option<OpenPrompt>,
     open_pending_after_save: bool,
     close_prompt: Option<ClosePrompt>,
-    close_pending_after_save: bool,
+    pending_replacement_after_save: Option<ReplacementIntent>,
     browser_save_as: Option<BrowserSaveAs>,
     #[cfg(test)]
     active_save_start: Option<SaveStart>,
@@ -263,7 +269,7 @@ impl State {
             return false;
         }
         self.close_prompt = None;
-        self.close_pending_after_save = true;
+        self.pending_replacement_after_save = Some(ReplacementIntent::Close);
         true
     }
 
@@ -280,7 +286,7 @@ impl State {
             return false;
         }
         self.close_prompt = None;
-        self.close_pending_after_save = false;
+        self.pending_replacement_after_save = None;
         true
     }
 
@@ -289,7 +295,7 @@ impl State {
             return false;
         }
         self.close_prompt = None;
-        self.close_pending_after_save = false;
+        self.pending_replacement_after_save = None;
         true
     }
 
@@ -298,7 +304,7 @@ impl State {
             return false;
         }
         self.close_prompt = None;
-        self.close_pending_after_save = false;
+        self.pending_replacement_after_save = None;
         true
     }
 
@@ -307,7 +313,7 @@ impl State {
             || self.error.is_some()
             || self.open_prompt.is_some()
             || self.close_prompt.is_some()
-            || self.close_pending_after_save
+            || self.pending_replacement_after_save.is_some()
             || self.browser_save_as.is_some()
         {
             return None;
@@ -540,13 +546,14 @@ impl State {
         &mut self,
         request: u64,
         completion: SaveCompletion,
-    ) -> Option<(SaveCompletion, bool)> {
+    ) -> Option<(SaveCompletion, Option<ReplacementIntent>)> {
         if self.active_request != Some(request) || self.save_phase == SavePhase::Idle {
             eprintln!("Ignoring stale native-file save completion {request}.");
             return None;
         }
-        let close_after_verified_save =
-            matches!(completion, SaveCompletion::Verified(_)) && self.close_pending_after_save;
+        let replacement_after_verified_save = matches!(completion, SaveCompletion::Verified(_))
+            .then_some(self.pending_replacement_after_save)
+            .flatten();
         if let SaveCompletion::Verified(association) = &completion {
             self.format = Some(association.format());
             self.display_name = Some(association.display_name());
@@ -557,7 +564,7 @@ impl State {
             }
         }
         self.open_pending_after_save = false;
-        self.close_pending_after_save = false;
+        self.pending_replacement_after_save = None;
         if let SaveCompletion::Failed(error) = &completion {
             self.error = Some(error.to_string());
             self.error_operation = Some(ErrorOperation::Save);
@@ -566,7 +573,7 @@ impl State {
             self.error_operation = None;
         }
         self.finish_request();
-        Some((completion, close_after_verified_save))
+        Some((completion, replacement_after_verified_save))
     }
 
     fn finish_error(&mut self, operation: ErrorOperation, error: &NativeFileError) {
@@ -575,7 +582,7 @@ impl State {
         self.save_phase = SavePhase::Idle;
         self.browser_save_as = None;
         self.open_pending_after_save = false;
-        self.close_pending_after_save = false;
+        self.pending_replacement_after_save = None;
         self.error = (!matches!(error, NativeFileError::Cancelled)).then(|| error.to_string());
         self.error_operation = self.error.as_ref().map(|_| operation);
         #[cfg(test)]
@@ -589,7 +596,7 @@ impl State {
         self.phase = OpenPhase::Idle;
         self.save_phase = SavePhase::Idle;
         self.browser_save_as = None;
-        self.close_pending_after_save = false;
+        self.pending_replacement_after_save = None;
         #[cfg(test)]
         {
             self.active_save_start = None;
@@ -631,7 +638,22 @@ impl State {
 
     #[cfg(test)]
     pub(crate) const fn close_pending_after_save(&self) -> bool {
-        self.close_pending_after_save
+        matches!(
+            self.pending_replacement_after_save,
+            Some(ReplacementIntent::Close)
+        )
+    }
+
+    pub(crate) fn set_new_pending_after_save(&mut self) {
+        self.pending_replacement_after_save = Some(ReplacementIntent::New);
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn new_pending_after_save(&self) -> bool {
+        matches!(
+            self.pending_replacement_after_save,
+            Some(ReplacementIntent::New)
+        )
     }
 
     /// Resets all file workflow state while retaining request identity.
@@ -873,7 +895,7 @@ mod tests {
 
     use super::{
         ClosePrompt, CloseStart, FileAssociation, OpenCandidate, OpenPhase, OpenPrompt,
-        SaveCompletion, SaveIntent, SaveStart, SelectedFile, State,
+        ReplacementIntent, SaveCompletion, SaveIntent, SaveStart, SelectedFile, State,
     };
 
     fn empty_candidate() -> ProjectCandidate {
@@ -975,10 +997,78 @@ mod tests {
             state
                 .save_completed(request, SaveCompletion::Verified(association.clone()))
                 .unwrap(),
-            (SaveCompletion::Verified(association), true)
+            (
+                SaveCompletion::Verified(association),
+                Some(ReplacementIntent::Close)
+            )
         );
         assert!(!state.close_pending_after_save());
         assert!(!state.dirty());
+    }
+
+    #[test]
+    fn pending_new_is_returned_only_by_accepted_verified_save() {
+        let mut state = State::default();
+        let old = saved_association("old.yaml", NativeFileFormat::Yaml);
+        state.association = Some(old.clone());
+        state.format = Some(old.format());
+        state.display_name = Some(old.display_name());
+        state.set_dirty_for_test();
+        state.set_new_pending_after_save();
+        assert!(state.new_pending_after_save());
+        let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+        let association = saved_association("saved.json", NativeFileFormat::Json);
+
+        assert!(
+            state
+                .save_completed(request + 1, SaveCompletion::Verified(association.clone()))
+                .is_none()
+        );
+        assert!(state.new_pending_after_save());
+        assert!(state.dirty());
+        assert_eq!(state.association, Some(old));
+        assert_eq!(state.active_request(), Some(request));
+
+        assert_eq!(
+            state
+                .save_completed(request, SaveCompletion::Verified(association.clone()))
+                .unwrap(),
+            (
+                SaveCompletion::Verified(association),
+                Some(ReplacementIntent::New)
+            )
+        );
+        assert!(!state.new_pending_after_save());
+        assert!(!state.dirty());
+    }
+
+    #[test]
+    fn nonverified_save_completion_cancels_pending_new_without_replacement() {
+        for completion in [
+            SaveCompletion::Cancelled,
+            SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+            SaveCompletion::HandedOff,
+        ] {
+            let mut state = State::default();
+            let old = saved_association("old.yaml", NativeFileFormat::Yaml);
+            state.association = Some(old.clone());
+            state.format = Some(old.format());
+            state.display_name = Some(old.display_name());
+            state.set_dirty_for_test();
+            state.set_new_pending_after_save();
+            let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+
+            assert_eq!(
+                state.save_completed(request, completion.clone()).unwrap(),
+                (completion, None)
+            );
+            assert!(state.dirty());
+            assert!(!state.new_pending_after_save());
+            assert!(state.active_request().is_none());
+            assert_eq!(state.association, Some(old));
+            assert_eq!(state.format(), Some(NativeFileFormat::Yaml));
+            assert_eq!(state.display_name(), Some("old.yaml"));
+        }
     }
 
     #[test]
@@ -996,7 +1086,7 @@ mod tests {
 
             assert_eq!(
                 state.save_completed(request, completion.clone()).unwrap(),
-                (completion, false)
+                (completion, None)
             );
             assert!(state.dirty());
             assert!(!state.close_pending_after_save());
@@ -1154,7 +1244,7 @@ mod tests {
                 .save_completed(request, completion.clone())
                 .expect("matching save completion");
 
-            assert_eq!(accepted, (completion, false));
+            assert_eq!(accepted, (completion, None));
             assert_eq!(state.association(), Some(&old));
             assert!(state.dirty());
         }
@@ -1179,10 +1269,10 @@ mod tests {
         assert_eq!(state.association(), Some(&old));
         assert!(state.dirty());
 
-        let (_, close_after_verified_save) = state
+        let (_, replacement_intent) = state
             .save_completed(request, SaveCompletion::Verified(replacement.clone()))
             .unwrap();
-        assert!(!close_after_verified_save);
+        assert!(replacement_intent.is_none());
         assert_eq!(state.association(), Some(&replacement));
         assert_eq!(state.format(), Some(NativeFileFormat::Xml));
         assert_eq!(state.display_name(), Some("replacement.XML"));

@@ -16,16 +16,16 @@ description: "Task list for Open a new WBS"
 **Purpose**: Build a valid fresh project and distinguish New from Close in the
 existing protection pipeline.
 
-- [ ] T001 [P] [US1] Add failing fresh-project construction tests for one
+- [x] T001 [P] [US1] Add failing fresh-project construction tests for one
   hierarchy-1 root, generated identity, no definitions, no undo, and dirty
   unassociated file state in `src/app/project.rs` and `src/app/tests.rs`
-- [ ] T002 [P] [US1] Add failing native-file tests for pending New intent,
+- [x] T002 [P] [US1] Add failing native-file tests for pending New intent,
   verified Save completion, and preserved state after cancellation, failure,
   handoff, and stale completion in `src/app/workspace/native_file.rs`
-- [ ] T003 [US1] Implement `ProjectState::new_untitled()` using one
+- [x] T003 [US1] Implement `ProjectState::new_untitled()` using one
   `WorkPackageSeed` and the existing domain WBS constructor in
   `src/app/project.rs`
-- [ ] T004 [US1] Replace close-only pending state with typed
+- [x] T004 [US1] Replace close-only pending state with typed
   `ReplacementIntent::{Close, New}` while preserving existing Close behavior
   in `src/app/workspace/native_file.rs`
 
