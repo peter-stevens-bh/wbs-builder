@@ -23,6 +23,19 @@ pub(crate) enum OpenPrompt {
     ContinueAfterSave,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClosePrompt {
+    SaveBeforeClose,
+    ConfirmDiscard,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CloseStart {
+    NoContent,
+    PromptSave,
+    ClearNow,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FileAssociation {
     #[cfg(not(target_arch = "wasm32"))]
@@ -147,11 +160,17 @@ pub(crate) struct DecodedDocument {
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Open,
+    Close,
     SaveBeforeOpen,
     DoNotSaveBeforeOpen,
     CancelOpen,
     ContinueOpening,
     StopAfterSaving,
+    SaveBeforeClose,
+    DoNotSaveBeforeClose,
+    CancelClose,
+    ConfirmDiscardClose,
+    CancelDiscardClose,
     Save,
     SaveAs,
     PickerCompleted(u64, Result<SelectedFile, NativeFileError>),
@@ -220,16 +239,75 @@ pub(crate) struct State {
     dirty: bool,
     open_prompt: Option<OpenPrompt>,
     open_pending_after_save: bool,
+    close_prompt: Option<ClosePrompt>,
+    close_pending_after_save: bool,
     browser_save_as: Option<BrowserSaveAs>,
     #[cfg(test)]
     active_save_start: Option<SaveStart>,
 }
 
 impl State {
+    pub(crate) fn start_close(&mut self, has_content: bool) -> CloseStart {
+        if !has_content {
+            return CloseStart::NoContent;
+        }
+        if self.dirty {
+            self.close_prompt = Some(ClosePrompt::SaveBeforeClose);
+            return CloseStart::PromptSave;
+        }
+        CloseStart::ClearNow
+    }
+
+    pub(crate) fn save_before_close(&mut self) -> bool {
+        if self.close_prompt != Some(ClosePrompt::SaveBeforeClose) {
+            return false;
+        }
+        self.close_prompt = None;
+        self.close_pending_after_save = true;
+        true
+    }
+
+    pub(crate) fn do_not_save_before_close(&mut self) -> bool {
+        if self.close_prompt != Some(ClosePrompt::SaveBeforeClose) {
+            return false;
+        }
+        self.close_prompt = Some(ClosePrompt::ConfirmDiscard);
+        true
+    }
+
+    pub(crate) fn cancel_close(&mut self) -> bool {
+        if self.close_prompt != Some(ClosePrompt::SaveBeforeClose) {
+            return false;
+        }
+        self.close_prompt = None;
+        self.close_pending_after_save = false;
+        true
+    }
+
+    pub(crate) fn confirm_discard_close(&mut self) -> bool {
+        if self.close_prompt != Some(ClosePrompt::ConfirmDiscard) {
+            return false;
+        }
+        self.close_prompt = None;
+        self.close_pending_after_save = false;
+        true
+    }
+
+    pub(crate) fn cancel_discard_close(&mut self) -> bool {
+        if self.close_prompt != Some(ClosePrompt::ConfirmDiscard) {
+            return false;
+        }
+        self.close_prompt = None;
+        self.close_pending_after_save = false;
+        true
+    }
+
     pub(crate) fn start_open(&mut self) -> Option<u64> {
         if self.active_request.is_some()
             || self.error.is_some()
             || self.open_prompt.is_some()
+            || self.close_prompt.is_some()
+            || self.close_pending_after_save
             || self.browser_save_as.is_some()
         {
             return None;
@@ -360,6 +438,7 @@ impl State {
         if self.active_request.is_some()
             || self.error.is_some()
             || self.open_prompt.is_some()
+            || self.close_prompt.is_some()
             || self.browser_save_as.is_some()
         {
             return None;
@@ -461,11 +540,13 @@ impl State {
         &mut self,
         request: u64,
         completion: SaveCompletion,
-    ) -> Option<SaveCompletion> {
+    ) -> Option<(SaveCompletion, bool)> {
         if self.active_request != Some(request) || self.save_phase == SavePhase::Idle {
             eprintln!("Ignoring stale native-file save completion {request}.");
             return None;
         }
+        let close_after_verified_save =
+            matches!(completion, SaveCompletion::Verified(_)) && self.close_pending_after_save;
         if let SaveCompletion::Verified(association) = &completion {
             self.format = Some(association.format());
             self.display_name = Some(association.display_name());
@@ -476,6 +557,7 @@ impl State {
             }
         }
         self.open_pending_after_save = false;
+        self.close_pending_after_save = false;
         if let SaveCompletion::Failed(error) = &completion {
             self.error = Some(error.to_string());
             self.error_operation = Some(ErrorOperation::Save);
@@ -484,7 +566,7 @@ impl State {
             self.error_operation = None;
         }
         self.finish_request();
-        Some(completion)
+        Some((completion, close_after_verified_save))
     }
 
     fn finish_error(&mut self, operation: ErrorOperation, error: &NativeFileError) {
@@ -493,6 +575,7 @@ impl State {
         self.save_phase = SavePhase::Idle;
         self.browser_save_as = None;
         self.open_pending_after_save = false;
+        self.close_pending_after_save = false;
         self.error = (!matches!(error, NativeFileError::Cancelled)).then(|| error.to_string());
         self.error_operation = self.error.as_ref().map(|_| operation);
         #[cfg(test)]
@@ -506,6 +589,7 @@ impl State {
         self.phase = OpenPhase::Idle;
         self.save_phase = SavePhase::Idle;
         self.browser_save_as = None;
+        self.close_pending_after_save = false;
         #[cfg(test)]
         {
             self.active_save_start = None;
@@ -534,11 +618,19 @@ impl State {
     }
 
     pub(crate) const fn is_active(&self) -> bool {
-        self.active_request.is_some() || self.open_prompt.is_some()
+        self.active_request.is_some() || self.open_prompt.is_some() || self.close_prompt.is_some()
     }
 
     pub(crate) const fn open_prompt(&self) -> Option<OpenPrompt> {
         self.open_prompt
+    }
+
+    pub(crate) const fn close_prompt(&self) -> Option<ClosePrompt> {
+        self.close_prompt
+    }
+
+    pub(crate) const fn close_pending_after_save(&self) -> bool {
+        self.close_pending_after_save
     }
 
     pub(crate) const fn mark_dirty(&mut self) {
@@ -770,8 +862,8 @@ mod tests {
     };
 
     use super::{
-        FileAssociation, OpenCandidate, OpenPhase, OpenPrompt, SaveCompletion, SaveIntent,
-        SaveStart, SelectedFile, State,
+        ClosePrompt, CloseStart, FileAssociation, OpenCandidate, OpenPhase, OpenPrompt,
+        SaveCompletion, SaveIntent, SaveStart, SelectedFile, State,
     };
 
     fn empty_candidate() -> ProjectCandidate {
@@ -781,6 +873,125 @@ mod tests {
             work_packages: vec![],
         })
         .unwrap()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn saved_association(name: &str, format: NativeFileFormat) -> FileAssociation {
+        FileAssociation::native(PathBuf::from(name), format)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn saved_association(name: &str, format: NativeFileFormat) -> FileAssociation {
+        FileAssociation::browser(format!("token-{name}"), name.to_owned(), format)
+    }
+
+    #[test]
+    fn close_starts_empty_clean_and_dirty_transitions() {
+        let mut empty = State::default();
+        assert_eq!(empty.start_close(false), CloseStart::NoContent);
+        assert!(empty.close_prompt().is_none());
+        assert!(!empty.is_active());
+
+        let mut clean = State::default();
+        assert_eq!(clean.start_close(true), CloseStart::ClearNow);
+        assert!(clean.close_prompt().is_none());
+        assert!(!clean.is_active());
+
+        let mut dirty = State::default();
+        dirty.set_dirty_for_test();
+        assert_eq!(dirty.start_close(true), CloseStart::PromptSave);
+        assert_eq!(dirty.close_prompt(), Some(ClosePrompt::SaveBeforeClose));
+        assert!(dirty.is_active());
+    }
+
+    #[test]
+    fn close_save_dont_save_cancel_yes_and_no_transitions_preserve_project() {
+        let mut cancelled = State::default();
+        cancelled.set_dirty_for_test();
+        assert_eq!(cancelled.start_close(true), CloseStart::PromptSave);
+        assert!(cancelled.cancel_close());
+        assert!(cancelled.close_prompt().is_none());
+        assert!(cancelled.dirty());
+        assert!(!cancelled.is_active());
+
+        let mut saved = State::default();
+        saved.set_dirty_for_test();
+        saved.start_close(true);
+        assert!(saved.save_before_close());
+        assert!(saved.close_pending_after_save());
+        assert!(saved.close_prompt().is_none());
+
+        let mut discarded = State::default();
+        discarded.set_dirty_for_test();
+        discarded.start_close(true);
+        assert!(discarded.do_not_save_before_close());
+        assert_eq!(discarded.close_prompt(), Some(ClosePrompt::ConfirmDiscard));
+        assert!(discarded.dirty());
+        assert!(!discarded.close_pending_after_save());
+
+        assert!(discarded.confirm_discard_close());
+        assert!(discarded.close_prompt().is_none());
+        assert!(discarded.dirty());
+
+        let mut declined = State::default();
+        declined.set_dirty_for_test();
+        declined.start_close(true);
+        declined.do_not_save_before_close();
+        assert!(declined.cancel_discard_close());
+        assert!(declined.close_prompt().is_none());
+        assert!(declined.dirty());
+        assert!(!declined.is_active());
+    }
+
+    #[test]
+    fn pending_close_is_cleared_only_by_accepted_verified_save() {
+        let mut state = State::default();
+        state.set_dirty_for_test();
+        state.start_close(true);
+        assert!(state.save_before_close());
+        let request = state.start_save(SaveIntent::Save).unwrap().0;
+        let association = saved_association("saved.json", NativeFileFormat::Json);
+
+        assert!(
+            state
+                .save_completed(request + 1, SaveCompletion::Verified(association.clone()))
+                .is_none()
+        );
+        assert!(state.close_pending_after_save());
+        assert!(state.dirty());
+        assert_eq!(state.active_request(), Some(request));
+
+        assert_eq!(
+            state
+                .save_completed(request, SaveCompletion::Verified(association.clone()))
+                .unwrap(),
+            (SaveCompletion::Verified(association), true)
+        );
+        assert!(!state.close_pending_after_save());
+        assert!(!state.dirty());
+    }
+
+    #[test]
+    fn nonverified_save_completion_preserves_project_without_pending_close() {
+        for completion in [
+            SaveCompletion::Cancelled,
+            SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+            SaveCompletion::HandedOff,
+        ] {
+            let mut state = State::default();
+            state.set_dirty_for_test();
+            state.start_close(true);
+            state.save_before_close();
+            let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+
+            assert_eq!(
+                state.save_completed(request, completion.clone()).unwrap(),
+                (completion, false)
+            );
+            assert!(state.dirty());
+            assert!(!state.close_pending_after_save());
+            assert!(state.close_prompt().is_none());
+        }
     }
 
     #[test]
@@ -933,7 +1144,7 @@ mod tests {
                 .save_completed(request, completion.clone())
                 .expect("matching save completion");
 
-            assert_eq!(accepted, completion);
+            assert_eq!(accepted, (completion, false));
             assert_eq!(state.association(), Some(&old));
             assert!(state.dirty());
         }
@@ -958,9 +1169,10 @@ mod tests {
         assert_eq!(state.association(), Some(&old));
         assert!(state.dirty());
 
-        state
+        let (_, close_after_verified_save) = state
             .save_completed(request, SaveCompletion::Verified(replacement.clone()))
             .unwrap();
+        assert!(!close_after_verified_save);
         assert_eq!(state.association(), Some(&replacement));
         assert_eq!(state.format(), Some(NativeFileFormat::Xml));
         assert_eq!(state.display_name(), Some("replacement.XML"));

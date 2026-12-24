@@ -499,7 +499,9 @@ impl WorkspaceState {
         request: u64,
         completion: native_file::SaveCompletion,
     ) -> Task<Message> {
-        let Some(completion) = self.native_file.save_completed(request, completion) else {
+        let Some((completion, _close_after_verified_save)) =
+            self.native_file.save_completed(request, completion)
+        else {
             return Task::none();
         };
         match completion {
@@ -778,6 +780,14 @@ impl Workspace for WorkspaceState {
                 }
             }
             Message::NativeFile(native_file::Event::Open) => self.start_native_open(),
+            Message::NativeFile(
+                native_file::Event::Close
+                | native_file::Event::SaveBeforeClose
+                | native_file::Event::DoNotSaveBeforeClose
+                | native_file::Event::CancelClose
+                | native_file::Event::ConfirmDiscardClose
+                | native_file::Event::CancelDiscardClose,
+            ) => Task::none(),
             Message::NativeFile(native_file::Event::SaveBeforeOpen) => {
                 if self.native_file.save_before_open() {
                     self.start_native_save(native_file::SaveIntent::Save)

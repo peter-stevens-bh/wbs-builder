@@ -15,15 +15,15 @@ description: "Task list for File Close"
 
 **Purpose**: Add pure Close transitions without UI or reset side effects.
 
-- [ ] T001 [US1] Add failing tests for empty, clean, dirty, Cancel, and
+- [x] T001 [US1] Add failing tests for empty, clean, dirty, Cancel, and
   Don't Save Close transitions in `src/app/workspace/native_file.rs`
-- [ ] T002 [US1] Add failing tests for pending-close verified, cancelled,
+- [x] T002 [US1] Add failing tests for pending-close verified, cancelled,
   failed, handed-off, and stale save completions in
   `src/app/workspace/native_file.rs`
-- [ ] T003 [US1] Add `ClosePrompt`, close events, pending-close state, and pure
+- [x] T003 [US1] Add `ClosePrompt`, close events, pending-close state, and pure
   Close transition methods in `src/app/workspace/native_file.rs`, resolving
   `data-model.md` `ClosePrompt` and `Pending Close.close_pending_after_save`
-- [ ] T004 [US1] Make accepted verified Save consume pending Close and prevent
+- [x] T004 [US1] Make accepted verified Save consume pending Close and prevent
   nonverified or stale completion from clearing state in
   `src/app/workspace/native_file.rs`
 
