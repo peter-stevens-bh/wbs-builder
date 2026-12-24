@@ -6,7 +6,7 @@
 
 **Feature Branch**: `011-open-new-wbs`
 
-**Status**: Implemented
+**Status**: Complete
 
 **Spec**: [spec.md](./spec.md)
 
@@ -22,7 +22,7 @@ Open a new WBS
 - [x] Tasks created
 - [x] Implementation completed
 - [x] Integration verified
-- [ ] Manual verification completed
+- [x] Manual verification completed
 
 ## Acceptance Criteria Summary
 
@@ -67,7 +67,7 @@ Open a new WBS
 | Save As retains its route after New | pass | Command maps to the existing `SelectDestination` path. |
 | Import retains its route after New | pass | Workbook import advances from Idle to Reading. |
 | Window behavior retains its route after New | pass | Native window Close reaches `FocusTarget::Window(Close)` through app-level menu dispatch. |
-| Native/browser manual interaction | untested | No manual native or browser verification was performed; see the remaining scenarios below. |
+| Manual verification | pass (manual) | User confirmed completion on 2026-12-24. |
 
 ### Automated commands
 
@@ -84,12 +84,8 @@ Open a new WBS
 - `$env:CARGO_INCREMENTAL='0'; cargo fmt --all -- --check`
 - `git diff --check`
 
-**Next Gate**: Manual native and browser verification. Remaining scenarios are
-dialog visibility, initial focus, cyclic keyboard navigation, Escape, File-menu
-focus restoration, successful Add-attribute focus, screen-reader labels,
-1280 x 720 layout, picker cancellation/failure, File System Access API,
-browser Blob handoff, and browser console errors. Manual verification remains
-unchecked.
+**Final State**: Complete. Native and browser manual verification was confirmed
+by the user on 2026-12-24.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
