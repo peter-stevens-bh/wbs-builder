@@ -22,6 +22,7 @@ pub use text::{TextSettings, TextSettingsDraft, TextType};
 use rust_decimal::Decimal;
 use std::collections::HashSet;
 use std::fmt;
+use std::str::FromStr;
 use uuid::Uuid;
 
 /// Defines type-specific settings, editing state, and value normalization.
@@ -51,6 +52,11 @@ impl AttributeId {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
+
+    /// Restores an attribute identity from its persisted UUID.
+    pub fn from_persisted(value: &str) -> Result<Self, uuid::Error> {
+        value.parse()
+    }
 }
 
 impl Default for AttributeId {
@@ -62,6 +68,14 @@ impl Default for AttributeId {
 impl fmt::Display for AttributeId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
+    }
+}
+
+impl FromStr for AttributeId {
+    type Err = uuid::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Uuid::parse_str(value).map(Self)
     }
 }
 
@@ -105,7 +119,70 @@ impl fmt::Display for DefinitionError {
 
 impl std::error::Error for DefinitionError {}
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DefinitionRestorationError {
+    Definition(DefinitionError),
+    DuplicateId(AttributeId),
+    InvalidDefinition {
+        id: AttributeId,
+        name: String,
+        reason: String,
+    },
+}
+
+impl fmt::Display for DefinitionRestorationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Definition(error) => error.fmt(formatter),
+            Self::DuplicateId(id) => {
+                write!(
+                    formatter,
+                    "Attribute definition ID '{id}' appears more than once."
+                )
+            }
+            Self::InvalidDefinition { name, reason, .. } => {
+                write!(
+                    formatter,
+                    "Attribute definition '{name}' is invalid: {reason}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for DefinitionRestorationError {}
+
 impl AttributeDefinitions {
+    /// Restores complete persisted definitions with their identities and ordering.
+    pub(crate) fn from_persisted(
+        definitions: Vec<AttributeDefinition>,
+    ) -> Result<Self, DefinitionRestorationError> {
+        let mut restored = Vec::with_capacity(definitions.len());
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        for mut definition in definitions {
+            definition.name = definition.name.trim().to_owned();
+            if !ids.insert(definition.id) {
+                return Err(DefinitionRestorationError::DuplicateId(definition.id));
+            }
+            if definition.name.is_empty() {
+                return Err(DefinitionRestorationError::Definition(
+                    DefinitionError::EmptyName,
+                ));
+            }
+            if !names.insert(definition.name.clone()) {
+                return Err(DefinitionRestorationError::Definition(
+                    DefinitionError::DuplicateName(definition.name),
+                ));
+            }
+            definition = restore_definition(definition)?;
+            restored.push(definition);
+        }
+        Ok(Self {
+            definitions: restored,
+        })
+    }
+
     /// Returns the ordered attribute definitions.
     pub fn as_slice(&self) -> &[AttributeDefinition] {
         &self.definitions
@@ -480,6 +557,137 @@ impl AttributeDefinitions {
     }
 }
 
+fn restore_definition(
+    mut definition: AttributeDefinition,
+) -> Result<AttributeDefinition, DefinitionRestorationError> {
+    let id = definition.id;
+    let name = definition.name.clone();
+    let restored = (|| match definition.kind.clone() {
+        AttributeType::Text {
+            min_length,
+            max_length,
+        } => {
+            let mut text = TextType::default();
+            text.load_settings(TextSettings {
+                min_length,
+                max_length,
+            })?;
+            let settings = text.settings();
+            if !definition.default_value.is_empty() {
+                return Err("Text attributes cannot have a persisted default value.".into());
+            }
+            let default_value = text.normalize_value(&definition.default_value)?;
+            Ok((
+                AttributeType::Text {
+                    min_length: settings.min_length,
+                    max_length: settings.max_length,
+                },
+                default_value,
+            ))
+        }
+        AttributeType::YesNo => {
+            let mut boolean = BooleanType::default();
+            boolean.load_settings(BooleanSettings {
+                default_value: definition.default_value.clone(),
+            })?;
+            Ok((AttributeType::YesNo, boolean.settings().default_value))
+        }
+        AttributeType::Date {
+            presentation,
+            min,
+            max,
+        } => {
+            let mut date = DateType::default();
+            date.load_settings(DateSettings {
+                presentation,
+                min,
+                max,
+                default_value: definition.default_value.clone(),
+            })?;
+            let settings = date.settings();
+            Ok((
+                AttributeType::Date {
+                    presentation: settings.presentation,
+                    min: settings.min,
+                    max: settings.max,
+                },
+                settings.default_value,
+            ))
+        }
+        AttributeType::Integer { min, max } => {
+            let mut integer = IntegerType::default();
+            integer.load_settings(IntegerSettings {
+                min,
+                max,
+                default_value: definition.default_value.clone(),
+            })?;
+            let settings = integer.settings();
+            Ok((
+                AttributeType::Integer {
+                    min: settings.min,
+                    max: settings.max,
+                },
+                settings.default_value,
+            ))
+        }
+        AttributeType::Number {
+            precision,
+            min,
+            max,
+        } => {
+            let mut number = NumberType::default();
+            number.load_settings(NumberSettings {
+                precision,
+                min,
+                max,
+                default_value: definition.default_value.clone(),
+            })?;
+            let settings = number.settings();
+            Ok((
+                AttributeType::Number {
+                    precision: settings.precision,
+                    min: settings.min,
+                    max: settings.max,
+                },
+                settings.default_value,
+            ))
+        }
+        AttributeType::Currency {
+            currency,
+            format,
+            precision,
+        } => {
+            currency::validate_precision(precision)?;
+            let default_value = currency::normalize_value(precision, &definition.default_value)?;
+            Ok((
+                AttributeType::Currency {
+                    currency,
+                    format,
+                    precision,
+                },
+                default_value,
+            ))
+        }
+        AttributeType::Choice { choices } => {
+            let mut choice = ChoiceType::default();
+            choice.load_settings(ChoiceSettings {
+                choices,
+                default_value: definition.default_value.clone(),
+            })?;
+            let settings = choice.settings();
+            Ok((
+                AttributeType::Choice {
+                    choices: settings.choices,
+                },
+                settings.default_value,
+            ))
+        }
+    })()
+    .map_err(|reason| DefinitionRestorationError::InvalidDefinition { id, name, reason })?;
+    (definition.kind, definition.default_value) = restored;
+    Ok(definition)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CurrencyFormat {
     Symbol,
@@ -708,10 +916,284 @@ impl AttributeDefinition {
 #[cfg(test)]
 mod tests {
     use super::{
-        AttributeDefinition, AttributeDefinitions, AttributeType, CurrencyFormat, DefinitionError,
+        AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
+        DatePresentation, DefinitionError, DefinitionRestorationError,
     };
     use rust_decimal::Decimal;
     use std::str::FromStr;
+
+    const PERSISTED_ATTRIBUTE_ID: &str = "550e8400-e29b-41d4-a716-446655440000";
+
+    #[test]
+    fn attribute_id_parses_canonical_persisted_uuid() {
+        let id = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+
+        assert_eq!(id.to_string(), PERSISTED_ATTRIBUTE_ID);
+    }
+
+    #[test]
+    fn attribute_id_display_round_trips() {
+        let id = PERSISTED_ATTRIBUTE_ID.parse::<AttributeId>().unwrap();
+
+        assert_eq!(id.to_string().parse::<AttributeId>().unwrap(), id);
+    }
+
+    #[test]
+    fn attribute_id_rejects_invalid_uuid() {
+        assert!(AttributeId::from_persisted("not-a-uuid").is_err());
+        assert!("not-a-uuid".parse::<AttributeId>().is_err());
+    }
+
+    #[test]
+    fn attribute_id_persistence_does_not_reassign_identity() {
+        let first = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+        let second = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn persisted_definitions_restore_ids_order_and_canonical_values() {
+        let text_id = AttributeId::from_persisted("550e8400-e29b-41d4-a716-446655440000").unwrap();
+        let flag_id = AttributeId::from_persisted("550e8400-e29b-41d4-a716-446655440001").unwrap();
+        let definitions = AttributeDefinitions::from_persisted(vec![
+            AttributeDefinition {
+                id: text_id,
+                name: " Summary ".into(),
+                kind: AttributeType::Text {
+                    min_length: Some(1),
+                    max_length: Some(20),
+                },
+                visible: false,
+                default_value: String::new(),
+            },
+            AttributeDefinition {
+                id: flag_id,
+                name: "Complete".into(),
+                kind: AttributeType::YesNo,
+                visible: true,
+                default_value: " true ".into(),
+            },
+        ])
+        .unwrap();
+
+        assert_eq!(
+            definitions
+                .as_slice()
+                .iter()
+                .map(|definition| (definition.id, definition.name.as_str()))
+                .collect::<Vec<_>>(),
+            [(text_id, "Summary"), (flag_id, "Complete")]
+        );
+        assert!(!definitions.as_slice()[0].visible);
+        assert_eq!(
+            definitions.as_slice()[0].kind,
+            AttributeType::Text {
+                min_length: Some(1),
+                max_length: Some(20),
+            }
+        );
+        assert_eq!(definitions.as_slice()[0].default_value, "");
+        assert_eq!(definitions.as_slice()[1].default_value, "Yes");
+    }
+
+    #[test]
+    fn persisted_definition_restoration_rejects_invalid_definition_state() {
+        let id = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+        let valid = AttributeDefinition {
+            id,
+            name: "Score".into(),
+            kind: AttributeType::Integer {
+                min: Some(0),
+                max: Some(10),
+            },
+            visible: true,
+            default_value: "3".into(),
+        };
+        let invalid_settings = AttributeDefinition {
+            kind: AttributeType::Integer {
+                min: Some(10),
+                max: Some(0),
+            },
+            ..valid.clone()
+        };
+        let invalid_default = AttributeDefinition {
+            default_value: "11".into(),
+            ..valid.clone()
+        };
+
+        assert!(matches!(
+            AttributeDefinitions::from_persisted(vec![valid.clone(), valid.clone()]),
+            Err(DefinitionRestorationError::DuplicateId(found)) if found == id
+        ));
+        assert!(matches!(
+            AttributeDefinitions::from_persisted(vec![AttributeDefinition {
+                name: " ".into(),
+                ..valid.clone()
+            }]),
+            Err(DefinitionRestorationError::Definition(
+                DefinitionError::EmptyName
+            ))
+        ));
+        assert!(matches!(
+            AttributeDefinitions::from_persisted(vec![
+                valid.clone(),
+                AttributeDefinition {
+                    id: AttributeId::from_persisted(
+                        "550e8400-e29b-41d4-a716-446655440001"
+                    )
+                    .unwrap(),
+                    name: " Score ".into(),
+                    ..valid.clone()
+                },
+            ]),
+            Err(DefinitionRestorationError::Definition(
+                DefinitionError::DuplicateName(name)
+            )) if name == "Score"
+        ));
+        assert!(matches!(
+            AttributeDefinitions::from_persisted(vec![invalid_settings]),
+            Err(DefinitionRestorationError::InvalidDefinition { .. })
+        ));
+        assert!(matches!(
+            AttributeDefinitions::from_persisted(vec![invalid_default]),
+            Err(DefinitionRestorationError::InvalidDefinition { .. })
+        ));
+    }
+
+    #[test]
+    fn persisted_definition_restoration_validates_every_supported_kind() {
+        let id = AttributeId::from_persisted(PERSISTED_ATTRIBUTE_ID).unwrap();
+        let definition = |kind, default_value: &str| AttributeDefinition {
+            id,
+            name: "Value".into(),
+            kind,
+            visible: true,
+            default_value: default_value.to_owned(),
+        };
+        let valid = [
+            (
+                definition(
+                    AttributeType::Text {
+                        min_length: Some(1),
+                        max_length: Some(3),
+                    },
+                    "",
+                ),
+                "",
+            ),
+            (definition(AttributeType::yes_no(), " true "), "Yes"),
+            (
+                definition(
+                    AttributeType::Integer {
+                        min: Some(0),
+                        max: Some(10),
+                    },
+                    " 03 ",
+                ),
+                "3",
+            ),
+            (
+                definition(
+                    AttributeType::Number {
+                        precision: 2,
+                        min: Some(Decimal::ZERO),
+                        max: Some(Decimal::from(10)),
+                    },
+                    "1.235",
+                ),
+                "1.24",
+            ),
+            (
+                definition(
+                    AttributeType::Currency {
+                        currency: iso_currency::Currency::USD,
+                        format: CurrencyFormat::Symbol,
+                        precision: 2,
+                    },
+                    "1.005",
+                ),
+                "1.01",
+            ),
+            (
+                definition(
+                    AttributeType::Choice {
+                        choices: vec![" Open ".into(), "Done".into()],
+                    },
+                    " open ",
+                ),
+                "Open",
+            ),
+            (
+                definition(
+                    AttributeType::Date {
+                        presentation: DatePresentation::default(),
+                        min: Some("2024-01-01".into()),
+                        max: Some("2024-12-31".into()),
+                    },
+                    "2024-06-15",
+                ),
+                "2024-06-15",
+            ),
+        ];
+        for (candidate, expected_default) in valid {
+            let restored = AttributeDefinitions::from_persisted(vec![candidate]).unwrap();
+            assert_eq!(restored.as_slice()[0].default_value, expected_default);
+        }
+
+        let invalid = [
+            definition(
+                AttributeType::Text {
+                    min_length: Some(1),
+                    max_length: Some(3),
+                },
+                "x",
+            ),
+            definition(
+                AttributeType::Text {
+                    min_length: Some(2),
+                    max_length: Some(1),
+                },
+                "",
+            ),
+            definition(AttributeType::yes_no(), "maybe"),
+            definition(
+                AttributeType::Integer {
+                    min: Some(2),
+                    max: Some(1),
+                },
+                "",
+            ),
+            definition(
+                AttributeType::Number {
+                    precision: 10,
+                    min: None,
+                    max: None,
+                },
+                "",
+            ),
+            definition(
+                AttributeType::Currency {
+                    currency: iso_currency::Currency::USD,
+                    format: CurrencyFormat::Code,
+                    precision: 1,
+                },
+                "",
+            ),
+            definition(AttributeType::Choice { choices: vec![] }, ""),
+            definition(
+                AttributeType::Date {
+                    presentation: DatePresentation::Custom("MM/dd/yyyy".into()),
+                    min: None,
+                    max: None,
+                },
+                "",
+            ),
+        ];
+        for candidate in invalid {
+            assert!(AttributeDefinitions::from_persisted(vec![candidate]).is_err());
+        }
+    }
 
     #[test]
     fn text_defaults_are_cleared_when_definitions_are_replaced_or_retyped() {

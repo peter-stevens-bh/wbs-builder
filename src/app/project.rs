@@ -3,6 +3,7 @@
 use crate::model::{
     AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode, WorkBreakdownStructure,
 };
+use wbs_builder_core::persistence::ProjectCandidate;
 
 pub(super) enum Edit {
     Single {
@@ -21,6 +22,26 @@ pub(crate) struct ProjectState {
     pub(crate) wbs: Option<WorkBreakdownStructure>,
     pub(crate) definitions: AttributeDefinitions,
     pub(crate) undo_history: EditHistory,
+}
+
+impl ProjectState {
+    /// Captures complete committed project state without changing it.
+    pub(crate) fn native_document(&self) -> wbs_builder_core::persistence::NativeDocument {
+        wbs_builder_core::persistence::NativeDocument::snapshot(
+            &self.definitions,
+            self.wbs.as_ref(),
+        )
+    }
+
+    /// Atomically installs a validated native candidate and clears committed undo.
+    pub(crate) fn replace_native(&mut self, candidate: ProjectCandidate) {
+        let (definitions, wbs) = candidate.into_parts();
+        *self = Self {
+            wbs,
+            definitions,
+            undo_history: EditHistory::default(),
+        };
+    }
 }
 
 /// Defines project-level transactions and committed undo operations.
@@ -197,6 +218,10 @@ mod tests {
     use super::*;
     use crate::model::{HierarchyCode, WorkPackageSeed};
     use tree_struct::NodeBuilder;
+    use wbs_builder_core::persistence::{
+        AttributeDefinitionDocument, AttributeKindDocument, CURRENT_SCHEMA_VERSION, NativeDocument,
+        WorkPackageDocument,
+    };
 
     #[test]
     fn rejected_definition_update_preserves_project() {
@@ -212,6 +237,89 @@ mod tests {
         assert!(project.apply_definitions(changed, &[]).is_err());
         assert_eq!(project.wbs, old_wbs);
         assert_eq!(project.definitions, old_definitions);
+    }
+
+    #[test]
+    fn native_replacement_commits_all_supported_states_and_clears_undo() {
+        let code = HierarchyCode::parse("1").unwrap();
+        let mut project = ProjectState::default();
+        project
+            .import(
+                WorkBreakdownStructure::new(
+                    NodeBuilder::new(WorkPackageSeed::new(code.clone(), vec!["old".into()]))
+                        .build(),
+                    vec!["Name".into()],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        project
+            .save_edit(&Edit::Single {
+                code,
+                name: "Name".into(),
+                value: "edited".into(),
+            })
+            .unwrap();
+        assert!(project.can_undo());
+
+        let candidate = ProjectCandidate::try_from(native_document(true)).unwrap();
+        project.replace_native(candidate);
+        let populated = project.wbs.clone().expect("populated replacement");
+        assert_eq!(project.definitions, populated.definitions().clone());
+        assert_eq!(populated.attribute_names(), ["Complete"]);
+        assert!(!project.can_undo());
+
+        project.replace_native(ProjectCandidate::try_from(native_document(false)).unwrap());
+        assert!(project.wbs.is_none());
+        assert_eq!(project.definitions.as_slice().len(), 1);
+        assert!(!project.can_undo());
+
+        project.replace_native(
+            ProjectCandidate::try_from(NativeDocument {
+                schema_version: CURRENT_SCHEMA_VERSION,
+                attribute_definitions: vec![],
+                work_packages: vec![],
+            })
+            .unwrap(),
+        );
+        assert!(project.wbs.is_none());
+        assert!(project.definitions.as_slice().is_empty());
+        assert!(!project.can_undo());
+    }
+
+    #[test]
+    fn project_state_snapshot_uses_the_committed_definitions_and_preorder() {
+        let document = native_document(true);
+        let mut project = ProjectState::default();
+        project.replace_native(ProjectCandidate::try_from(document.clone()).unwrap());
+
+        assert_eq!(project.native_document(), document);
+    }
+
+    fn native_document(populated: bool) -> NativeDocument {
+        let id = "00000000-0000-4000-8000-000000000001";
+        NativeDocument {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            attribute_definitions: vec![AttributeDefinitionDocument {
+                id: id.into(),
+                name: "Complete".into(),
+                kind: AttributeKindDocument::YesNo {},
+                visible: true,
+                default_value: "No".into(),
+            }],
+            work_packages: if populated {
+                vec![WorkPackageDocument {
+                    id: "00000000-0000-4000-8000-000000000101".into(),
+                    hierarchy_code: "1".into(),
+                    attributes: vec![wbs_builder_core::persistence::AttributeValueDocument {
+                        definition_id: id.into(),
+                        value: "Yes".into(),
+                    }],
+                }]
+            } else {
+                vec![]
+            },
+        }
     }
 
     #[test]

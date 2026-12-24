@@ -1,6 +1,7 @@
 //! Tests application message routing, workspace behavior, and feature integration.
 
 use super::*;
+use crate::app::project::Project;
 use crate::app::workspace::import::ImportStatus;
 use crate::model::{AttributeType, HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
@@ -14,6 +15,680 @@ use crate::view::{Event as ViewEvent, org_chart};
 use iced::{Point, keyboard, mouse};
 
 mod date;
+
+fn native_open_bytes() -> Vec<u8> {
+    br#"{
+        "schema_version": 1,
+        "attribute_definitions": [{
+            "id": "00000000-0000-4000-8000-000000000001",
+            "kind": "yes_no",
+            "settings": {},
+            "name": "Complete",
+            "visible": true,
+            "default_value": "No"
+        }],
+        "work_packages": [{
+            "id": "00000000-0000-4000-8000-000000000101",
+            "hierarchy_code": "1",
+            "attributes": [{
+                "definition_id": "00000000-0000-4000-8000-000000000001",
+                "value": "Yes"
+            }]
+        }]
+    }"#
+    .to_vec()
+}
+
+#[test]
+fn valid_open_completion_commits_once_and_resets_dependent_ui() {
+    use crate::app::workspace::native_file::{
+        DecodedDocument, Event as NativeFileEvent, SelectedFile,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{NativeFileFormat, decode};
+
+    let mut app = attribute_app();
+    let code = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    app.workspace
+        .project
+        .save_edit(&project::Edit::Single {
+            code,
+            name: "Description".into(),
+            value: "edited before Open".into(),
+        })
+        .unwrap();
+    app.workspace.table.selected = Some(HierarchyCode::parse("1.2").unwrap());
+    app.workspace.attribute_error = Some("old error".into());
+    app.workspace.dialog_feedback = Some("old feedback");
+    assert!(app.workspace.can_undo());
+
+    let before = app.workspace.project.wbs.clone();
+    let request = {
+        let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+            CommandId::Open,
+        ))));
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Open,
+        )));
+        if app.workspace.native_file.open_prompt().is_some() {
+            let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                NativeFileEvent::DoNotSaveBeforeOpen,
+            )));
+        }
+        app.workspace
+            .native_file
+            .active_request()
+            .expect("File Open starts a tagged request")
+    };
+    let selected = SelectedFile::new(
+        native_open_bytes(),
+        PathBuf::from("replacement.json"),
+        NativeFileFormat::Json,
+    );
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::PickerCompleted(request, Ok(selected)),
+    )));
+    let document = decode(NativeFileFormat::Json, &native_open_bytes()).unwrap();
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Decoded(
+            request,
+            Ok(DecodedDocument {
+                document,
+                path: PathBuf::from("replacement.json"),
+                format: NativeFileFormat::Json,
+            }),
+        ),
+    )));
+
+    assert_ne!(app.workspace.project.wbs, before);
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute_names(),
+        ["Complete"]
+    );
+    assert_eq!(
+        app.workspace
+            .project
+            .definitions
+            .as_slice()
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Complete"]
+    );
+    assert_eq!(app.workspace.table.selected, None);
+    assert_eq!(app.workspace.table.context_menu, None);
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert_eq!(app.workspace.definitions_draft.as_ref().map(|_| ()), None);
+    assert_eq!(app.workspace.shell.menu.open_menu, None);
+    assert_eq!(app.workspace.attribute_error, None);
+    assert_eq!(app.workspace.dialog_feedback, None);
+    assert!(!app.workspace.can_undo());
+    assert_eq!(app.workspace.native_file.active_request(), None);
+    assert!(!app.workspace.native_file.dirty());
+}
+
+#[test]
+fn native_open_replaces_project_from_each_saved_format_with_exact_snapshot() {
+    use crate::app::workspace::native_file::{
+        DecodedDocument, Event as NativeFileEvent, SelectedFile,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{NativeFileFormat, decode, encode};
+
+    let expected = decode(NativeFileFormat::Json, &native_open_bytes()).unwrap();
+
+    for (format, extension) in [
+        (NativeFileFormat::Json, "json"),
+        (NativeFileFormat::Xml, "xml"),
+        (NativeFileFormat::Yaml, "yaml"),
+    ] {
+        let bytes = encode(format, &expected).unwrap();
+        let path = PathBuf::from(format!("roundtrip.{extension}"));
+        let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Open,
+        )));
+        let request = app.workspace.native_file.active_request().unwrap();
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::PickerCompleted(
+                request,
+                Ok(SelectedFile::new(bytes.clone(), path.clone(), format)),
+            ),
+        )));
+        let document = decode(format, &bytes).unwrap();
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Decoded(
+                request,
+                Ok(DecodedDocument {
+                    document,
+                    path: path.clone(),
+                    format,
+                }),
+            ),
+        )));
+
+        assert!(
+            app.workspace.native_file.error().is_none(),
+            "{format:?}: {:?}",
+            app.workspace.native_file.error()
+        );
+        assert_eq!(app.workspace.project.native_document(), expected);
+        assert_eq!(
+            app.workspace
+                .native_file
+                .association()
+                .unwrap()
+                .display_name(),
+            path.to_string_lossy()
+        );
+        assert!(!app.workspace.native_file.dirty());
+    }
+}
+
+#[test]
+fn open_cancel_read_and_parse_failures_preserve_project_and_undo() {
+    use crate::app::workspace::native_file::{Event as NativeFileEvent, SelectedFile};
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{NativeFileError, NativeFileFormat, decode};
+
+    for outcome in 0..3 {
+        let mut app = attribute_app();
+        let code = app
+            .workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .root()
+            .content
+            .hierarchy_code
+            .clone();
+        app.workspace
+            .project
+            .save_edit(&project::Edit::Single {
+                code,
+                name: "Description".into(),
+                value: "preserve this edit".into(),
+            })
+            .unwrap();
+        assert!(app.workspace.can_undo());
+        let project = app.workspace.project.wbs.clone();
+        let definitions = app.workspace.project.definitions.clone();
+        let import_status = app.workspace.import.status;
+        let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+            CommandId::Open,
+        ))));
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Open,
+        )));
+        if app.workspace.native_file.open_prompt().is_some() {
+            let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                NativeFileEvent::DoNotSaveBeforeOpen,
+            )));
+        }
+        let request = app.workspace.native_file.active_request().unwrap();
+        match outcome {
+            0 => {
+                let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                    NativeFileEvent::PickerCompleted(request, Err(NativeFileError::Cancelled)),
+                )));
+                assert!(app.workspace.native_file.error().is_none());
+            }
+            1 => {
+                let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                    NativeFileEvent::PickerCompleted(
+                        request,
+                        Err(NativeFileError::Io("could not read".into())),
+                    ),
+                )));
+                assert!(app.workspace.native_file.error().is_some());
+                let _ = app.update(Message::View(ViewEvent::NativeFile(
+                    NativeFileEvent::CloseError,
+                )));
+                assert!(app.workspace.native_file.error().is_none());
+            }
+            _ => {
+                let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                    NativeFileEvent::PickerCompleted(
+                        request,
+                        Ok(SelectedFile::new(
+                            b"not json".to_vec(),
+                            PathBuf::from("broken.json"),
+                            NativeFileFormat::Json,
+                        )),
+                    ),
+                )));
+                let error = decode(NativeFileFormat::Json, b"not json").unwrap_err();
+                let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+                    NativeFileEvent::Decoded(request, Err(error)),
+                )));
+                assert!(app.workspace.native_file.error().is_some());
+                let _ = app.update(Message::View(ViewEvent::NativeFile(
+                    NativeFileEvent::CloseError,
+                )));
+                assert!(app.workspace.native_file.error().is_none());
+            }
+        }
+        assert_eq!(app.workspace.project.wbs, project);
+        assert_eq!(app.workspace.project.definitions, definitions);
+        assert_eq!(app.workspace.import.status, import_status);
+        assert!(app.workspace.can_undo());
+    }
+}
+
+#[test]
+fn file_open_is_enabled_routed_and_guarded_by_existing_workflow_state() {
+    assert!(CommandId::Open.enabled());
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
+        MenuId::File,
+    ))));
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Open,
+    ))));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        crate::app::workspace::native_file::Event::Open,
+    )));
+    assert!(app.workspace.native_file.active_request().is_some());
+
+    for state in 0..3 {
+        let mut blocked = attribute_app();
+        match state {
+            0 => blocked.workspace.import.status = ImportStatus::Reading,
+            1 => blocked.workspace.shell.about_open = true,
+            _ => {
+                let _ = blocked.update(Message::View(ViewEvent::OpenAddAttribute));
+            }
+        }
+
+        let _ = blocked.update(Message::View(ViewEvent::Action(Action::Execute(
+            CommandId::Open,
+        ))));
+        let _ = blocked.update(Message::Workspace(workspace::Message::NativeFile(
+            crate::app::workspace::native_file::Event::Open,
+        )));
+        assert!(blocked.workspace.native_file.active_request().is_none());
+    }
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn file_save_routes_existing_unnamed_and_save_as_destinations_explicitly() {
+    use crate::app::workspace::native_file::{Event as NativeFileEvent, SaveStart};
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    assert!(CommandId::Save.enabled());
+    assert!(CommandId::SaveAs.enabled());
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+
+    app.workspace
+        .native_file
+        .associate_for_test(PathBuf::from("existing.json"), NativeFileFormat::Json);
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Save,
+    ))));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Save,
+    )));
+    assert!(matches!(
+        app.workspace.native_file.active_save_start(),
+        Some(SaveStart::Existing(_))
+    ));
+    app.workspace.native_file.cancel_active_for_test();
+
+    let mut unnamed = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = unnamed.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Save,
+    ))));
+    let _ = unnamed.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Save,
+    )));
+    assert_eq!(
+        unnamed.workspace.native_file.active_save_start(),
+        Some(&SaveStart::SelectDestination)
+    );
+    unnamed.workspace.native_file.cancel_active_for_test();
+
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::SaveAs,
+    ))));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveAs,
+    )));
+    assert_eq!(
+        app.workspace.native_file.active_save_start(),
+        Some(&SaveStart::SelectDestination)
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn save_failures_preserve_project_association_and_dirty_state_with_feedback() {
+    use crate::app::workspace::native_file::{
+        Event as NativeFileEvent, SaveCompletion, SaveIntent,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{NativeFileError, NativeFileFormat};
+
+    let mut app = attribute_app();
+    let project = app.workspace.project.wbs.clone();
+    let definitions = app.workspace.project.definitions.clone();
+    app.workspace
+        .native_file
+        .associate_for_test(PathBuf::from("before.yaml"), NativeFileFormat::Yaml);
+    app.workspace.native_file.set_dirty_for_test();
+    let before = app.workspace.native_file.association().unwrap().clone();
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::SaveAs)
+        .unwrap()
+        .0;
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(
+            request,
+            SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+        ),
+    )));
+
+    assert_eq!(app.workspace.project.wbs, project);
+    assert_eq!(app.workspace.project.definitions, definitions);
+    assert_eq!(app.workspace.native_file.association(), Some(&before));
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.error_is_save());
+    assert!(
+        app.workspace
+            .native_file
+            .error()
+            .unwrap()
+            .contains("disk full")
+    );
+}
+
+#[test]
+fn active_open_blocks_concurrent_project_edit_import_and_undo() {
+    use crate::app::workspace::native_file::Event as NativeFileEvent;
+
+    let mut app = attribute_app();
+    let code = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    app.workspace
+        .project
+        .save_edit(&project::Edit::Single {
+            code,
+            name: "Description".into(),
+            value: "edited before Open".into(),
+        })
+        .unwrap();
+    let project = app.workspace.project.wbs.clone();
+    let definitions = app.workspace.project.definitions.clone();
+    let import_status = app.workspace.import.status;
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Open,
+    )));
+    if app.workspace.native_file.open_prompt().is_some() {
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::DoNotSaveBeforeOpen,
+        )));
+    }
+    assert!(app.workspace.native_file.is_active());
+    let _ = app.update(Message::Workspace(workspace::Message::Undo));
+    let _ = app.update(Message::Workspace(workspace::Message::OpenImport));
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+
+    assert!(app.workspace.native_file.is_active());
+    assert_eq!(app.workspace.import.status, import_status);
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(app.workspace.project.can_undo());
+    assert_eq!(app.workspace.project.wbs, project);
+    assert_eq!(app.workspace.project.definitions, definitions);
+}
+
+#[test]
+fn committed_edit_makes_open_prompt_before_picker_and_escape_cancels() {
+    let mut app = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("Unsaved change".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+
+    assert!(app.workspace.native_file.dirty());
+    let prompt_focus = app.update(Message::Workspace(workspace::Message::NativeFile(
+        crate::app::workspace::native_file::Event::Open,
+    )));
+    assert!(prompt_focus.units() >= 2);
+    assert_eq!(
+        app.workspace.native_file.open_prompt(),
+        Some(crate::app::workspace::native_file::OpenPrompt::SaveBeforeOpen)
+    );
+    assert!(app.workspace.native_file.active_request().is_none());
+
+    let escape = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::default(),
+    );
+    assert!(escape.units() >= 1);
+    assert!(app.workspace.native_file.open_prompt().is_none());
+    assert!(app.workspace.native_file.dirty());
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        crate::app::workspace::native_file::Event::Open,
+    )));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        crate::app::workspace::native_file::Event::DoNotSaveBeforeOpen,
+    )));
+    assert!(app.workspace.native_file.active_request().is_some());
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn edit_insert_undo_import_and_verified_save_update_dirty_at_commit_boundaries() {
+    use crate::app::workspace::native_file::{FileAssociation, SaveCompletion, SaveIntent};
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    let mut app = attribute_app();
+    assert!(app.workspace.native_file.dirty());
+    app.workspace
+        .native_file
+        .associate_for_test(PathBuf::from("imported.xlsx"), NativeFileFormat::Json);
+    let replacement = app.workspace.project.wbs.clone().unwrap();
+    app.workspace.apply_imported_wbs(replacement).unwrap();
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.association().is_none());
+
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::SaveAs)
+        .unwrap()
+        .0;
+    let saved = FileAssociation::native(PathBuf::from("saved.json"), NativeFileFormat::Json);
+    app.workspace
+        .native_file
+        .save_completed(request, SaveCompletion::Verified(saved))
+        .unwrap();
+    assert!(!app.workspace.native_file.dirty());
+
+    app.workspace.table.selected = Some(HierarchyCode::parse("1.2").unwrap());
+    Workspace::insert_row(&mut app.workspace, true).unwrap();
+    assert!(app.workspace.native_file.dirty());
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::Save)
+        .unwrap()
+        .0;
+    app.workspace
+        .native_file
+        .save_completed(
+            request,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("saved.json"),
+                NativeFileFormat::Json,
+            )),
+        )
+        .unwrap();
+    assert!(!app.workspace.native_file.dirty());
+
+    let root = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    app.workspace.set_attribute_editor(AttributeEditor {
+        target: AttributeTarget::Existing {
+            code: root,
+            name: "Abstract".into(),
+        },
+        value: "Changed for undo".into(),
+    });
+    let _ = app.workspace.save_attribute();
+    assert!(app.workspace.native_file.dirty());
+    let request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::Save)
+        .unwrap()
+        .0;
+    app.workspace
+        .native_file
+        .save_completed(
+            request,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("saved.json"),
+                NativeFileFormat::Json,
+            )),
+        )
+        .unwrap();
+    assert!(Workspace::undo(&mut app.workspace).unwrap());
+    assert!(app.workspace.native_file.dirty());
+}
+
+#[test]
+fn invalid_inline_draft_blocks_open_and_save_without_being_discarded() {
+    let mut app = attribute_app();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Insert,
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Name(2, "Count".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(2, AttributeType::integer()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Count"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("not a boolean".into()),
+    )));
+
+    for event in [
+        crate::app::workspace::native_file::Event::Open,
+        crate::app::workspace::native_file::Event::Save,
+    ] {
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(event)));
+        assert!(app.workspace.value_editor.draft.is_some());
+        assert!(app.workspace.native_file.active_request().is_none());
+        assert!(app.workspace.native_file.open_prompt().is_none());
+        assert!(app.workspace.native_file.dirty());
+    }
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn stale_completions_do_not_cross_dirty_save_open_prompts() {
+    use crate::app::workspace::native_file::{
+        Event as NativeFileEvent, FileAssociation, SaveCompletion,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    let mut app = attribute_app();
+    app.workspace.native_file.set_dirty_for_test();
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Open,
+    )));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveBeforeOpen,
+    )));
+    let request = app.workspace.native_file.active_request().unwrap();
+    let stale = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(
+            request + 1,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("stale.json"),
+                NativeFileFormat::Json,
+            )),
+        ),
+    )));
+    assert_eq!(stale.units(), 0);
+    assert!(app.workspace.native_file.open_prompt().is_none());
+    assert!(app.workspace.native_file.dirty());
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(
+            request,
+            SaveCompletion::Verified(FileAssociation::native(
+                PathBuf::from("saved.json"),
+                NativeFileFormat::Json,
+            )),
+        ),
+    )));
+    assert_eq!(
+        app.workspace.native_file.open_prompt(),
+        Some(crate::app::workspace::native_file::OpenPrompt::ContinueAfterSave)
+    );
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(request, SaveCompletion::Cancelled),
+    )));
+    assert_eq!(
+        app.workspace.native_file.open_prompt(),
+        Some(crate::app::workspace::native_file::OpenPrompt::ContinueAfterSave)
+    );
+}
 
 #[test]
 fn empty_definitions_open_on_both_routes_as_one_unpersisted_draft() {
@@ -4053,7 +4728,7 @@ fn arrow_navigation_wraps_labels_and_commands() {
     reduce(&mut state, Action::MoveCommand(true));
     assert_eq!(
         state.menu.focused_target,
-        Some(FocusTarget::Command(CommandId::Save))
+        Some(FocusTarget::Command(CommandId::SaveAs))
     );
     reduce(&mut state, Action::MoveCommand(false));
     assert_eq!(

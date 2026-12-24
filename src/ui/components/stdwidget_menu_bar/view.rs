@@ -13,6 +13,7 @@ use iced::{Color, color};
 const BRAND_WIDTH: f32 = 196.0;
 pub(crate) const CHECKMARK: &str = "\u{f00c}";
 pub(crate) const EDIT_MENU_ID: &str = "edit-menu";
+pub(crate) const FILE_MENU_ID: &str = "file-menu";
 
 /// Builds the menu bar from its state and layout dimensions.
 pub(crate) fn menu_bar(
@@ -67,7 +68,13 @@ fn menu_buttons(state: ViewState, menu_width: f32) -> iced::widget::Row<'static,
                 .padding([9, 12])
                 .style(move |_, status| menu_bar_style(status, focused, open))
                 .on_press(Event::Action(Action::Toggle(menu)));
-            let button = if menu == MenuId::Edit {
+            let button = if menu == MenuId::File {
+                crate::ui::components::stdwidget_dialog::focusable_control_with_id(
+                    button.into(),
+                    Event::Action(Action::Toggle(menu)),
+                    Some(iced::widget::Id::new(FILE_MENU_ID)),
+                )
+            } else if menu == MenuId::Edit {
                 crate::ui::components::stdwidget_dialog::focusable_control_with_id(
                     button.into(),
                     Event::Action(Action::Toggle(menu)),

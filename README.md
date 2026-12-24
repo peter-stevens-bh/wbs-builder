@@ -1,8 +1,9 @@
 # WBS Builder
 
 A Rust 2024 / Iced application with a dark workspace and a File, Edit, View, Help menu
-bar. Import Excel work breakdowns, edit custom attributes, and switch between a grid
-and an org chart on Windows or WebAssembly. No sign-in, project file, or backend is needed.
+bar. Open and save complete JSON, XML, and YAML WBS projects; import Excel work
+breakdowns; edit custom attributes; and switch between a grid and an org chart on
+Windows or WebAssembly. No sign-in or backend is needed.
 
 ## Prerequisites
 
@@ -56,7 +57,19 @@ horizontal resize indicator over the drag target. Header and cells stay
 aligned. Widths survive view switching and
 attribute additions; successful imports reset them, while failed imports preserve them.
 
-## Import a Work Breakdown
+## Open, Save, and Import
+
+Choose **File > Open** to replace the current project with a validated JSON
+(`.json`), XML (`.xml`), YAML (`.yaml`), or YML (`.yml`) WBS file. Native files
+preserve definitions, values, UUIDs, hierarchy order, settings, visibility, and
+defaults. The complete file is validated before the current project changes.
+
+Choose **File > Save** to write to the current native-file association, or
+**File > Save As** to select a native format and destination. An unnamed project
+uses Save As. Browser downloads are reported as handed off rather than verified
+unless the File System Access API confirms the write. Opening another file while
+the current project has unsaved committed changes requires Save, Don't Save, or
+Cancel; after a verified Save, explicitly continue opening or stop after saving.
 
 Choose **File > Import** and select an Excel `.xls` or `.xlsx` workbook containing one worksheet.
 The worksheet requires a hierarchy-code header; all other columns are optional attributes
@@ -65,8 +78,9 @@ The shortest code is the single root, which may have multiple segments (for exam
 Every other code must have its immediate parent in the worksheet: for example, `1.2.1` is a child of `1.2`.
 Codes must be unique and contain positive dot-separated integers.
 Enter hierarchy codes as text in Excel to preserve segments such as `1.10`.
-Imported work packages and attribute edits are kept in memory; workbook export and
-persistence are not yet available.
+Excel Import remains separate from native Open and Save; a workbook import is
+not a native-file association. Workbooks may be imported, but workbook export is
+not available.
 
 Date definitions support locale-aware short, medium (the default), long, and
 custom Gregorian presentation. Custom patterns use lowercase `d`, `dd`, `mm`,

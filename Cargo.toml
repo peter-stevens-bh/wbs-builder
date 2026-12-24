@@ -8,7 +8,7 @@ name = "wbs_builder_core"
 
 [dependencies]
 iced = { version = "0.14", default-features = false, features = ["debug", "advanced", "wgpu", "webgl", "fira-sans", "tokio", "image-without-codecs"] }
-serde = "1.0.229"
+serde = { version = "1.0.229", features = ["derive"] }
 calamine = "0.40.0"
 js-sys = "0.3.107"
 strong_id = {version="0.4.0", features=["uuid"]}
@@ -26,6 +26,9 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock", "s
 icu_datetime = "2.1"
 icu_calendar = "2.1"
 writeable = "0.6"
+serde_json = "1.0.157"
+quick-xml = { version = "0.42.0", features = ["serialize"] }
+serde_yaml = "0.9.34"
 
 [build-dependencies]
 winresource = "0.1.34"
@@ -41,4 +44,4 @@ wasm-bindgen = "0.2.130"
 web-sys = { version = "0.3.107", features = ["Window", "EventTarget", "KeyboardEvent", "Event", "Element"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
+windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_Storage_FileSystem"] }

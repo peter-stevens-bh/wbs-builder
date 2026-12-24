@@ -77,8 +77,125 @@
     }
   }
 
+  function selectNative(input, createReader, onBytes, onCancel, onError) {
+    let settled = false;
+    function finish(callback, ...values) {
+      if (settled) return;
+      settled = true;
+      input.onchange = null;
+      input.oncancel = null;
+      callback(...values);
+    }
+
+    input.value = "";
+    input.oncancel = () => finish(onCancel);
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (!file) {
+        finish(onCancel);
+        return;
+      }
+      if (!/\.(json|xml|yaml|yml)$/i.test(file.name)) {
+        finish(onError, "Unsupported file. Select a .json, .xml, .yaml, or .yml WBS file.");
+        return;
+      }
+      try {
+        const reader = createReader();
+        reader.onload = () => finish(onBytes, new Uint8Array(reader.result), file.name);
+        reader.onerror = () => finish(onError, "The selected file could not be read.");
+        reader.onabort = () => finish(onError, "The selected file could not be read.");
+        reader.readAsArrayBuffer(file);
+      } catch (error) {
+        finish(onError, `The selected file could not be read: ${error}`);
+      }
+    };
+    try {
+      input.click();
+    } catch (error) {
+      finish(onError, `The Open picker could not be opened: ${error}`);
+    }
+  }
+
+  function formatForName(name) {
+    if (/\.json$/i.test(name)) return "json";
+    if (/\.xml$/i.test(name)) return "xml";
+    if (/\.(yaml|yml)$/i.test(name)) return "yaml";
+    return null;
+  }
+
+  function mimeForFormat(format) {
+    return {
+      json: "application/json",
+      xml: "application/xml",
+      yaml: "application/yaml",
+    }[format] || "application/octet-stream";
+  }
+
+  async function saveWithHandle(handle, bytes, token, name, format) {
+    const writable = await handle.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+    return { token, name, format, outcome: "verified" };
+  }
+
+  async function saveWithPicker(
+    showPicker,
+    encodings,
+    suggestedName,
+    nextToken,
+    retainHandle = () => {},
+  ) {
+    const name = formatForName(suggestedName)
+      ? suggestedName
+      : `${suggestedName.replace(/\.[^.\\/]+$/, "")}.json`;
+    const handle = await showPicker({
+      suggestedName: name,
+      types: [
+        { description: "JSON WBS file", accept: { "application/json": [".json"] } },
+        { description: "XML WBS file", accept: { "application/xml": [".xml"] } },
+        {
+          description: "YAML WBS file",
+          accept: { "application/yaml": [".yaml", ".yml"] },
+        },
+      ],
+      excludeAcceptAllOption: true,
+    });
+    const format = formatForName(handle.name);
+    if (format === null) throw new Error(`Unsupported save name: ${handle.name}`);
+    const token = nextToken();
+    const result = await saveWithHandle(handle, encodings[format], token, handle.name, format);
+    retainHandle(token, handle);
+    return result;
+  }
+
+  function handoffBlob(environment, bytes, filename, format) {
+    const blob = new environment.Blob([bytes], { type: mimeForFormat(format) });
+    const url = environment.URL.createObjectURL(blob);
+    const link = environment.document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    if (environment.document.body) environment.document.body.appendChild(link);
+    link.click();
+    if (link.remove) link.remove();
+    environment.setTimeout(() => environment.URL.revokeObjectURL(url), 0);
+    return { outcome: "handed-off" };
+  }
+
+  function fileSystemAccessAvailable(host) {
+    return typeof host.showSaveFilePicker === "function";
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { createController, suppressCanvasContextMenu, selectWorkbook };
+    module.exports = {
+      createController,
+      suppressCanvasContextMenu,
+      selectNative,
+      selectWorkbook,
+      handoffBlob,
+      saveWithHandle,
+      saveWithPicker,
+      fileSystemAccessAvailable,
+    };
   }
 
   if (typeof window === "undefined") return;
@@ -87,6 +204,59 @@
 
   window.wbsSelectFile = (onBytes, onError) => {
     selectWorkbook(document.getElementById("wbs-file-input"), () => new FileReader(), onBytes, onError);
+  };
+  window.wbsSelectNativeFile = (onBytes, onCancel, onError) => {
+    selectNative(
+      document.getElementById("wbs-native-file-input"),
+      () => new FileReader(),
+      onBytes,
+      onCancel,
+      onError,
+    );
+  };
+  const writableHandles = new Map();
+  let nextWritableHandle = 0;
+  function reportSaveFailure(error, onCancel, onError) {
+    if (error && error.name === "AbortError") onCancel();
+    else onError(error && error.message ? error.message : "The file could not be saved.");
+  }
+  window.wbsSupportsFileSystemAccess = () => fileSystemAccessAvailable(window);
+  window.wbsSaveNativeFile = (token, bytes, name, format, onVerified, onCancel, onError) => {
+    const handle = writableHandles.get(token);
+    if (!handle) {
+      onError("The previous browser file handle is no longer available. Use Save As.");
+      return;
+    }
+    saveWithHandle(handle, bytes, token, name, format)
+      .then(result => onVerified(result.token, result.name, result.format))
+      .catch(error => reportSaveFailure(error, onCancel, onError));
+  };
+  window.wbsSaveNativeFileAs = (
+    json,
+    xml,
+    yaml,
+    suggestedName,
+    onVerified,
+    onCancel,
+    onError,
+  ) => {
+    saveWithPicker(
+      options => window.showSaveFilePicker(options),
+      { json, xml, yaml },
+      suggestedName,
+      () => `wbs-file-${++nextWritableHandle}`,
+      (token, handle) => writableHandles.set(token, handle),
+    )
+      .then(result => onVerified(result.token, result.name, result.format))
+      .catch(error => reportSaveFailure(error, onCancel, onError));
+  };
+  window.wbsHandoffNativeFile = (bytes, name, format, onHandedOff, onError) => {
+    try {
+      handoffBlob(window, bytes, name, format);
+      onHandedOff();
+    } catch (error) {
+      onError(error && error.message ? error.message : "The download could not be started.");
+    }
   };
 
   const status = document.getElementById("boot-status");

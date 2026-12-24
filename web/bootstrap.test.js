@@ -1,6 +1,14 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createController, suppressCanvasContextMenu, selectWorkbook } = require("./bootstrap.js");
+const {
+  createController,
+  suppressCanvasContextMenu,
+  selectNative,
+  selectWorkbook,
+  handoffBlob,
+  saveWithHandle,
+  saveWithPicker,
+} = require("./bootstrap.js");
 
 test("workbook picker reports cancellation and ignores late events", () => {
   const input = { value: "old", files: [], click() {} };
@@ -42,6 +50,222 @@ test("workbook picker rejects unsupported files and picker failures", () => {
   input.click = () => { throw new Error("blocked"); };
   selectWorkbook(input, () => assert.fail(), () => assert.fail(), error => errors.push(error));
   assert.match(errors[1], /could not be opened.*blocked/);
+});
+
+test("native picker accepts supported extensions and returns name with bytes", () => {
+  for (const name of ["project.json", "project.XML", "project.YaMl", "PROJECT.YML"]) {
+    const input = { value: "", files: [{ name }], click() {} };
+    const reader = { result: new Uint8Array([1, 2]).buffer, readAsArrayBuffer() {} };
+    const results = [];
+    selectNative(
+      input,
+      () => reader,
+      (bytes, selectedName) => results.push([[...bytes], selectedName]),
+      () => assert.fail("unexpected cancellation"),
+      error => assert.fail(error),
+    );
+    input.onchange();
+    reader.onload();
+    assert.deepEqual(results, [[[1, 2], name]]);
+  }
+});
+
+test("native picker reports cancellation once and ignores later reader events", () => {
+  const input = { value: "", files: [], click() {} };
+  const results = [];
+  selectNative(input, () => assert.fail(), () => assert.fail(), () => results.push("cancel"), error => results.push(error));
+  const change = input.onchange;
+  input.oncancel();
+  change();
+  assert.deepEqual(results, ["cancel"]);
+  assert.equal(input.onchange, null);
+  assert.equal(input.oncancel, null);
+});
+
+test("native picker rejects workbook files and isolates separate requests", () => {
+  const input = { value: "", files: [{ name: "workbook.xlsx" }], click() {} };
+  const first = [];
+  selectNative(input, () => assert.fail(), () => assert.fail(), () => assert.fail(), error => first.push(error));
+  input.onchange();
+  assert.match(first[0], /Unsupported file/);
+
+  const second = [];
+  input.files = [];
+  selectNative(input, () => assert.fail(), () => assert.fail(), () => second.push("cancel"), error => second.push(error));
+  input.oncancel();
+  assert.deepEqual(second, ["cancel"]);
+});
+
+test("FSA writes verify only after close and retain the writable handle token", async () => {
+  const events = [];
+  const handle = { createWritable: async () => ({
+    write: async bytes => events.push(["write", [...bytes]]),
+    close: async () => events.push(["close"]),
+  }) };
+
+  const result = await saveWithHandle(
+    handle,
+    new Uint8Array([1, 2, 3]),
+    "token-7",
+    "plan.json",
+    "json",
+  );
+
+  assert.deepEqual(events, [["write", [1, 2, 3]], ["close"]]);
+  assert.deepEqual(result, {
+    token: "token-7",
+    name: "plan.json",
+    format: "json",
+    outcome: "verified",
+  });
+});
+
+test("native picker bytes round trip through a verified browser handle save", async () => {
+  const input = { value: "", files: [{ name: "roundtrip.json" }], click() {} };
+  const source = new Uint8Array([1, 2, 3, 4]);
+  const reader = { result: source.buffer, readAsArrayBuffer() {} };
+  const selected = await new Promise((resolve, reject) => {
+    selectNative(input, () => reader, (_bytes, name) => resolve({ bytes: _bytes, name }), reject, reject);
+    input.onchange();
+    reader.onload();
+  });
+  const writes = [];
+  const handle = { createWritable: async () => ({
+    write: async bytes => writes.push([...bytes]),
+    close: async () => {},
+  }) };
+
+  const saved = await saveWithHandle(
+    handle,
+    selected.bytes,
+    "roundtrip-token",
+    selected.name,
+    "json",
+  );
+
+  assert.deepEqual(writes, [[1, 2, 3, 4]]);
+  assert.deepEqual(saved, {
+    token: "roundtrip-token",
+    name: "roundtrip.json",
+    format: "json",
+    outcome: "verified",
+  });
+});
+
+test("FSA Save As chooses bytes by extension and classifies cancel and failure", async () => {
+  const encodings = {
+    json: new Uint8Array([1]),
+    xml: new Uint8Array([2]),
+    yaml: new Uint8Array([3]),
+  };
+  const handles = [];
+  const createHandle = (name, fail = false) => ({
+    name,
+    async createWritable() {
+      return {
+        async write(bytes) {
+          if (fail) throw new Error("permission denied");
+          handles.push([...bytes]);
+        },
+        async close() {},
+      };
+    },
+  });
+  const shown = [];
+  const selected = await saveWithPicker(
+    options => {
+      shown.push(options);
+      return Promise.resolve(createHandle("picked.XML"));
+    },
+    encodings,
+    "plan",
+    () => "new-token",
+  );
+  assert.deepEqual(selected, {
+    token: "new-token",
+    name: "picked.XML",
+    format: "xml",
+    outcome: "verified",
+  });
+  assert.deepEqual(handles, [[2]]);
+  assert.match(shown[0].suggestedName, /\.json$/);
+  const yamlShown = [];
+  await saveWithPicker(
+    options => {
+      yamlShown.push(options);
+      return Promise.resolve(createHandle("picked.yml"));
+    },
+    encodings,
+    "existing.xml",
+    () => "yaml-token",
+  );
+  assert.equal(yamlShown[0].suggestedName, "existing.xml");
+
+  const cancelled = await saveWithPicker(
+    () => Promise.reject(Object.assign(new Error("cancel"), { name: "AbortError" })),
+    encodings,
+    "plan",
+    () => "unused",
+  ).catch(error => error);
+  assert.equal(cancelled.name, "AbortError");
+
+  await assert.rejects(
+    saveWithPicker(
+      () => Promise.resolve(createHandle("picked.json", true)),
+      encodings,
+      "plan",
+      () => "token",
+    ),
+    /permission denied/,
+  );
+});
+
+test("Blob handoff is explicit and leaves persistence verification unclaimed", () => {
+  const events = [];
+  const links = [];
+  const environment = {
+    Blob: class {
+      constructor(parts, options) {
+        events.push(["blob", [...parts[0]], options.type]);
+      }
+    },
+    URL: {
+      createObjectURL(blob) {
+        events.push(["create", blob.constructor.name]);
+        return "blob:test";
+      },
+      revokeObjectURL(url) {
+        events.push(["revoke", url]);
+      },
+    },
+    document: {
+      createElement(tag) {
+        assert.equal(tag, "a");
+        const link = {
+          click() { events.push(["click", this.download]); },
+          remove() { events.push(["remove"]); },
+        };
+        links.push(link);
+        return link;
+      },
+    },
+    setTimeout(callback) {
+      events.push(["timer"]);
+      callback();
+    },
+  };
+
+  const result = handoffBlob(
+    environment,
+    new Uint8Array([4, 5]),
+    "plan.yaml",
+    "yaml",
+  );
+
+  assert.equal(links[0].download, "plan.yaml");
+  assert.deepEqual(result, { outcome: "handed-off" });
+  assert(events.some(event => event[0] === "click"));
+  assert(events.some(event => event[0] === "revoke"));
 });
 
 test("late reader completion cannot call back into a later picker request", () => {
