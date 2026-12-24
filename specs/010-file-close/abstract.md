@@ -6,7 +6,7 @@
 
 **Feature Branch**: `010-file-close`
 
-**Status**: Planned
+**Status**: Ready for Implementation
 
 **Spec**: [spec.md](./spec.md)
 
@@ -20,7 +20,7 @@ reset. The application stays open.
 - [x] Requirements agreed
 - [x] Specification clarified
 - [x] Plan created
-- [ ] Tasks created
+- [x] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -49,8 +49,10 @@ reset. The application stays open.
 | UX behavior | Existing Save prompt/modal/focus patterns are reused; Don't Save opens a Yes/No discard confirmation; Escape and verified-save behavior are explicit. | pass |
 | Architecture | Existing `native_file::State` owns prompts and pending Save; workspace owns one atomic reset and preserves stale-request identity. | pass |
 | Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [close-workflow.md](./contracts/close-workflow.md), and [quickstart.md](./quickstart.md) are complete with no unresolved decisions. | pass |
+| Tasks created | [tasks.md](./tasks.md) provides 23 dependency-ordered tasks for the single P1 story, with tests first and explicit automated/manual verification. | pass |
 
-**Next Gate**: Generate dependency-ordered test-first tasks.
+**Next Gate**: Implement T001-T004 as the first independently testable Close
+state-machine increment.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
