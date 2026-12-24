@@ -9,7 +9,9 @@ use crate::ui::WindowControl;
 use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_value_editor::{self as value_editor, Event as ValueEvent};
 use crate::ui::components::stdwidget_wbs_table as wbs_table;
-use crate::ui::components::stdwidget_wbs_table::{ContextMenuEvent, Event as TableEvent};
+use crate::ui::components::stdwidget_wbs_table::{
+    ContextMenuEvent, Event as TableEvent, RowMenuAction,
+};
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use crate::view::{Event as ViewEvent, org_chart};
 use iced::{Point, keyboard, mouse};
@@ -2384,6 +2386,121 @@ fn root_and_nonfinal_inline_enter_save_without_inserting() {
 }
 
 #[test]
+fn row_menu_keyboard_opens_selected_row_and_routes_sibling_after() {
+    let mut app = row_insertion_app();
+    let target = HierarchyCode::parse("1.2").unwrap();
+    app.workspace.table.selected = Some(target.clone());
+
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::F10),
+        keyboard::Modifiers::SHIFT,
+    );
+    assert!(app.workspace.table.context_menu.is_some());
+    assert_eq!(
+        app.workspace.table.row_menu_action(),
+        Some(RowMenuAction::AddSiblingBefore)
+    );
+
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+        keyboard::Modifiers::empty(),
+    );
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+
+    let inserted = HierarchyCode::parse("1.3").unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(wbs.attribute(&target, "Name"), Some("Last"));
+    assert_eq!(wbs.attribute(&inserted, "Name"), Some(""));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&inserted));
+    assert!(app.workspace.table.context_menu.is_none());
+    assert!(app.workspace.native_file.dirty());
+}
+
+#[test]
+fn context_menu_route_inserts_sibling_before_selected_target() {
+    let mut app = row_insertion_app();
+    let target = HierarchyCode::parse("1.2").unwrap();
+    move_pointer(&mut app, Point::new(200.0, 150.0));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
+        package_id(&app, &target),
+    ))));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&target));
+
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
+        ContextMenuEvent::Activate(RowMenuAction::AddSiblingBefore),
+    ))));
+
+    let inserted = HierarchyCode::parse("1.2").unwrap();
+    let moved = HierarchyCode::parse("1.3").unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(wbs.attribute(&inserted, "Name"), Some(""));
+    assert_eq!(wbs.attribute(&moved, "Name"), Some("Last"));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&inserted));
+}
+
+#[test]
+fn root_row_menu_disables_sibling_actions_and_keyboard_skips_them() {
+    let mut app = attribute_app();
+    let root = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    move_pointer(&mut app, Point::new(180.0, 130.0));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
+        package_id(&app, &root),
+    ))));
+
+    assert!(app.workspace.table.row_menu_target_is_root());
+    assert_eq!(
+        app.workspace.table.row_menu_action(),
+        Some(RowMenuAction::NewParent)
+    );
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(
+        app.workspace.table.row_menu_action(),
+        Some(RowMenuAction::AddChild)
+    );
+
+    let before = app.workspace.project.wbs.clone();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
+        ContextMenuEvent::Activate(RowMenuAction::AddSiblingBefore),
+    ))));
+    assert_eq!(app.workspace.project.wbs, before);
+    assert!(app.workspace.table.context_menu.is_some());
+}
+
+#[test]
+fn row_menu_shortcut_without_selection_and_stale_action_are_noops() {
+    let mut app = row_insertion_app();
+    let before = app.workspace.project.wbs.clone();
+    app.workspace.table.selected = None;
+
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ContextMenu),
+        keyboard::Modifiers::empty(),
+    );
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
+        ContextMenuEvent::Activate(RowMenuAction::AddSiblingAfter),
+    ))));
+
+    assert_eq!(app.workspace.project.wbs, before);
+    assert!(app.workspace.table.context_menu.is_none());
+    assert!(app.workspace.attribute_error.is_none());
+}
+
+#[test]
 fn import_replaces_package_ids_only_after_success() {
     let mut app = attribute_app();
     let original = app
@@ -2916,7 +3033,7 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
     ))));
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&root));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
-        ContextMenuEvent::InsertParent,
+        ContextMenuEvent::Activate(RowMenuAction::NewParent),
     ))));
     assert!(app.workspace.value_editor.draft.is_none());
     assert!(app.workspace.table.context_menu.is_none());
@@ -2962,7 +3079,7 @@ fn adding_first_child_selects_it_and_remaps_previous_undo() {
         package_id(&app, &root),
     ))));
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
-        ContextMenuEvent::InsertChild,
+        ContextMenuEvent::Activate(RowMenuAction::AddChild),
     ))));
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&old_child));
     assert_eq!(
@@ -3005,7 +3122,7 @@ fn failed_insertion_preserves_pending_draft_tree_and_history() {
     app.workspace.table.selected = Some(HierarchyCode::parse("9").unwrap());
     let before = app.workspace.project.wbs.clone();
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
-        ContextMenuEvent::InsertChild,
+        ContextMenuEvent::Activate(RowMenuAction::AddChild),
     ))));
     assert_eq!(app.workspace.project.wbs, before);
     assert_eq!(

@@ -34,20 +34,55 @@ impl WorkspaceState {
 
     /// Opens a row context menu after checking modal state and package availability.
     pub(in crate::app) fn open_row_menu(&mut self, code: HierarchyCode) -> Task<Message> {
-        if self.modal_editor_open() || self.shell.about_open || self.shell.attributes_open {
+        if self.shell.view_mode != ViewMode::Grid
+            || self.modal_editor_open()
+            || self.shell.about_open
+            || self.shell.attributes_open
+        {
             return Task::none();
         }
-        if self
+        let Some(root) = self
             .project
             .wbs
             .as_ref()
             .and_then(|wbs| wbs.node(&code))
-            .is_none()
-        {
+            .map(|node| node.parent().is_none())
+        else {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
+        };
+        if let Err(error) = self.table.open_row_menu(code, root) {
+            self.attribute_error = Some(error.to_owned());
+            return Task::none();
         }
-        if let Err(error) = self.table.open_row_menu(code) {
+        self.shell.menu.open_menu = None;
+        self.attribute_error = None;
+        Task::none()
+    }
+
+    /// Opens the row menu for the current selection without requiring a pointer.
+    pub(in crate::app) fn open_selected_row_menu(&mut self) -> Task<Message> {
+        if self.shell.view_mode != ViewMode::Grid
+            || self.modal_editor_open()
+            || self.shell.about_open
+            || self.shell.attributes_open
+        {
+            return Task::none();
+        }
+        let Some(code) = self.table.selected.as_ref() else {
+            return Task::none();
+        };
+        let Some(root) = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.node(code))
+            .map(|node| node.parent().is_none())
+        else {
+            self.attribute_error = Some(format!("Work package '{code}' does not exist."));
+            return Task::none();
+        };
+        if let Err(error) = self.table.open_selected_row_menu(root) {
             self.attribute_error = Some(error.to_owned());
             return Task::none();
         }

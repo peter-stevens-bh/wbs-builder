@@ -222,12 +222,13 @@ impl WorkspaceState {
         else {
             return None;
         };
-        (code.parent().is_some()
-            && self.project.wbs.as_ref().is_some_and(|wbs| {
-                wbs.iter()
+        (self.project.wbs.as_ref().is_some_and(|wbs| {
+            wbs.parent(code).is_some()
+                && wbs
+                    .iter()
                     .last()
                     .is_some_and(|node| &node.content.hierarchy_code == code)
-            }))
+        }))
         .then(|| code.clone())
     }
 
@@ -361,7 +362,7 @@ impl WorkspaceState {
             self.dialog_feedback = None;
         }
         self.table.stop_resize();
-        self.table.context_menu = None;
+        self.table.close_row_menu();
         if let AttributeTarget::Existing { code, .. } = &editor.target {
             self.table.selected = Some(code.clone());
         }

@@ -276,7 +276,7 @@ impl WorkspaceState {
         if self.modal_editor_open() {
             return ActionOutcome::Handled(self.editor_key(key, modifiers));
         }
-        if let Some(event) = self.table.key_event(&key) {
+        if let Some(event) = self.table.key_event(&key, modifiers) {
             return ActionOutcome::Handled(self.update(Message::Table(event)));
         }
         if super::events::is_undo_shortcut(&key, modifiers) {
@@ -421,7 +421,7 @@ impl WorkspaceState {
         self.shell.apply_menu_action(action);
         if self.shell.about_open && !was_about_open {
             self.table.stop_resize();
-            self.table.context_menu = None;
+            self.table.close_row_menu();
         }
         if self.shell.attributes_open {
             self.definition_opener = Some(if opening_from_add_attribute {
@@ -1191,7 +1191,7 @@ impl Workspace for WorkspaceState {
     }
 
     fn insert_row(&mut self, insertion: RowInsertion) -> Result<(), String> {
-        self.table.context_menu = None;
+        self.table.close_row_menu();
         let code = self
             .table
             .selected

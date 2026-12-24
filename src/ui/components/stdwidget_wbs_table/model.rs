@@ -8,17 +8,58 @@ use tree_struct::Node;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowMenuAction {
+    AddSiblingBefore,
+    AddSiblingAfter,
     NewParent,
     AddChild,
 }
 
 impl RowMenuAction {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::AddSiblingBefore,
+        Self::AddSiblingAfter,
+        Self::NewParent,
+        Self::AddChild,
+    ];
+
     /// Returns the displayed label for a row-menu action.
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::AddSiblingBefore => "Add sibling before",
+            Self::AddSiblingAfter => "Add sibling after",
             Self::NewParent => "New parent",
             Self::AddChild => "Add child",
         }
+    }
+
+    /// Reports whether this action is available for the selected row.
+    pub(crate) fn enabled(self, root: bool) -> bool {
+        !root || !matches!(self, Self::AddSiblingBefore | Self::AddSiblingAfter)
+    }
+
+    /// Returns the first enabled action for a row-menu.
+    pub(crate) fn first_enabled(root: bool) -> Option<Self> {
+        Self::ALL.into_iter().find(|action| action.enabled(root))
+    }
+
+    /// Moves cyclically to the next enabled action.
+    pub(crate) fn adjacent(self, root: bool, reverse: bool) -> Self {
+        let index = Self::ALL
+            .iter()
+            .position(|action| *action == self)
+            .expect("row-menu action belongs to the action list");
+        for offset in 1..=Self::ALL.len() {
+            let next = if reverse {
+                (index + Self::ALL.len() - offset) % Self::ALL.len()
+            } else {
+                (index + offset) % Self::ALL.len()
+            };
+            let action = Self::ALL[next];
+            if action.enabled(root) {
+                return action;
+            }
+        }
+        self
     }
 }
 
@@ -196,6 +237,39 @@ mod tests {
         assert_eq!(model.columns[0].name, "Hierarchy Code");
         assert_eq!(model.rows.len(), 1);
         assert_eq!(model.rows[0].depth, 0);
+    }
+
+    #[test]
+    fn row_menu_actions_have_exact_order_and_root_availability() {
+        assert_eq!(
+            RowMenuAction::ALL
+                .map(|action| action.label())
+                .into_iter()
+                .collect::<Vec<_>>(),
+            [
+                "Add sibling before",
+                "Add sibling after",
+                "New parent",
+                "Add child"
+            ]
+        );
+        assert_eq!(
+            RowMenuAction::ALL.map(|action| action.enabled(true)),
+            [false, false, true, true]
+        );
+        assert!(
+            RowMenuAction::ALL
+                .into_iter()
+                .all(|action| action.enabled(false))
+        );
+        assert_eq!(
+            RowMenuAction::NewParent.adjacent(true, true),
+            RowMenuAction::AddChild
+        );
+        assert_eq!(
+            RowMenuAction::AddChild.adjacent(true, false),
+            RowMenuAction::NewParent
+        );
     }
 
     #[test]

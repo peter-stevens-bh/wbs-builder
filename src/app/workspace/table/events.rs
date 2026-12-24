@@ -4,7 +4,7 @@ use super::super::{Message, RowInsertion, WorkspaceState};
 use crate::model::{AttributeId, WorkPackageId};
 use crate::ui::components::stdwidget_value_editor::Event as EditorEvent;
 use crate::ui::components::stdwidget_wbs_table::{
-    Event as TableEvent, Outcome as TableOutcome, WbsTable,
+    Event as TableEvent, Outcome as TableOutcome, RowMenuAction, WbsTable,
 };
 use iced::Task;
 
@@ -13,16 +13,24 @@ impl WorkspaceState {
     pub(in crate::app) fn update_table_view(&mut self, event: TableEvent) -> Task<Message> {
         match self.table.update(event) {
             TableOutcome::Handled => Task::none(),
-            TableOutcome::InsertRow(parent) => self.insert_row(if parent {
-                RowInsertion::NewParent
-            } else {
-                RowInsertion::AddFirstChild
-            }),
+            TableOutcome::InsertRow(action) => {
+                if self.table.selected.is_none() {
+                    self.table.close_row_menu();
+                    return Task::none();
+                }
+                self.insert_row(match action {
+                    RowMenuAction::AddSiblingBefore => RowInsertion::SiblingBefore,
+                    RowMenuAction::AddSiblingAfter => RowInsertion::SiblingAfter,
+                    RowMenuAction::NewParent => RowInsertion::NewParent,
+                    RowMenuAction::AddChild => RowInsertion::AddFirstChild,
+                })
+            }
             TableOutcome::StartColumnResize(index) => self.start_column_resize(index),
             TableOutcome::OpenRowMenu(id) => match self.package_code(id) {
                 Some(code) => self.open_row_menu(code),
                 None => Task::none(),
             },
+            TableOutcome::OpenSelectedRowMenu => self.open_selected_row_menu(),
             TableOutcome::EditAttribute {
                 package_id,
                 attribute_id,

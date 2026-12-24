@@ -24,7 +24,6 @@ pub(super) enum Edit {
 pub(super) enum RowInsertion {
     NewParent,
     AddFirstChild,
-    #[allow(dead_code)] // Row-menu wiring is intentionally outside this feature step.
     SiblingBefore,
     SiblingAfter,
 }
