@@ -22,9 +22,9 @@ handoffs:
     agent: test-driven-development
     prompt: 'Define focused tests for state transitions, message routing, Tasks, and regressions.'
     send: false
-  - label: Review Architecture
+  - label: Prepare Human Review
     agent: code-reviewer
-    prompt: 'Review the completed or proposed Iced architecture for lost events, incorrect state ownership, dropped Tasks, and coupling.'
+    prompt: 'After architecture implementation and automated checks, list changed files and summarize/link the diff for human review, then stop.'
     send: false
 ---
 

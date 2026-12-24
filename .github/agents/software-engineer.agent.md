@@ -14,9 +14,9 @@ handoffs:
     agent: test-driven-development
     prompt: 'Add focused tests for the implemented behavior and the remaining acceptance criteria.'
     send: false
-  - label: Review Implementation
+  - label: Prepare Human Review
     agent: code-reviewer
-    prompt: 'Review the implementation diff for correctness, Iced routing, state ownership, and unintended behavior changes.'
+    prompt: 'After implementation and automated checks, list changed files and summarize/link the diff for human review, then stop.'
     send: false
   - label: Test Integration
     agent: integration-tester
@@ -233,8 +233,8 @@ When a build or test fails:
 2. Identify whether it is a compile, routing, state, or test issue.
 3. Apply the smallest root-cause fix.
 4. Re-run the same targeted command.
-5. Escalate to a code or architecture review if the fix changes ownership or
-   message routing.
+5. Escalate to architecture review if the fix changes ownership or message
+   routing.
 6. Report the failure accurately if it remains unresolved.
 
 Do not use broad catches, silent fallback success, or success-shaped error
@@ -249,6 +249,6 @@ Before handing off:
 - Trace the concrete event path.
 - Report automated and manual verification.
 - Ask the test-driven-development agent for missing focused tests.
-- Ask the code-reviewer or architecture reviewer for high-risk routing or
-  state changes.
+- Ask the architecture reviewer for high-risk routing or state changes.
+  Code-reviewer is reserved for the post-automation human handoff.
 - Do not claim the feature is complete until expected behavior is verified.

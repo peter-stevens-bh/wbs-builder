@@ -7,18 +7,27 @@ use crate::ui::components::{
     stdwidget_attribute_editor, stdwidget_dialog, stdwidget_menu_bar, stdwidget_value_editor,
     stdwidget_wbs_table,
 };
-use crate::ui::style::{DialogStyleExt, Style, attribute_input_style, control_style, panel_style};
+use crate::ui::style::{Style, control_style, panel_style};
 use crate::ui::{Action, ViewMode};
+use iced::advanced::text::Renderer as TextRenderer;
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
 use iced::widget::{
     Space, button, column, container, opaque, responsive, row, scrollable, stack, text,
 };
 use iced::{Border, Color, Element, Fill, color};
-use wbs_builder_core::persistence::NativeFileFormat;
 
 pub(crate) const ADD_ATTRIBUTE_BUTTON_ID: &str = "add-attribute";
 
+pub(crate) mod about;
+pub(crate) mod browser_save_as;
+pub(crate) mod confirm_discard_close;
+pub(crate) mod confirm_discard_new;
+pub(crate) mod continue_open;
+pub(crate) mod dirty_close;
+pub(crate) mod dirty_new;
+pub(crate) mod dirty_open;
+pub(crate) mod file_error;
 pub(crate) mod org_chart;
 
 #[derive(Debug, Clone)]
@@ -185,33 +194,33 @@ fn shell(
         layers = layers.push(menu.overlay(open_menu).map(Event::Menu));
     }
     if state.about_open {
-        layers = layers.push(about_panel());
+        layers = layers.push(about::panel());
     }
     if let Some(error) = workspace.native_file.error() {
-        layers = layers.push(file_error_panel(
+        layers = layers.push(file_error::panel(
             error,
             workspace.native_file.error_is_save(),
         ));
     }
     if let Some(dialog) = workspace.native_file.browser_save_as() {
-        layers = layers.push(browser_save_as_panel(dialog));
+        layers = layers.push(browser_save_as::panel(dialog));
     }
     if let Some(prompt) = workspace.native_file.open_prompt() {
         layers = layers.push(match prompt {
-            workspace::native_file::OpenPrompt::SaveBeforeOpen => dirty_open_panel(),
-            workspace::native_file::OpenPrompt::ContinueAfterSave => continue_open_panel(),
+            workspace::native_file::OpenPrompt::SaveBeforeOpen => dirty_open::panel(),
+            workspace::native_file::OpenPrompt::ContinueAfterSave => continue_open::panel(),
         });
     }
     if let Some(prompt) = workspace.native_file.new_prompt() {
         layers = layers.push(match prompt {
-            workspace::native_file::NewPrompt::SaveBeforeNew => dirty_new_panel(),
-            workspace::native_file::NewPrompt::ConfirmDiscard => confirm_discard_new_panel(),
+            workspace::native_file::NewPrompt::SaveBeforeNew => dirty_new::panel(),
+            workspace::native_file::NewPrompt::ConfirmDiscard => confirm_discard_new::panel(),
         });
     }
     if let Some(prompt) = workspace.native_file.close_prompt() {
         layers = layers.push(match prompt {
-            workspace::native_file::ClosePrompt::SaveBeforeClose => dirty_close_panel(),
-            workspace::native_file::ClosePrompt::ConfirmDiscard => confirm_discard_close_panel(),
+            workspace::native_file::ClosePrompt::SaveBeforeClose => dirty_close::panel(),
+            workspace::native_file::ClosePrompt::ConfirmDiscard => confirm_discard_close::panel(),
         });
     }
     if let Some(draft) = &workspace.definitions_draft {
@@ -267,295 +276,9 @@ fn footer(feedback: Option<&'static str>) -> Element<'static, Event> {
     .into()
 }
 
-fn about_panel() -> Element<'static, Event> {
-    let close = stdwidget_dialog::action("Close", Event::Action(Action::CloseAbout), true);
-    let panel = stdwidget_dialog::panel(
-        stdwidget_dialog::ABOUT_SCOPE,
-        Style::DIALOG_ABOUT_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text("About WBS Builder").size(25).color(Style::INK),
-            text("A foundation for thoughtful project planning.")
-                .size(16)
-                .color(Style::MUTED),
-            text("Open and save complete JSON, XML, or YAML WBS files, or import an Excel work breakdown.")
-                .size(15)
-                .color(Style::MUTED),
-        ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
-        row![Space::new().width(Fill), close],
-    );
-    modal_overlay(panel)
-}
-
-fn file_error_panel(error: &str, save: bool) -> Element<'static, Event> {
-    let close = stdwidget_dialog::action(
-        "Close",
-        Event::NativeFile(workspace::native_file::Event::CloseError),
-        true,
-    );
-    let panel = stdwidget_dialog::panel(
-        stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text(if save {
-                "Could not save file"
-            } else {
-                "Could not open file"
-            })
-            .size(25)
-            .color(Style::INK),
-            text(error.to_owned()).size(15).color(Style::MUTED),
-        ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
-        row![Space::new().width(Fill), close],
-    );
-    modal_overlay(panel)
-}
-
-fn browser_save_as_panel(
-    dialog: &workspace::native_file::BrowserSaveAs,
-) -> Element<'static, Event> {
-    const FILENAME_ID: &str = "browser-save-filename";
-    let invalid = dialog.error.is_some();
-    let input = iced::widget::text_input("File name", &dialog.filename)
-        .id(FILENAME_ID)
-        .on_input(|filename| {
-            Event::NativeFile(workspace::native_file::Event::SaveFilenameChanged(filename))
-        })
-        .padding_dialog_input()
-        .style(move |theme, status| {
-            let mut style = attribute_input_style(theme, status);
-            if invalid {
-                style.border.color = Style::ERROR;
-            }
-            style
-        })
-        .width(Fill);
-    let filename = stdwidget_dialog::observe_blur(
-        input,
-        Event::NativeFile(workspace::native_file::Event::ValidateBrowserSaveAs),
-    );
-    let formats = [
-        (NativeFileFormat::Json, "JSON"),
-        (NativeFileFormat::Xml, "XML"),
-        (NativeFileFormat::Yaml, "YAML"),
-    ]
-    .into_iter()
-    .fold(row![].spacing(8), |choices, (format, label)| {
-        let selected = dialog.format == format;
-        choices.push(
-            button(text(label).size(14))
-                .padding([8, 14])
-                .style(move |_, status| control_style(status, false, selected))
-                .on_press(Event::NativeFile(
-                    workspace::native_file::Event::SaveFormatSelected(format),
-                )),
-        )
-    });
-    let mut content = column![
-        text("Save WBS file as").size(25).color(Style::INK),
-        column![text("File name").dialog_label(), filename,].spacing(6),
-        column![text("Format").dialog_label(), formats].spacing(6),
-    ]
-    .spacing(Style::DIALOG_SECTION_SPACING);
-    if let Some(error) = &dialog.error {
-        content = content.push(text(error.clone()).dialog_error());
-    }
-    let save = stdwidget_dialog::action(
-        "Save",
-        Event::NativeFile(workspace::native_file::Event::ConfirmBrowserSaveAs),
-        true,
-    );
-    let cancel = stdwidget_dialog::action(
-        "Cancel",
-        Event::NativeFile(workspace::native_file::Event::CancelBrowserSaveAs),
-        false,
-    );
-    modal_overlay(stdwidget_dialog::panel(
-        stdwidget_dialog::BROWSER_SAVE_AS_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        content,
-        row![save, cancel].spacing(8),
-    ))
-}
-
-fn dirty_open_panel() -> Element<'static, Event> {
-    modal_overlay(stdwidget_dialog::panel(
-        stdwidget_dialog::DIRTY_OPEN_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text("Save changes before opening?")
-                .size(25)
-                .color(Style::INK),
-            text("The current WBS has unsaved changes.")
-                .size(15)
-                .color(Style::MUTED),
-        ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
-        row![
-            stdwidget_dialog::action(
-                "Save",
-                Event::NativeFile(workspace::native_file::Event::SaveBeforeOpen),
-                true,
-            ),
-            stdwidget_dialog::action(
-                "Don't Save",
-                Event::NativeFile(workspace::native_file::Event::DoNotSaveBeforeOpen),
-                false,
-            ),
-            stdwidget_dialog::action(
-                "Cancel",
-                Event::NativeFile(workspace::native_file::Event::CancelOpen),
-                false,
-            ),
-        ]
-        .spacing(8),
-    ))
-}
-
-fn continue_open_panel() -> Element<'static, Event> {
-    modal_overlay(stdwidget_dialog::panel(
-        stdwidget_dialog::CONTINUE_OPEN_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text("File saved").size(25).color(Style::INK),
-            text("Continue opening another WBS?")
-                .size(15)
-                .color(Style::MUTED),
-        ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
-        row![
-            stdwidget_dialog::action(
-                "Continue Opening",
-                Event::NativeFile(workspace::native_file::Event::ContinueOpening),
-                true,
-            ),
-            stdwidget_dialog::action(
-                "Stop After Saving",
-                Event::NativeFile(workspace::native_file::Event::StopAfterSaving),
-                false,
-            ),
-        ]
-        .spacing(8),
-    ))
-}
-
-fn dirty_close_panel() -> Element<'static, Event> {
-    modal_overlay(stdwidget_dialog::panel(
-        stdwidget_dialog::DIRTY_CLOSE_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text("Save changes before closing?")
-                .size(25)
-                .color(Style::INK),
-            text("The current WBS has unsaved changes.")
-                .size(15)
-                .color(Style::MUTED),
-        ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
-        row![
-            stdwidget_dialog::action(
-                "Save",
-                Event::NativeFile(workspace::native_file::Event::SaveBeforeClose),
-                true,
-            ),
-            stdwidget_dialog::action(
-                "Don't Save",
-                Event::NativeFile(workspace::native_file::Event::DoNotSaveBeforeClose),
-                false,
-            ),
-            stdwidget_dialog::action(
-                "Cancel",
-                Event::NativeFile(workspace::native_file::Event::CancelClose),
-                false,
-            ),
-        ]
-        .spacing(8),
-    ))
-}
-
-fn dirty_new_panel() -> Element<'static, Event> {
-    modal_overlay(stdwidget_dialog::panel(
-        stdwidget_dialog::DIRTY_NEW_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text("Save changes before creating a new WBS?")
-                .size(25)
-                .color(Style::INK),
-            text("The current WBS has unsaved changes.")
-                .size(15)
-                .color(Style::MUTED),
-        ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
-        row![
-            stdwidget_dialog::action(
-                "Save",
-                Event::NativeFile(workspace::native_file::Event::SaveBeforeNew),
-                true,
-            ),
-            stdwidget_dialog::action(
-                "Don't Save",
-                Event::NativeFile(workspace::native_file::Event::DoNotSaveBeforeNew),
-                false,
-            ),
-            stdwidget_dialog::action(
-                "Cancel",
-                Event::NativeFile(workspace::native_file::Event::CancelNew),
-                false,
-            ),
-        ]
-        .spacing(8),
-    ))
-}
-
-fn confirm_discard_close_panel() -> Element<'static, Event> {
-    confirm_discard_panel(
-        stdwidget_dialog::CONFIRM_DISCARD_CLOSE_SCOPE,
-        Event::NativeFile(workspace::native_file::Event::ConfirmDiscardClose),
-        Event::NativeFile(workspace::native_file::Event::CancelDiscardClose),
-    )
-}
-
-fn confirm_discard_new_panel() -> Element<'static, Event> {
-    confirm_discard_panel(
-        stdwidget_dialog::CONFIRM_DISCARD_NEW_SCOPE,
-        Event::NativeFile(workspace::native_file::Event::ConfirmDiscardNew),
-        Event::NativeFile(workspace::native_file::Event::CancelDiscardNew),
-    )
-}
-
-fn confirm_discard_panel(
-    scope: &'static str,
-    confirm: Event,
-    cancel: Event,
-) -> Element<'static, Event> {
-    modal_overlay(stdwidget_dialog::panel(
-        scope,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
-        column![
-            text("Discard unsaved changes?").size(25).color(Style::INK),
-            text("Are you sure you want to close the WBS without saving?")
-                .size(15)
-                .color(Style::MUTED),
-        ]
-        .spacing(Style::DIALOG_SECTION_SPACING),
-        row![
-            stdwidget_dialog::action("Yes", confirm, true),
-            stdwidget_dialog::action("No", cancel, false),
-        ]
-        .spacing(8),
-    ))
-}
-
-fn modal_overlay(panel: impl Into<Element<'static, Event>>) -> Element<'static, Event> {
+fn modal_overlay<Renderer: TextRenderer + 'static>(
+    panel: impl Into<Element<'static, Event, iced::Theme, Renderer>>,
+) -> Element<'static, Event, iced::Theme, Renderer> {
     opaque(
         container(opaque(panel))
             .center_x(Fill)
@@ -717,6 +440,64 @@ mod tests {
     use crate::ui::components::stdwidget_menu_bar::{CHECKMARK, command_status};
     use crate::ui::style::menu_bar_style;
     use crate::ui::{CommandId, MenuId, ShellState};
+    use iced::advanced::{
+        layout,
+        widget::{Operation, Tree, operation},
+    };
+    use iced::{Size, Theme};
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    fn mounts_scope(mut element: Element<'static, Event, Theme, ()>, scope: &'static str) -> bool {
+        let mut tree = Tree::new(&element);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1280.0, 720.0)),
+        );
+        let mut operation =
+            operation::scope(iced::widget::Id::new(scope), operation::focusable::count());
+        element.as_widget_mut().operate(
+            &mut tree,
+            layout::Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut operation),
+        );
+        matches!(
+            operation.finish(),
+            operation::Outcome::Some(count) if count.total > 0
+        )
+    }
+
+    #[test]
+    fn application_dialogs_mount_their_owner_scopes() {
+        let browser_save = workspace::native_file::BrowserSaveAs {
+            filename: "project.json".into(),
+            format: NativeFileFormat::Json,
+            error: None,
+        };
+        for (element, scope) in [
+            (about::panel::<()>(), about::SCOPE),
+            (file_error::panel::<()>("error", false), file_error::SCOPE),
+            (
+                browser_save_as::panel::<()>(&browser_save),
+                browser_save_as::SCOPE,
+            ),
+            (dirty_open::panel::<()>(), dirty_open::SCOPE),
+            (continue_open::panel::<()>(), continue_open::SCOPE),
+            (dirty_close::panel::<()>(), dirty_close::SCOPE),
+            (
+                confirm_discard_close::panel::<()>(),
+                confirm_discard_close::SCOPE,
+            ),
+            (dirty_new::panel::<()>(), dirty_new::SCOPE),
+            (
+                confirm_discard_new::panel::<()>(),
+                confirm_discard_new::SCOPE,
+            ),
+        ] {
+            assert!(mounts_scope(element, scope), "{scope} is not mounted");
+        }
+    }
 
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     #[test]

@@ -69,14 +69,7 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
     if let Some(notice) = state.notice {
         content = content.push(text(notice).size(14).color_ink());
     }
-    let parent = content
-        .dialog_error_message(state.error.as_deref())
-        .into_save_cancel_panel(
-            stdwidget_dialog::DEFINITIONS_SCOPE,
-            Style::DIALOG_DEFINITIONS_WIDTH,
-            Style::DIALOG_DEFINITIONS_HEIGHT,
-            (Event::Save, Event::Cancel),
-        );
+    let parent = definitions_panel(content, state.error.as_deref());
     let child = state.active_settings.view();
     if let Some(child) = child {
         stack![
@@ -104,10 +97,7 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
 
 fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'static, Event>> {
     let name = &state.rows[index].definition.name;
-    Some(stdwidget_dialog::panel(
-        stdwidget_dialog::CONFIRM_SCOPE,
-        Style::DIALOG_STANDARD_WIDTH,
-        Style::DIALOG_INFO_HEIGHT,
+    Some(confirmation_panel(
         column![
             text("Remove attribute?").dialog_title(),
             text(format!(
@@ -125,6 +115,31 @@ fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'s
         ]
         .spacing_action(),
     ))
+}
+
+fn definitions_panel<Renderer: iced::advanced::text::Renderer + 'static>(
+    content: iced::widget::Column<'static, Event, iced::Theme, Renderer>,
+    error: Option<&str>,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    content.dialog_error_message(error).into_save_cancel_panel(
+        State::SCOPE,
+        Style::DIALOG_DEFINITIONS_WIDTH,
+        Style::DIALOG_DEFINITIONS_HEIGHT,
+        (Event::Save, Event::Cancel),
+    )
+}
+
+fn confirmation_panel<Renderer: iced::advanced::text::Renderer + 'static>(
+    reading: impl Into<Element<'static, Event, iced::Theme, Renderer>>,
+    actions: impl Into<Element<'static, Event, iced::Theme, Renderer>>,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    stdwidget_dialog::panel(
+        State::CONFIRM_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        reading,
+        actions,
+    )
 }
 
 fn definition_button<Renderer: iced::advanced::text::Renderer + 'static>(
@@ -161,7 +176,32 @@ mod tests {
     use crate::ui::components::stdwidget_attribute_editor::{
         DefinitionsEditor, Event, Outcome, State,
     };
-    use iced::advanced::widget::Tree;
+    use iced::advanced::{
+        layout,
+        widget::{Operation, Tree, operation},
+    };
+    use iced::{Size, Theme};
+
+    fn mounts_scope(mut element: Element<'static, Event, Theme, ()>, scope: &'static str) -> bool {
+        let mut tree = Tree::new(&element);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1280.0, 720.0)),
+        );
+        let mut operation =
+            operation::scope(iced::widget::Id::new(scope), operation::focusable::count());
+        element.as_widget_mut().operate(
+            &mut tree,
+            layout::Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut operation),
+        );
+        matches!(
+            operation.finish(),
+            operation::Outcome::Some(count) if count.total > 0
+        )
+    }
 
     #[test]
     fn type_settings_dialogs_are_mounted_after_opening() {
@@ -191,5 +231,24 @@ mod tests {
             let closed_count = widget_count(&Tree::new(&panel(&state)));
             assert!(open_count > closed_count);
         }
+    }
+
+    #[test]
+    fn state_owns_the_preserved_definitions_and_confirmation_scopes() {
+        assert_eq!(State::SCOPE, "definitions-dialog");
+        assert_eq!(State::CONFIRM_SCOPE, "confirm-removal-dialog");
+        assert!(mounts_scope(
+            definitions_panel::<()>(iced::widget::column::<Event, Theme, ()>([]), None,),
+            State::SCOPE,
+        ));
+        let actions: Element<'static, Event, Theme, ()> = iced::widget::row![
+            stdwidget_dialog::action("Yes", Event::ConfirmRemove, true),
+            stdwidget_dialog::action("No", Event::CancelRemove, false),
+        ]
+        .into();
+        assert!(mounts_scope(
+            confirmation_panel::<()>(iced::widget::column::<Event, Theme, ()>([]), actions,),
+            State::CONFIRM_SCOPE,
+        ));
     }
 }

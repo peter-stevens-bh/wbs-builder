@@ -26,9 +26,9 @@ handoffs:
     agent: test-driven-development
     prompt: 'Add focused tests for the approved behavior and regression risks.'
     send: false
-  - label: Review Code
+  - label: Prepare Human Review
     agent: code-reviewer
-    prompt: 'Review the implementation diff for correctness and unintended behavior changes.'
+    prompt: 'After implementation and automated checks, summarize changed files and link the diff for human review, then stop.'
     send: false
   - label: Test Integration
     agent: integration-tester
@@ -55,7 +55,7 @@ Use the specialist agents for the work they own:
 3. Architect: Iced 0.14 state, components, routing, and Tasks
 4. Software engineer: implementation
 5. Test-driven development: focused tests and red-green-refactor
-6. Code reviewer: diff correctness
+6. Code reviewer: post-automation human-review handoff
 7. Integration tester: application-level and platform verification
 8. Manual tester: native/browser/screen-reader scenarios
 9. Iced architecture reviewer: deeper routing and maintainability review
@@ -267,27 +267,9 @@ The stage is complete only when:
 
 Stop after the implementation step and report it.
 
-### Stage 6: Review
-
-Route to code-reviewer. For high-risk Iced routing, apply the
-`iced-architecture-review` skill; it is not an agent.
-
-The stage is complete only when:
-
-- State ownership is correct
-- Message types and `.map(...)` boundaries match
-- Tasks are not dropped
-- Save and Cancel preserve transactions
-- Unrelated behavior is unchanged
-- High-confidence correctness bugs are resolved or reported
-
-Do not repeat a review that finds only style concerns as a correctness gate.
-
-### Stage 7: Integration and manual verification
+### Stage 6: Integration and automated verification
 
 Route to integration-tester.
-
-For native/browser behavior, route to manual-tester after automated checks.
 
 The stage is complete only when:
 
@@ -298,6 +280,18 @@ The stage is complete only when:
 
 Do not claim UI or accessibility completion from automation alone.
 
+### Stage 7: Human review handoff
+
+After implementation is complete and all automated checks required by the
+stage pass, route once to code-reviewer.
+
+The code-reviewer does not perform a correctness review. It lists changed
+files, summarizes each file, links the files and available diff, records the
+checks run, states that human review is pending, and stops.
+
+Do not continue to another stage from this summary. A human must perform the
+actual review.
+
 ## Routing rules
 
 - Route upstream before downstream.
@@ -307,7 +301,7 @@ Do not claim UI or accessibility completion from automation alone.
 - Use at most one implementation step at a time.
 - Use TDD for behavior that is new or fixed.
 - Use integration testing for application routing and state commits.
-- Use code review for implementation diff defects.
+- Use code-reviewer only for the post-automation human-review handoff.
 - Use architecture review for lost events, dropped Tasks, or component coupling.
 - Use manual testing only for behavior automation cannot verify.
 - Ask the user for product scope or UX decisions, not the implementation agents.
@@ -433,8 +427,8 @@ When agents disagree:
 2. Return to the owner of that concern.
 3. Present concrete alternatives and tradeoffs.
 4. Ask the user for product or UX decisions.
-5. Let the architect or code reviewer resolve implementable technical choices
-   within approved scope.
+5. Let the architect resolve implementable technical choices within approved
+   scope. Code-reviewer only prepares the human handoff.
 
 Do not combine unresolved decisions or represent them as agreed.
 

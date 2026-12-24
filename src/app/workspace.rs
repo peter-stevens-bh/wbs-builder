@@ -139,11 +139,9 @@ impl WorkspaceState {
                     Named::Tab | Named::ArrowUp | Named::ArrowDown | Named::Enter,
                 ) => crate::ui::components::stdwidget_dialog::move_focus(
                     match prompt {
-                        native_file::NewPrompt::SaveBeforeNew => {
-                            crate::ui::components::stdwidget_dialog::DIRTY_NEW_SCOPE
-                        }
+                        native_file::NewPrompt::SaveBeforeNew => crate::view::dirty_new::SCOPE,
                         native_file::NewPrompt::ConfirmDiscard => {
-                            crate::ui::components::stdwidget_dialog::CONFIRM_DISCARD_NEW_SCOPE
+                            crate::view::confirm_discard_new::SCOPE
                         }
                     },
                     modifiers.shift()
@@ -171,10 +169,10 @@ impl WorkspaceState {
                 ) => crate::ui::components::stdwidget_dialog::move_focus(
                     match prompt {
                         native_file::ClosePrompt::SaveBeforeClose => {
-                            crate::ui::components::stdwidget_dialog::DIRTY_CLOSE_SCOPE
+                            crate::view::dirty_close::SCOPE
                         }
                         native_file::ClosePrompt::ConfirmDiscard => {
-                            crate::ui::components::stdwidget_dialog::CONFIRM_DISCARD_CLOSE_SCOPE
+                            crate::view::confirm_discard_close::SCOPE
                         }
                     },
                     modifiers.shift()
@@ -203,10 +201,10 @@ impl WorkspaceState {
                     crate::ui::components::stdwidget_dialog::move_focus(
                         match prompt {
                             native_file::OpenPrompt::SaveBeforeOpen => {
-                                crate::ui::components::stdwidget_dialog::DIRTY_OPEN_SCOPE
+                                crate::view::dirty_open::SCOPE
                             }
                             native_file::OpenPrompt::ContinueAfterSave => {
-                                crate::ui::components::stdwidget_dialog::CONTINUE_OPEN_SCOPE
+                                crate::view::continue_open::SCOPE
                             }
                         },
                         reverse,
@@ -225,7 +223,7 @@ impl WorkspaceState {
                 keyboard::Key::Named(
                     Named::Tab | Named::ArrowUp | Named::ArrowDown | Named::Enter,
                 ) => crate::ui::components::stdwidget_dialog::move_focus(
-                    crate::ui::components::stdwidget_dialog::BROWSER_SAVE_AS_SCOPE,
+                    crate::view::browser_save_as::SCOPE,
                     modifiers.shift()
                         || matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowUp)),
                 ),
@@ -244,7 +242,7 @@ impl WorkspaceState {
                 }
                 keyboard::Key::Named(Named::Tab) => {
                     crate::ui::components::stdwidget_dialog::move_focus(
-                        crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
+                        crate::view::file_error::SCOPE,
                         modifiers.shift(),
                     )
                 }
@@ -268,7 +266,7 @@ impl WorkspaceState {
             {
                 return ActionOutcome::Handled(
                     crate::ui::components::stdwidget_dialog::move_focus(
-                        crate::ui::components::stdwidget_dialog::ABOUT_SCOPE,
+                        crate::view::about::SCOPE,
                         reverse,
                     ),
                 );
@@ -439,7 +437,7 @@ impl WorkspaceState {
         (self.sync_focus)(self.shell);
         if self.shell.about_open && !was_about_open {
             pending = pending.chain(crate::ui::components::stdwidget_dialog::focus_first(
-                crate::ui::components::stdwidget_dialog::ABOUT_SCOPE,
+                crate::view::about::SCOPE,
             ));
         }
         ActionOutcome::Handled(pending)
@@ -535,9 +533,7 @@ impl WorkspaceState {
         match self.native_file.start_new() {
             native_file::NewStart::InstallNow => self.install_new(),
             native_file::NewStart::PromptSave => {
-                crate::ui::components::stdwidget_dialog::focus_first(
-                    crate::ui::components::stdwidget_dialog::DIRTY_NEW_SCOPE,
-                )
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::dirty_new::SCOPE)
             }
             native_file::NewStart::Blocked => Task::none(),
         }
@@ -590,7 +586,7 @@ impl WorkspaceState {
             }
             native_file::CloseStart::PromptSave => {
                 crate::ui::components::stdwidget_dialog::focus_first(
-                    crate::ui::components::stdwidget_dialog::DIRTY_CLOSE_SCOPE,
+                    crate::view::dirty_close::SCOPE,
                 )
             }
         }
@@ -634,9 +630,7 @@ impl WorkspaceState {
                 self.shell.menu.open_menu = None;
                 self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
                 (self.sync_focus)(self.shell);
-                crate::ui::components::stdwidget_dialog::focus_first(
-                    crate::ui::components::stdwidget_dialog::DIRTY_OPEN_SCOPE,
-                )
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::dirty_open::SCOPE)
             } else {
                 Task::none()
             };
@@ -672,7 +666,7 @@ impl WorkspaceState {
                 if !crate::startup::browser_supports_file_system_access() {
                     self.native_file.begin_browser_save_as();
                     return crate::ui::components::stdwidget_dialog::focus_first(
-                        crate::ui::components::stdwidget_dialog::BROWSER_SAVE_AS_SCOPE,
+                        crate::view::browser_save_as::SCOPE,
                     );
                 }
                 let suggested_format = self
@@ -713,7 +707,7 @@ impl WorkspaceState {
                 self.dialog_feedback = Some("File saved.");
                 if self.native_file.open_prompt().is_some() {
                     crate::ui::components::stdwidget_dialog::focus_first(
-                        crate::ui::components::stdwidget_dialog::CONTINUE_OPEN_SCOPE,
+                        crate::view::continue_open::SCOPE,
                     )
                 } else {
                     Task::none()
@@ -729,9 +723,7 @@ impl WorkspaceState {
                 self.restore_file_menu_focus()
             }
             native_file::SaveCompletion::Failed(_) => {
-                crate::ui::components::stdwidget_dialog::focus_first(
-                    crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
-                )
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::file_error::SCOPE)
             }
         }
     }
@@ -763,9 +755,7 @@ impl WorkspaceState {
         match result {
             Ok(selected) => native_file::decode_task(request, selected).map(Message::NativeFile),
             Err(_) if self.native_file.error().is_some() => {
-                crate::ui::components::stdwidget_dialog::focus_first(
-                    crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
-                )
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::file_error::SCOPE)
             }
             Err(_) => Task::none(),
         }
@@ -803,9 +793,9 @@ impl WorkspaceState {
                 self.install_native_candidate(opened.candidate);
                 Task::none()
             }
-            Err(_) => crate::ui::components::stdwidget_dialog::focus_first(
-                crate::ui::components::stdwidget_dialog::NATIVE_OPEN_ERROR_SCOPE,
-            ),
+            Err(_) => {
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::file_error::SCOPE)
+            }
         }
     }
 
@@ -996,7 +986,7 @@ impl Workspace for WorkspaceState {
             Message::NativeFile(native_file::Event::DoNotSaveBeforeNew) => {
                 if self.native_file.do_not_save_before_new() {
                     crate::ui::components::stdwidget_dialog::focus_first(
-                        crate::ui::components::stdwidget_dialog::CONFIRM_DISCARD_NEW_SCOPE,
+                        crate::view::confirm_discard_new::SCOPE,
                     )
                 } else {
                     Task::none()
@@ -1033,7 +1023,7 @@ impl Workspace for WorkspaceState {
             Message::NativeFile(native_file::Event::DoNotSaveBeforeClose) => {
                 if self.native_file.do_not_save_before_close() {
                     crate::ui::components::stdwidget_dialog::focus_first(
-                        crate::ui::components::stdwidget_dialog::CONFIRM_DISCARD_CLOSE_SCOPE,
+                        crate::view::confirm_discard_close::SCOPE,
                     )
                 } else {
                     Task::none()
