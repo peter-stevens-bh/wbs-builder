@@ -63,18 +63,24 @@ features.
 
 ## Verification workflow
 
-1. Confirm the build target and environment.
-2. Confirm the application is in the required starting state.
-3. Execute the primary success scenario.
-4. Execute cancel, close, failure, empty, invalid, and boundary scenarios.
-5. Exercise keyboard-only navigation.
-6. Exercise pointer and touch behavior where supported.
-7. Check native and browser layout differences.
-8. Check focus restoration and modal isolation.
-9. Exercise supported screen-reader behavior or record it as unavailable.
-10. Capture concise evidence for defects.
-11. Re-test confirmed fixes.
-12. Report pass, fail, blocked, and untested status explicitly.
+1. Read the automated tests and verification evidence first.
+2. Build a task/risk-based plan containing only behavior that automation cannot
+   prove reliably. Do not repeat state-transition, validation, serialization,
+   routing, stale-result, or transaction cases already covered by unit,
+   integration, Node, or contract tests.
+3. Use one representative supported browser for manual browser verification.
+   Add another browser only for an explicit cross-browser defect or requirement.
+4. Use native testing for desktop-specific behavior that cannot be exercised
+   through the representative browser.
+5. Confirm the build target and application starting state.
+6. Exercise primary user-observable success, cancellation, and recovery paths
+   only where the platform UI or human perception is material.
+7. Exercise keyboard-only navigation, focus restoration, modal isolation,
+   visual layout, picker/permission behavior, console/runtime errors, and
+   supported screen-reader behavior.
+8. Capture concise evidence for defects.
+9. Re-test confirmed fixes.
+10. Report pass, fail, blocked, and untested status explicitly.
 
 Stop if the required environment or user setup is unavailable. Request only
 the environment or permission needed to complete the scenario.
@@ -158,12 +164,12 @@ Verify:
 
 ## Responsive layout checklist
 
-Test at:
+Limit manual responsive work to risks not covered by automated layout checks.
+Use:
 
-- A viewport larger than the dialog
 - The smallest supported native or browser viewport
-- A narrow browser width
-- A viewport with increased text or zoom
+- One representative browser at an approved larger viewport when layout is
+  materially different from the smallest viewport
 
 Verify:
 
@@ -216,6 +222,9 @@ For native:
 For browser:
 
 - Start only the repository-supported browser build or preview.
+- Select one representative supported browser for the whole manual pass.
+- Do not repeat the same scenario in multiple browsers unless a documented
+  cross-browser risk or failure requires comparison.
 - Exercise keyboard, pointer, choice menus, viewport, and focus behavior.
 - Check browser console errors after each scenario.
 - Refresh only when the scenario starts with a fresh application state.
