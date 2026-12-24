@@ -61,8 +61,10 @@ Do not turn a product discussion into a code review or implementation proposal.
    feature context for continuation. Do not repeat initialization checks on an
    active feature branch.
    For lightweight work, capture approval in the orchestrator's concise work
-   brief instead of requiring `spec.md`. For full-route work, expect the
-   feature branch and provisional feature artifacts to exist before discovery.
+   brief instead of requiring `spec.md`. For an explicit
+   “let's start a new feature” command, expect the sequential branch and
+   `featurespecs/NNN-short-name.md` abstract input to exist before discovery.
+   For full-route work, expect the provisional Spec Kit feature artifacts too.
 2. When invoked directly for a new full-route feature, discuss requirements
    after the orchestrator has created the branch and provisional feature
    artifacts. Return approved criteria to the orchestrator; you do not execute

@@ -39,8 +39,22 @@ or folder. Use the initializer's `-Provisional` switch for this early identity
 creation; reserve `-RequirementsApproved` for approved full-route
 initialization.
 
+When the user explicitly says “let's start a new feature” (or equivalent) and
+supplies an abstract, perform branch-first initiation before triage:
+
+1. Check `git branch --show-current`.
+2. If the branch is not exactly `master`, stop immediately and report the
+   mismatch; do not hand off, edit, initialize, or switch branches.
+3. On `master`, require a clean worktree and use the tracked initializer with
+   `-Provisional`.
+4. Use the returned sequential branch and `FEATURESPECS_FILE`. The input file
+   is created as `featurespecs/NNN-short-name.md` with the supplied abstract.
+5. Report the branch and input path, then apply the routing score.
+6. For a lightweight result, retain the explicitly requested branch/input
+   identity but do not continue unused Spec Kit planning stages.
+
 Lightweight work does not create a branch or Spec Kit artifacts unless the
-user explicitly requests one.
+user explicitly requests one, including the initiation phrase above.
 
 Direct skill coverage means the skill:
 

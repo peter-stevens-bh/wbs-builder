@@ -69,8 +69,13 @@ try {
 
     $name = [string] $identity.BRANCH_NAME
     $directory = Join-Path $root "specs\$name"
+    $legacyDirectory = Join-Path $root 'featurespecs'
+    $legacyInput = Join-Path $legacyDirectory "$name.md"
     if (Test-Path -LiteralPath $directory) {
         throw "Feature directory already exists: $directory"
+    }
+    if (Test-Path -LiteralPath $legacyInput) {
+        throw "Feature input already exists: $legacyInput"
     }
     $refs = Invoke-Git -Arguments @('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes')
     if ($refs | Where-Object { $_ -eq "refs/heads/$name" -or $_ -like "refs/remotes/*/$name" }) {
@@ -98,16 +103,25 @@ try {
     try {
         Invoke-Git -Arguments @('switch', '-c', $name) | Out-Null
         New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
+        New-Item -ItemType Directory -Path $legacyDirectory -ErrorAction SilentlyContinue | Out-Null
         $encoding = New-Object System.Text.UTF8Encoding($false)
         [System.IO.File]::WriteAllText((Join-Path $directory 'spec.md'), $spec, $encoding)
         [System.IO.File]::WriteAllText((Join-Path $directory 'abstract.md'), $abstract, $encoding)
+        $legacyContent = @"
+# $name
+
+**Feature Number**: ``$($identity.FEATURE_NUM)``
+
+**Abstract**: $Description
+"@
+        [System.IO.File]::WriteAllText($legacyInput, $legacyContent, $encoding)
         $metadata = @{ feature_directory = "specs/$name" } | ConvertTo-Json
         [System.IO.File]::WriteAllText((Join-Path $root '.specify\feature.json'), $metadata, $encoding)
     }
     catch {
         $cause = $_.Exception.Message
         $currentBranch = Invoke-Git -Arguments @('branch', '--show-current')
-        throw "Initialization failed while creating '$name'; current branch is '$currentBranch'. Inspect '$directory' and .specify\feature.json before resuming; no files or branches were deleted. Cause: $cause"
+        throw "Initialization failed while creating '$name'; current branch is '$currentBranch'. Inspect '$directory', '$legacyInput', and .specify\feature.json before resuming; no files or branches were deleted. Cause: $cause"
     }
 
     @{
@@ -116,6 +130,7 @@ try {
         SPECIFY_FEATURE_DIRECTORY = $directory
         SPEC_FILE = Join-Path $directory 'spec.md'
         ABSTRACT_FILE = Join-Path $directory 'abstract.md'
+        FEATURESPECS_FILE = $legacyInput
         PROVISIONAL = [bool] $Provisional
     } | ConvertTo-Json -Compress
 }

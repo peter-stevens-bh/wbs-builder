@@ -41,7 +41,11 @@ function New-Fixture {
 }
 
 function Assert-Rejected {
-    param([string] $Expected, [switch] $WithoutApproval)
+    param(
+        [string] $Expected,
+        [switch] $WithoutApproval,
+        [switch] $ExistingFeatureInput
+    )
     $message = $null
     try {
         & $initializer -ShortName 'test-feature' -Description 'Approved test feature' `
@@ -50,6 +54,9 @@ function Assert-Rejected {
     catch { $message = $_.Exception.Message }
     Assert-True ($null -ne $message -and $message -match $Expected) "Expected rejection '$Expected'; got '$message'."
     Assert-True (-not (Test-Path -LiteralPath 'specs\001-test-feature')) 'Rejected initialization created a feature folder.'
+    if (-not $ExistingFeatureInput) {
+        Assert-True (-not (Test-Path -LiteralPath 'featurespecs\001-test-feature.md')) 'Rejected initialization created a feature input.'
+    }
     Assert-True (-not (Test-Path -LiteralPath '.specify\feature.json')) 'Rejected initialization changed selected-feature metadata.'
 }
 
@@ -97,6 +104,14 @@ try {
         Git -Arguments @('update-ref', 'refs/remotes/origin/001-test-feature', 'HEAD') | Out-Null
         Assert-Rejected 'branch already exists'
     }
+    Test-Scenario 'feature-input-collision' {
+        New-Item -ItemType Directory -Path 'featurespecs' | Out-Null
+        Set-Content -LiteralPath 'featurespecs\001-test-feature.md' -Value 'Existing input'
+        Git -Arguments @('add', '.') | Out-Null
+        Git -Arguments @('commit', '-m', 'Existing feature input') | Out-Null
+        Assert-Rejected 'Feature input already exists' -ExistingFeatureInput
+        Assert-True ((Get-Content -LiteralPath 'featurespecs\001-test-feature.md') -eq 'Existing input') 'Existing feature input was overwritten.'
+    }
     Test-Scenario 'template-failure' {
         Git -Arguments @('rm', '.specify/templates/abstract-template.md') | Out-Null
         Git -Arguments @('commit', '-m', 'Remove required template') | Out-Null
@@ -127,8 +142,11 @@ try {
         Assert-True ((Git -Arguments @('branch', '--show-current')) -eq $result.BRANCH_NAME) 'Feature branch not checked out.'
         $spec = Get-Content -LiteralPath $result.SPEC_FILE -Raw
         $abstract = Get-Content -LiteralPath $result.ABSTRACT_FILE -Raw
+        $legacyInput = Get-Content -LiteralPath $result.FEATURESPECS_FILE -Raw
         Assert-True ($spec.Contains('008-test-feature') -and $spec.Contains('**Feature Number**: `008`')) 'Spec identity not populated.'
         Assert-True ($abstract.Contains('Outcome with "quotes" and a backslash \.')) 'Abstract lost description characters.'
+        Assert-True ($legacyInput.Contains('# 008-test-feature')) 'Feature input does not use the branch identity.'
+        Assert-True ($legacyInput.Contains('**Abstract**: Outcome with "quotes" and a backslash \.')) 'Feature input lost the abstract.'
         Assert-True (-not $abstract.Contains('- [x]')) 'Initializer marked unverified milestones complete.'
         $metadata = Get-Content -LiteralPath '.specify\feature.json' -Raw | ConvertFrom-Json
         Assert-True ($metadata.feature_directory -eq 'specs/008-test-feature') 'Wrong selected-feature metadata.'

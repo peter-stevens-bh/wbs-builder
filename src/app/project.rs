@@ -25,6 +25,11 @@ pub(crate) struct ProjectState {
 }
 
 impl ProjectState {
+    /// Reports whether the project contains work packages or attribute definitions.
+    pub(crate) fn has_content(&self) -> bool {
+        self.wbs.is_some() || !self.definitions.as_slice().is_empty()
+    }
+
     /// Captures complete committed project state without changing it.
     pub(crate) fn native_document(&self) -> wbs_builder_core::persistence::NativeDocument {
         wbs_builder_core::persistence::NativeDocument::snapshot(
@@ -222,6 +227,43 @@ mod tests {
         AttributeDefinitionDocument, AttributeKindDocument, CURRENT_SCHEMA_VERSION, NativeDocument,
         WorkPackageDocument,
     };
+
+    #[test]
+    fn has_content_covers_package_definition_and_empty_projects() {
+        let mut project = ProjectState::default();
+        assert!(!project.has_content());
+
+        project
+            .definitions
+            .insert_text(0, "Definition only")
+            .unwrap();
+        assert!(project.has_content());
+
+        let code = HierarchyCode::parse("1").unwrap();
+        let package_only = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code, Vec::new())).build(),
+            Vec::new(),
+        )
+        .unwrap();
+        let mut project = ProjectState::default();
+        project.wbs = Some(package_only);
+        assert!(project.has_content());
+
+        let mut populated = ProjectState::default();
+        populated.definitions.insert_text(0, "Name").unwrap();
+        populated.wbs = Some(
+            WorkBreakdownStructure::new(
+                NodeBuilder::new(WorkPackageSeed::new(
+                    HierarchyCode::parse("1").unwrap(),
+                    vec!["Package".into()],
+                ))
+                .build(),
+                vec!["Name".into()],
+            )
+            .unwrap(),
+        );
+        assert!(populated.has_content());
+    }
 
     #[test]
     fn rejected_definition_update_preserves_project() {
