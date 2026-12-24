@@ -116,19 +116,13 @@ the branch-first initiation path:
    ask the product owner to continue from that branch.
 3. On `master`, run `git status --porcelain --untracked-files=all`. A dirty
    worktree stops initialization; preserve all pending paths and report them.
-4. Derive a provisional short name from the abstract and run the tracked
-   initializer with `-Provisional`.
-5. Use the returned `FEATURE_NUM`, `BRANCH_NAME`, feature directory, and
-   `FEATURESPECS_FILE`. The initializer creates:
+4. Derive a short name and run the tracked initializer with `-Provisional`.
+5. Use the returned `FEATURE_NUM`, `BRANCH_NAME`, and `FEATURESPECS_FILE`.
+   The initializer creates only:
    - the sequential `NNN-short-name` branch;
-   - provisional `specs/NNN-short-name/` identity;
-   - `.specify/feature.json`;
-   - `featurespecs/NNN-short-name.md` containing the supplied abstract.
-6. Report the created branch and feature-spec input path before routing.
-7. Apply `workflow-triage` only after identity exists. Keep the provisional
-   Spec Kit artifacts for a full route. For an explicitly approved lightweight
-   route, use the `featurespecs` input plus a concise work brief and do not
-   continue the unused Spec Kit planning stages.
+   - empty `featurespecs/NNN-short-name.md`.
+6. Report the branch and empty input path, then stop. Do not evaluate, fill,
+   or hand off to product-owner until the user asks after writing the file.
 
 For any other full-route new feature not using that exact initiation command,
 run `git branch --show-current` and
@@ -189,12 +183,9 @@ templates. Product-owner then persists approval into the returned
 specification and abstract.
 
 ```powershell
-The initializer rechecks clean `master`, resolves one sequential identity and
-the composed templates, checks collisions, then creates the matching branch,
-specification folder, abstract, selected-feature metadata, and numbered
-`featurespecs/NNN-short-name.md` input containing the abstract. Parse its JSON
-result; never independently recompute its number or initialize via a second
-hook. On failure stop and report the actual partial state, if any.
+`-Provisional` creates only the branch and empty numbered featurespec.
+`-RequirementsApproved` creates full Spec Kit artifacts. Parse the result;
+never independently recompute identity or initialize twice.
 
 Have product-owner persist the approved scope and acceptance criteria into
 the returned specification and abstract. Run the specification quality check

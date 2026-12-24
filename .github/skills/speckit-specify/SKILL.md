@@ -31,10 +31,10 @@ You **MUST** consider the user input before proceeding (if not empty).
   approved or begin implementation.
 
 **Repository initialization gate**:
-- A user message that explicitly says “let's start a new feature” and provides
-  an abstract triggers branch-first orchestration before normal discovery or
-  triage. On any branch other than `master`, the orchestrator reports the
-  mismatch and stops. It does not switch branches or continue with specialists.
+- A user message that explicitly says “let's start a new feature” triggers
+  branch-first orchestration. On `master`, `-Provisional` creates only the
+  sequential branch and an empty numbered featurespec. On another branch, stop
+  without switching or handing off.
 - These gates apply to NEW feature specification, not editing workflow
   instructions or resuming an already initialized feature.
 - The orchestrator owns initialization when coordinating this skill. Reuse its
@@ -128,7 +128,8 @@ Given that feature description, do this:
 
    Use the returned JSON fields `FEATURE_NUM`, `BRANCH_NAME`,
    `SPECIFY_FEATURE_DIRECTORY`, `SPEC_FILE`, `ABSTRACT_FILE`, and
-   `FEATURESPECS_FILE` throughout.
+   `FEATURESPECS_FILE` available for that mode. `-Provisional` does not return
+   Spec Kit paths.
    The tracked initializer reuses Spec Kit's dry-run numbering and composed
    template resolver, validates both templates and collisions before checkout,
    and creates the matching sequential branch and folder. It never commits,

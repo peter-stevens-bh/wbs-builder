@@ -107,6 +107,18 @@ impl FileAssociation {
         }
     }
 
+    fn display_stem(&self) -> Option<String> {
+        let stem = match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::NativePath { path, .. } => path.file_stem(),
+            #[cfg(target_arch = "wasm32")]
+            Self::BrowserHandle { display_name, .. } => Path::new(display_name).file_stem(),
+        };
+
+        stem.map(|stem| stem.to_string_lossy().into_owned())
+            .filter(|stem| !stem.is_empty())
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn path(&self) -> Option<&Path> {
         match self {
@@ -782,6 +794,13 @@ impl State {
         self.display_name.as_deref()
     }
 
+    /// Returns the verified association's basename without its final extension.
+    pub(crate) fn associated_display_name(&self) -> Option<String> {
+        self.association
+            .as_ref()
+            .and_then(FileAssociation::display_stem)
+    }
+
     #[cfg(test)]
     pub(crate) const fn dirty(&self) -> bool {
         self.dirty
@@ -1408,6 +1427,7 @@ mod tests {
                 .is_none()
         );
         assert_eq!(state.association(), Some(&old));
+        assert_eq!(state.associated_display_name().as_deref(), Some("old"));
         assert!(state.dirty());
 
         let (_, replacement_intent) = state
@@ -1417,6 +1437,10 @@ mod tests {
         assert_eq!(state.association(), Some(&replacement));
         assert_eq!(state.format(), Some(NativeFileFormat::Xml));
         assert_eq!(state.display_name(), Some("replacement.XML"));
+        assert_eq!(
+            state.associated_display_name().as_deref(),
+            Some("replacement")
+        );
         assert!(!state.dirty());
     }
 
@@ -1436,6 +1460,60 @@ mod tests {
         );
         assert!(super::normalize_filename("  ", NativeFileFormat::Json).is_err());
         assert!(super::normalize_filename("../plan", NativeFileFormat::Json).is_err());
+    }
+
+    #[test]
+    fn associated_display_name_uses_only_the_verified_association_stem() {
+        let mut state = State {
+            display_name: Some("unverified.json".into()),
+            ..State::default()
+        };
+        assert_eq!(state.associated_display_name(), None);
+        assert_eq!(
+            saved_association("C:/Documents/mywbs.json", NativeFileFormat::Json)
+                .display_stem()
+                .as_deref(),
+            Some("mywbs")
+        );
+
+        let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+        let association = saved_association("C:/Documents/quarter.v2.yaml", NativeFileFormat::Yaml);
+        state
+            .save_completed(request, SaveCompletion::Verified(association))
+            .unwrap();
+
+        assert_eq!(
+            state.associated_display_name().as_deref(),
+            Some("quarter.v2")
+        );
+        state.set_dirty_for_test();
+        assert_eq!(
+            state.associated_display_name().as_deref(),
+            Some("quarter.v2")
+        );
+        state.workbook_imported();
+        assert_eq!(
+            state.associated_display_name(),
+            None,
+            "imports become unassociated"
+        );
+    }
+
+    #[test]
+    fn unverified_save_completion_preserves_the_associated_display_name() {
+        for completion in [
+            SaveCompletion::Cancelled,
+            SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+            SaveCompletion::HandedOff,
+        ] {
+            let mut state = State {
+                association: Some(saved_association("old.plan.yaml", NativeFileFormat::Yaml)),
+                ..State::default()
+            };
+            let request = state.start_save(SaveIntent::SaveAs).unwrap().0;
+            state.save_completed(request, completion).unwrap();
+            assert_eq!(state.associated_display_name().as_deref(), Some("old.plan"));
+        }
     }
 
     #[test]

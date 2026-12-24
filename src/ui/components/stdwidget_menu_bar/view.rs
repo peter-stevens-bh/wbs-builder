@@ -144,7 +144,7 @@ pub(crate) fn menu_overlay(
     menu: MenuId,
     expanded: bool,
     menu_width: f32,
-    bar_height: f32,
+    overlay_top: f32,
     width: f32,
     can_undo: bool,
 ) -> Element<'static, Event> {
@@ -164,11 +164,15 @@ pub(crate) fn menu_overlay(
         menu_panel(state, menu, can_undo)
     ];
     column![
-        Space::new().height(bar_height),
+        Space::new().height(overlay_top),
         stack![dismiss, positioned].width(Fill).height(Fill),
     ]
     .height(Fill)
     .into()
+}
+
+pub(super) fn overlay_top(bar_height: f32, overlay_offset: f32) -> f32 {
+    bar_height + overlay_offset
 }
 
 fn original_bar(menus: iced::widget::Row<'static, Event>) -> iced::widget::Row<'static, Event> {
@@ -269,4 +273,16 @@ pub(crate) fn command_status(command: CommandId, _state: ViewState) -> &'static 
         return CHECKMARK;
     }
     ""
+}
+
+#[cfg(test)]
+mod tests {
+    use super::overlay_top;
+
+    #[test]
+    fn menu_overlay_top_includes_the_preceding_row_height() {
+        assert_eq!(overlay_top(64.0, 0.0), 64.0);
+        assert_eq!(overlay_top(64.0, 24.0), 88.0);
+        assert_eq!(overlay_top(40.0, 24.0), 64.0);
+    }
 }
