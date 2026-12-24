@@ -112,6 +112,17 @@ try {
         Assert-Rejected 'Feature input already exists' -ExistingFeatureInput
         Assert-True ((Get-Content -LiteralPath 'featurespecs\001-test-feature.md') -eq 'Existing input') 'Existing feature input was overwritten.'
     }
+    Test-Scenario 'provisional-branch-only' {
+        $result = (& $initializer -ShortName 'test-feature' -Description 'Abstract placeholder' `
+            -Provisional) | ConvertFrom-Json
+        Assert-True ((Git -Arguments @('branch', '--show-current')) -eq '001-test-feature') 'Provisional initiation did not create the feature branch.'
+        Assert-True ((Test-Path -LiteralPath $result.FEATURESPECS_FILE) -and
+            (Get-Item -LiteralPath $result.FEATURESPECS_FILE).Length -eq 0) 'Provisional feature input is not empty.'
+        Assert-True (-not (Test-Path -LiteralPath 'specs\001-test-feature')) 'Provisional initiation created Spec Kit files.'
+        Assert-True (-not (Test-Path -LiteralPath '.specify\feature.json')) 'Provisional initiation created selected-feature metadata.'
+        Assert-True ($null -eq $result.SPECIFY_FEATURE_DIRECTORY -and
+            $null -eq $result.SPEC_FILE -and $null -eq $result.ABSTRACT_FILE) 'Provisional result advertised Spec Kit paths.'
+    }
     Test-Scenario 'template-failure' {
         Git -Arguments @('rm', '.specify/templates/abstract-template.md') | Out-Null
         Git -Arguments @('commit', '-m', 'Remove required template') | Out-Null

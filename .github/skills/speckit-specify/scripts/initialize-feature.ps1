@@ -71,7 +71,7 @@ try {
     $directory = Join-Path $root "specs\$name"
     $legacyDirectory = Join-Path $root 'featurespecs'
     $legacyInput = Join-Path $legacyDirectory "$name.md"
-    if (Test-Path -LiteralPath $directory) {
+    if ($RequirementsApproved -and (Test-Path -LiteralPath $directory)) {
         throw "Feature directory already exists: $directory"
     }
     if (Test-Path -LiteralPath $legacyInput) {
@@ -83,40 +83,47 @@ try {
     }
     Invoke-Git -Arguments @('check-ref-format', '--branch', $name) | Out-Null
 
-    $specTemplate = Invoke-SpecKitJson -Script (Join-Path $scripts 'resolve-template.sh') `
-        -Arguments @('spec-template', '--json')
-    $abstractTemplate = Invoke-SpecKitJson -Script (Join-Path $scripts 'resolve-template.sh') `
-        -Arguments @('abstract-template', '--json')
-    if ([string]::IsNullOrWhiteSpace($specTemplate.TEMPLATE_CONTENT) -or
-        [string]::IsNullOrWhiteSpace($abstractTemplate.TEMPLATE_CONTENT)) {
-        throw 'Required composed templates must not be empty.'
+    if ($RequirementsApproved) {
+        $specTemplate = Invoke-SpecKitJson -Script (Join-Path $scripts 'resolve-template.sh') `
+            -Arguments @('spec-template', '--json')
+        $abstractTemplate = Invoke-SpecKitJson -Script (Join-Path $scripts 'resolve-template.sh') `
+            -Arguments @('abstract-template', '--json')
+        if ([string]::IsNullOrWhiteSpace($specTemplate.TEMPLATE_CONTENT) -or
+            [string]::IsNullOrWhiteSpace($abstractTemplate.TEMPLATE_CONTENT)) {
+            throw 'Required composed templates must not be empty.'
+        }
+        $spec = ([string] $specTemplate.TEMPLATE_CONTENT).Replace('[FEATURE NAME]', $ShortName).
+            Replace('[DATE]', (Get-Date -Format 'yyyy-MM-dd')).Replace('[###-feature-name]', $name).
+            Replace('[###]', [string] $identity.FEATURE_NUM).Replace('$ARGUMENTS', $Description)
+        $abstract = ([string] $abstractTemplate.TEMPLATE_CONTENT).Replace('[FEATURE NAME]', $ShortName).
+            Replace('[NNN or timestamp]', [string] $identity.FEATURE_NUM).
+            Replace('[short-name]', $ShortName).Replace('[resolved-feature-name]', $name).
+            Replace('[One concise paragraph describing the user outcome and scope.]', $Description)
     }
-    $spec = ([string] $specTemplate.TEMPLATE_CONTENT).Replace('[FEATURE NAME]', $ShortName).
-        Replace('[DATE]', (Get-Date -Format 'yyyy-MM-dd')).Replace('[###-feature-name]', $name).
-        Replace('[###]', [string] $identity.FEATURE_NUM).Replace('$ARGUMENTS', $Description)
-    $abstract = ([string] $abstractTemplate.TEMPLATE_CONTENT).Replace('[FEATURE NAME]', $ShortName).
-        Replace('[NNN or timestamp]', [string] $identity.FEATURE_NUM).
-        Replace('[short-name]', $ShortName).Replace('[resolved-feature-name]', $name).
-        Replace('[One concise paragraph describing the user outcome and scope.]', $Description)
 
     Assert-Ready
     try {
         Invoke-Git -Arguments @('switch', '-c', $name) | Out-Null
-        New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
         New-Item -ItemType Directory -Path $legacyDirectory -ErrorAction SilentlyContinue | Out-Null
         $encoding = New-Object System.Text.UTF8Encoding($false)
-        [System.IO.File]::WriteAllText((Join-Path $directory 'spec.md'), $spec, $encoding)
-        [System.IO.File]::WriteAllText((Join-Path $directory 'abstract.md'), $abstract, $encoding)
-        $legacyContent = @"
+        if ($RequirementsApproved) {
+            New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $directory 'spec.md'), $spec, $encoding)
+            [System.IO.File]::WriteAllText((Join-Path $directory 'abstract.md'), $abstract, $encoding)
+            $legacyContent = @"
 # $name
 
 **Feature Number**: ``$($identity.FEATURE_NUM)``
 
 **Abstract**: $Description
 "@
-        [System.IO.File]::WriteAllText($legacyInput, $legacyContent, $encoding)
-        $metadata = @{ feature_directory = "specs/$name" } | ConvertTo-Json
-        [System.IO.File]::WriteAllText((Join-Path $root '.specify\feature.json'), $metadata, $encoding)
+            [System.IO.File]::WriteAllText($legacyInput, $legacyContent, $encoding)
+            $metadata = @{ feature_directory = "specs/$name" } | ConvertTo-Json
+            [System.IO.File]::WriteAllText((Join-Path $root '.specify\feature.json'), $metadata, $encoding)
+        }
+        else {
+            [System.IO.File]::WriteAllText($legacyInput, '', $encoding)
+        }
     }
     catch {
         $cause = $_.Exception.Message
@@ -127,9 +134,9 @@ try {
     @{
         BRANCH_NAME = $name
         FEATURE_NUM = [string] $identity.FEATURE_NUM
-        SPECIFY_FEATURE_DIRECTORY = $directory
-        SPEC_FILE = Join-Path $directory 'spec.md'
-        ABSTRACT_FILE = Join-Path $directory 'abstract.md'
+        SPECIFY_FEATURE_DIRECTORY = if ($RequirementsApproved) { $directory } else { $null }
+        SPEC_FILE = if ($RequirementsApproved) { Join-Path $directory 'spec.md' } else { $null }
+        ABSTRACT_FILE = if ($RequirementsApproved) { Join-Path $directory 'abstract.md' } else { $null }
         FEATURESPECS_FILE = $legacyInput
         PROVISIONAL = [bool] $Provisional
     } | ConvertTo-Json -Compress
