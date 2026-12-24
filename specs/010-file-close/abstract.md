@@ -6,7 +6,7 @@
 
 **Feature Branch**: `010-file-close`
 
-**Status**: Implemented
+**Status**: Complete
 
 **Spec**: [spec.md](./spec.md)
 
@@ -23,7 +23,7 @@ reset. The application stays open.
 - [x] Tasks created
 - [x] Implementation completed
 - [x] Integration verified
-- [ ] Manual verification completed
+- [x] Manual verification completed
 
 ## Acceptance Criteria Summary
 
@@ -55,15 +55,16 @@ reset. The application stays open.
 | WASM binary | `cargo check --target wasm32-unknown-unknown --bin wbs-builder`: passed. | pass |
 | Documentation | `cargo doc --no-deps --document-private-items`: passed. | pass |
 | Formatting and patch checks | `cargo fmt --all -- --check` and `git diff --check`: passed. | pass |
+| Manual verification | User confirmed completion on 2026-12-24 after the native and browser manual scenarios were performed. | pass (manual) |
 
 **Automated evidence**: T005-T022 are complete. Close now covers empty, clean,
 dirty, discard, verified-save, stale, failure, handoff, invalid-draft, modal
 guard, reset-completeness, focus, and existing file/window routing scenarios.
 
-**Manual residual**: Native picker/failure, actual focus/keyboard, browser File
-System Access, Blob handoff, accessibility, and console behavior remain
-explicit manual verification scenarios from `quickstart.md`; they were not run
-as part of the automated implementation gate.
+**Manual verification complete**: the user confirmed the native and browser
+manual scenarios passed on 2026-12-24.
+
+**Final State**: Complete.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
