@@ -61,10 +61,13 @@ Use the specialist agents for the work they own:
 9. Iced architecture reviewer: deeper routing and maintainability review
 
 Before routing a request, run `workflow-triage` and choose either the full
-Spec Kit route or the lightweight skill-driven route. A new feature no longer
+Spec Kit route or the lightweight skill-driven route, except that an explicit
+“let's start a new feature” command with an abstract first follows the
+branch-first initiation path in Stage 0. A new feature no longer
 automatically means full documentation: use the score and hard-escalation
 rules. If lightweight, work from a concise approved work brief and do not
-initialize a `specs/NNN-*` directory.
+initialize a `specs/NNN-*` directory, unless the user's explicit
+“start a new feature” command has already created provisional identity.
 
 Do not ask a downstream agent to settle unresolved upstream product or UX
 decisions.
@@ -102,7 +105,33 @@ upgrade to the full route.
 Determine whether the user is starting a new feature or resuming an existing
 one. Ask when the selected feature or intent is ambiguous.
 
-For a full-route new feature, run `git branch --show-current` and
+When the user's initiating message says “let's start a new feature” (or an
+equivalent explicit start command) and provides a feature abstract, this is
+the branch-first initiation path:
+
+1. Run `git branch --show-current` before triage, product discovery, or any
+   specialist handoff.
+2. If the branch is not exactly `master`, report the current branch and required
+   branch, then stop immediately. Do not inspect, initialize, edit, switch, or
+   ask the product owner to continue from that branch.
+3. On `master`, run `git status --porcelain --untracked-files=all`. A dirty
+   worktree stops initialization; preserve all pending paths and report them.
+4. Derive a provisional short name from the abstract and run the tracked
+   initializer with `-Provisional`.
+5. Use the returned `FEATURE_NUM`, `BRANCH_NAME`, feature directory, and
+   `FEATURESPECS_FILE`. The initializer creates:
+   - the sequential `NNN-short-name` branch;
+   - provisional `specs/NNN-short-name/` identity;
+   - `.specify/feature.json`;
+   - `featurespecs/NNN-short-name.md` containing the supplied abstract.
+6. Report the created branch and feature-spec input path before routing.
+7. Apply `workflow-triage` only after identity exists. Keep the provisional
+   Spec Kit artifacts for a full route. For an explicitly approved lightweight
+   route, use the `featurespecs` input plus a concise work brief and do not
+   continue the unused Spec Kit planning stages.
+
+For any other full-route new feature not using that exact initiation command,
+run `git branch --show-current` and
 `git status --porcelain --untracked-files=all` before discovery. Require exactly
 `master` and no staged, unstaged, or untracked changes. This check concerns
 uncommitted work, not unpushed commits. Report failed commands or pending paths;
@@ -162,7 +191,8 @@ specification and abstract.
 ```powershell
 The initializer rechecks clean `master`, resolves one sequential identity and
 the composed templates, checks collisions, then creates the matching branch,
-specification folder, abstract, and selected-feature metadata. Parse its JSON
+specification folder, abstract, selected-feature metadata, and numbered
+`featurespecs/NNN-short-name.md` input containing the abstract. Parse its JSON
 result; never independently recompute its number or initialize via a second
 hook. On failure stop and report the actual partial state, if any.
 

@@ -31,6 +31,10 @@ You **MUST** consider the user input before proceeding (if not empty).
   approved or begin implementation.
 
 **Repository initialization gate**:
+- A user message that explicitly says “let's start a new feature” and provides
+  an abstract triggers branch-first orchestration before normal discovery or
+  triage. On any branch other than `master`, the orchestrator reports the
+  mismatch and stops. It does not switch branches or continue with specialists.
 - These gates apply to NEW feature specification, not editing workflow
   instructions or resuming an already initialized feature.
 - The orchestrator owns initialization when coordinating this skill. Reuse its
@@ -50,9 +54,11 @@ You **MUST** consider the user input before proceeding (if not empty).
 - Do not commit, stash, switch branches, or delete pending work automatically.
 - Continue only when the repository is on `master` and `git status --porcelain` is empty.
 - "Pending changes" means uncommitted work, not unpushed commits.
-- Discuss scope and acceptance criteria without creating files, and obtain
-  explicit user approval before initialization. The initializer repeats the
-  readiness check immediately before checkout.
+- Outside the explicit branch-first initiation path above, discuss scope and
+  acceptance criteria without creating files, and obtain explicit user
+  approval before initialization. The tracked `-Provisional` mode establishes
+  identity only for the explicit start command; it does not imply acceptance
+  criteria approval.
 - Do not run branch-creating hooks alongside the initializer. If a configured
   hook owns initialization, stop and report the conflict rather than creating
   two branches. Other hooks retain their dispatch rules below.
@@ -121,7 +127,8 @@ Given that feature description, do this:
    ```
 
    Use the returned JSON fields `FEATURE_NUM`, `BRANCH_NAME`,
-   `SPECIFY_FEATURE_DIRECTORY`, `SPEC_FILE`, and `ABSTRACT_FILE` throughout.
+   `SPECIFY_FEATURE_DIRECTORY`, `SPEC_FILE`, `ABSTRACT_FILE`, and
+   `FEATURESPECS_FILE` throughout.
    The tracked initializer reuses Spec Kit's dry-run numbering and composed
    template resolver, validates both templates and collisions before checkout,
    and creates the matching sequential branch and folder. It never commits,
@@ -135,7 +142,9 @@ Given that feature description, do this:
 3. **Create the spec feature directory**:
 
    The initializer already creates the folder, composed `spec.md` and
-   `abstract.md`, and persists `.specify/feature.json`. Do not recreate them.
+   `abstract.md`, persists `.specify/feature.json`, and creates
+   `featurespecs/NNN-short-name.md` containing the supplied abstract. Do not
+   recreate them.
    Read the generated spec as `TEMPLATE_CONTENT` to preserve active template
    layers while filling the agreed requirements. If resuming, edit the
    existing content rather than overwriting it with a template.
@@ -149,6 +158,8 @@ Given that feature description, do this:
    **IMPORTANT**:
    - You must only create one feature per `/speckit-specify` invocation
    - The spec directory and git branch share the resolved `NNN-short-name`
+   - The numbered `featurespecs` input uses the same identity and contains the
+     supplied abstract
    - Initialization is owned once by the orchestrator or this standalone
      invocation, never by downstream agents or a second hook
 
