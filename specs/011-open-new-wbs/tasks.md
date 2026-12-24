@@ -88,17 +88,17 @@ project on every unverified outcome.
 
 ## Phase 3: Integration and Verification
 
-- [ ] T016 [US1] Add regression coverage proving Open, Close, Save, Save As,
+- [x] T016 [US1] Add regression coverage proving Open, Close, Save, Save As,
   Import, and window commands retain their existing behavior in
   `src/app/tests.rs`
-- [ ] T017 [US1] Run focused New state, project, and workspace tests in
+- [x] T017 [US1] Run focused New state, project, and workspace tests in
   `src/app/project.rs`, `src/app/workspace/native_file.rs`, and
   `src/app/tests.rs`
-- [ ] T018 [US1] Run `cargo test --bin wbs-builder`
-- [ ] T019 [US1] Run `cargo check --target wasm32-unknown-unknown --bin wbs-builder`
-- [ ] T020 [US1] Run `cargo doc --no-deps --document-private-items`
-- [ ] T021 [US1] Run `cargo fmt --all -- --check` and `git diff --check`
-- [ ] T022 [US1] Record automated results and remaining manual native/browser
+- [x] T018 [US1] Run `cargo test --bin wbs-builder`
+- [x] T019 [US1] Run `cargo check --target wasm32-unknown-unknown --bin wbs-builder`
+- [x] T020 [US1] Run `cargo doc --no-deps --document-private-items`
+- [x] T021 [US1] Run `cargo fmt --all -- --check` and `git diff --check`
+- [x] T022 [US1] Record automated results and remaining manual native/browser
   scenarios in `specs/011-open-new-wbs/abstract.md`
 
 ## Dependencies & Execution Order

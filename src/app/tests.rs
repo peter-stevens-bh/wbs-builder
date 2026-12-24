@@ -1378,6 +1378,93 @@ fn close_routing_preserves_open_save_save_as_import_and_window_command_paths() {
 }
 
 #[test]
+fn new_does_not_reroute_existing_file_import_or_window_commands() {
+    use crate::app::workspace::native_file::{
+        ClosePrompt, Event as NativeFileEvent, OpenPrompt, SaveStart,
+    };
+
+    let fresh_after_new = || {
+        let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+        let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+            CommandId::New,
+        ))));
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::New,
+        )));
+        assert!(app.workspace.project.has_content());
+        assert!(app.workspace.native_file.dirty());
+        assert!(app.workspace.native_file.association().is_none());
+        app
+    };
+
+    let mut open = fresh_after_new();
+    let _ = open.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Open,
+    ))));
+    let _ = open.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Open,
+    )));
+    assert_eq!(
+        open.workspace.native_file.open_prompt(),
+        Some(OpenPrompt::SaveBeforeOpen)
+    );
+    assert!(open.workspace.native_file.new_prompt().is_none());
+    let _ = open.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::DoNotSaveBeforeOpen,
+    )));
+    assert!(open.workspace.native_file.active_request().is_some());
+
+    let mut close = fresh_after_new();
+    let _ = close.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Close,
+    ))));
+    let _ = close.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Close,
+    )));
+    assert_eq!(
+        close.workspace.native_file.close_prompt(),
+        Some(ClosePrompt::SaveBeforeClose)
+    );
+    assert!(close.workspace.native_file.new_prompt().is_none());
+
+    for (command, event) in [
+        (CommandId::Save, NativeFileEvent::Save),
+        (CommandId::SaveAs, NativeFileEvent::SaveAs),
+    ] {
+        let mut save = fresh_after_new();
+        let _ = save.update(Message::View(ViewEvent::Action(Action::Execute(command))));
+        let _ = save.update(Message::Workspace(workspace::Message::NativeFile(event)));
+        assert_eq!(
+            save.workspace.native_file.active_save_start(),
+            Some(&SaveStart::SelectDestination)
+        );
+        assert!(save.workspace.native_file.new_prompt().is_none());
+    }
+
+    let mut import = fresh_after_new();
+    let _ = import.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Import,
+    ))));
+    let _ = import.update(Message::Workspace(workspace::Message::OpenImport));
+    assert_eq!(import.workspace.import.status, ImportStatus::Reading);
+    assert!(import.workspace.native_file.new_prompt().is_none());
+
+    #[cfg(target_os = "windows")]
+    {
+        let mut window = fresh_after_new();
+        window.window_id = Some(window::Id::unique());
+        let _ = window.update(Message::View(ViewEvent::Menu(
+            crate::ui::components::stdwidget_menu_bar::Message::WindowControl(WindowControl::Close),
+        )));
+        assert_eq!(
+            window.workspace.shell.menu.focused_target,
+            Some(FocusTarget::Window(WindowControl::Close))
+        );
+        assert!(window.workspace.native_file.new_prompt().is_none());
+    }
+}
+
+#[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn stale_completions_do_not_cross_dirty_save_open_prompts() {
     use crate::app::workspace::native_file::{
