@@ -22,9 +22,9 @@ handoffs:
     agent: integration-tester
     prompt: 'Run application-level integration tests for the behavior covered by the focused test.'
     send: false
-  - label: Review Tests
+  - label: Prepare Human Review
     agent: code-reviewer
-    prompt: 'Review the focused tests and implementation diff for weak assertions, route gaps, or regressions.'
+    prompt: 'After tests and implementation are complete, list changed files and summarize/link the diff for human review, then stop.'
     send: false
 ---
 
@@ -246,7 +246,8 @@ After tests are green:
 
 - Ask integration testing for application-level coverage.
 - Ask software engineering for an implementation if the test remains red.
-- Ask the code-reviewer to inspect weak assertions and route gaps.
+- Do not route weak assertions or route gaps to code-reviewer. Resolve them in
+  the test task before the post-automation human-review handoff.
 - Ask the product-owner to clarify acceptance criteria when the test cannot
   represent an observable outcome.
 - Do not mark product scope complete from unit tests alone.
