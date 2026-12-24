@@ -2442,6 +2442,43 @@ fn context_menu_route_inserts_sibling_before_selected_target() {
 }
 
 #[test]
+fn sibling_insertion_round_trips_through_native_persistence() {
+    use wbs_builder_core::persistence::{
+        NativeDocument, NativeFileFormat, decode, encode, validate_document,
+    };
+
+    let mut app = row_insertion_app();
+    app.workspace.table.selected = Some(HierarchyCode::parse("1.2").unwrap());
+
+    Workspace::insert_row(&mut app.workspace, RowInsertion::SiblingBefore).unwrap();
+
+    assert!(app.workspace.native_file.dirty());
+    let document = app.workspace.project.native_document();
+    assert_eq!(
+        document
+            .work_packages
+            .iter()
+            .map(|package| package.hierarchy_code.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "1.1", "1.2", "1.3"]
+    );
+
+    for format in [
+        NativeFileFormat::Json,
+        NativeFileFormat::Xml,
+        NativeFileFormat::Yaml,
+    ] {
+        let bytes = encode(format, &document).unwrap();
+        let restored = validate_document(decode(format, &bytes).unwrap()).unwrap();
+        assert_eq!(
+            NativeDocument::snapshot(restored.definitions(), restored.wbs()),
+            document,
+            "format {format:?}"
+        );
+    }
+}
+
+#[test]
 fn root_row_menu_disables_sibling_actions_and_keyboard_skips_them() {
     let mut app = attribute_app();
     let root = app
