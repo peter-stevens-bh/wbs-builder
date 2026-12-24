@@ -1,7 +1,7 @@
 //! Tests application message routing, workspace behavior, and feature integration.
 
 use super::*;
-use crate::app::project::Project;
+use crate::app::project::{Project, RowInsertion};
 use crate::app::workspace::import::ImportStatus;
 use crate::model::{AttributeType, HierarchyCode, WorkBreakdownStructure};
 #[cfg(target_os = "windows")]
@@ -554,7 +554,7 @@ fn edit_insert_undo_import_and_verified_save_update_dirty_at_commit_boundaries()
     assert!(!app.workspace.native_file.dirty());
 
     app.workspace.table.selected = Some(HierarchyCode::parse("1.2").unwrap());
-    Workspace::insert_row(&mut app.workspace, true).unwrap();
+    Workspace::insert_row(&mut app.workspace, RowInsertion::NewParent).unwrap();
     assert!(app.workspace.native_file.dirty());
     let request = app
         .workspace
@@ -2255,6 +2255,26 @@ fn attribute_app() -> App {
     app
 }
 
+fn row_insertion_app() -> App {
+    let package = |code: &str, value: &str| {
+        crate::model::WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+    };
+    let wbs = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(package("1", "Root"))
+            .child(tree_struct::NodeBuilder::new(package("1.1", "First")))
+            .child(tree_struct::NodeBuilder::new(package("1.2", "Last")))
+            .build(),
+        vec!["Name".into()],
+    )
+    .unwrap();
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    app.workspace.import(wbs).unwrap();
+    let mut definitions = app.workspace.project.definitions.clone();
+    definitions.set_text_settings(0, None, Some(6)).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    app
+}
+
 fn package_id(app: &App, code: &HierarchyCode) -> crate::model::WorkPackageId {
     app.workspace
         .project
@@ -2280,6 +2300,87 @@ fn attribute_id(app: &App, name: &str) -> crate::model::AttributeId {
 
 fn attribute_id_at(app: &App, index: usize) -> crate::model::AttributeId {
     app.workspace.project.definitions.as_slice()[index].id
+}
+
+#[test]
+fn final_non_root_inline_submit_atomically_saves_and_inserts_sibling_after() {
+    let mut app = row_insertion_app();
+    let final_code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        package_id: package_id(&app, &final_code),
+        attribute_id: attribute_id(&app, "Name"),
+        value: "Edited".into(),
+    })));
+    app.workspace.table.selected = Some(HierarchyCode::parse("1").unwrap());
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SaveAttribute)));
+
+    let inserted = HierarchyCode::parse("1.3").unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(wbs.iter().count(), 4);
+    assert_eq!(wbs.attribute(&final_code, "Name"), Some("Edited"));
+    assert_eq!(wbs.attribute(&inserted, "Name"), Some(""));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&inserted));
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert!(app.workspace.project.can_undo());
+
+    let _ = app.update(Message::Undo);
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(wbs.iter().count(), 4);
+    assert_eq!(wbs.attribute(&final_code, "Name"), Some("Last"));
+    assert!(!app.workspace.project.can_undo());
+}
+
+#[test]
+fn final_row_enter_keeps_invalid_draft_and_does_not_insert() {
+    let mut app = row_insertion_app();
+    let final_code = HierarchyCode::parse("1.2").unwrap();
+    let original = app.workspace.project.wbs.clone();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &final_code),
+        attribute_id: attribute_id(&app, "Name"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("too long".into()),
+    )));
+
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::default(),
+    );
+
+    assert_eq!(app.workspace.project.wbs, original);
+    assert_eq!(
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
+        "too long"
+    );
+    assert!(app.workspace.attribute_error.is_some());
+    assert!(!app.workspace.project.can_undo());
+}
+
+#[test]
+fn root_and_nonfinal_inline_enter_save_without_inserting() {
+    for code in [
+        HierarchyCode::parse("1").unwrap(),
+        HierarchyCode::parse("1.1").unwrap(),
+    ] {
+        let mut app = row_insertion_app();
+        let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+            package_id: package_id(&app, &code),
+            attribute_id: attribute_id(&app, "Name"),
+        })));
+        let _ = app.update(Message::View(ViewEvent::ValueEditor(
+            ValueEvent::AttributeInput("Saved".into()),
+        )));
+        let _ = app.handle_key(
+            keyboard::Key::Named(keyboard::key::Named::Enter),
+            keyboard::Modifiers::default(),
+        );
+
+        let wbs = app.workspace.project.wbs.as_ref().unwrap();
+        assert_eq!(wbs.iter().count(), 3);
+        assert_eq!(wbs.attribute(&code, "Name"), Some("Saved"));
+        assert!(app.workspace.value_editor.draft.is_none());
+    }
 }
 
 #[test]

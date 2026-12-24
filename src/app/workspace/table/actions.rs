@@ -1,6 +1,6 @@
 //! Coordinates WBS table selection, context menus, resizing, and row insertion.
 
-use super::super::{Message, Workspace, WorkspaceState};
+use super::super::{Message, RowInsertion, Workspace, WorkspaceState};
 use crate::model::HierarchyCode;
 use crate::ui::ViewMode;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
@@ -56,9 +56,9 @@ impl WorkspaceState {
         Task::none()
     }
 
-    /// Inserts a parent or child row and coordinates the editor and error state.
-    pub(in crate::app) fn insert_row(&mut self, parent: bool) -> Task<Message> {
-        match Workspace::insert_row(self, parent) {
+    /// Inserts a row and coordinates the editor and error state.
+    pub(in crate::app) fn insert_row(&mut self, insertion: RowInsertion) -> Task<Message> {
+        match Workspace::insert_row(self, insertion) {
             Ok(()) => {
                 if self.inline_editor_open() {
                     self.close_attribute_editor();

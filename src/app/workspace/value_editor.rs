@@ -177,7 +177,7 @@ impl WorkspaceState {
                 Task::none()
             }
             Outcome::ValidationChanged | Outcome::Unchanged => Task::none(),
-            Outcome::Save => self.save_attribute(),
+            Outcome::Save => self.save_attribute_on_enter(),
             Outcome::Cancel => {
                 if self.modal_editor_open() {
                     self.dialog_feedback = Some("Work-package changes cancelled.");
@@ -199,6 +199,36 @@ impl WorkspaceState {
         } else {
             Task::none()
         }
+    }
+
+    /// Saves an Enter submission, inserting after a valid final non-root row.
+    pub(in crate::app) fn save_attribute_on_enter(&mut self) -> Task<Message> {
+        let Some(code) = self.final_non_root_inline_code() else {
+            return self.save_attribute();
+        };
+        let previous_selection = self.table.selected.replace(code);
+        let task = self.insert_row(super::RowInsertion::SiblingAfter);
+        if self.value_editor.draft.is_some() {
+            self.table.selected = previous_selection;
+        }
+        task
+    }
+
+    fn final_non_root_inline_code(&self) -> Option<HierarchyCode> {
+        let Some(AttributeEditor {
+            target: AttributeTarget::Existing { code, .. },
+            ..
+        }) = &self.value_editor.draft
+        else {
+            return None;
+        };
+        (code.parent().is_some()
+            && self.project.wbs.as_ref().is_some_and(|wbs| {
+                wbs.iter()
+                    .last()
+                    .is_some_and(|node| &node.content.hierarchy_code == code)
+            }))
+        .then(|| code.clone())
     }
 
     /// Commits and closes the active editor, retaining its draft on error.
@@ -239,7 +269,7 @@ impl WorkspaceState {
                 self.close_attribute_editor();
                 Task::none()
             }
-            Some(KeyAction::Save) => self.save_attribute(),
+            Some(KeyAction::Save) => self.save_attribute_on_enter(),
             Some(KeyAction::TabInline(reverse)) => self.tab_between_cells(reverse),
             Some(KeyAction::TabModal(reverse)) => {
                 crate::ui::components::stdwidget_dialog::move_focus(State::SCOPE, reverse)

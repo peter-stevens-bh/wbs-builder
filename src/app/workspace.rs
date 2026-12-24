@@ -6,7 +6,7 @@ pub(crate) mod native_file;
 mod table;
 mod value_editor;
 
-use super::project::{Edit, Project, ProjectState};
+use super::project::{Edit, Project, ProjectState, RowInsertion};
 use crate::model::{AttributeDefinitions, AttributeId, WorkBreakdownStructure};
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_menu_bar::{KeyAction, MenuBar};
@@ -90,8 +90,8 @@ pub(super) trait Workspace {
     ) -> Result<(), String>;
     /// Imports a work breakdown and resets dependent workspace state.
     fn import(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String>;
-    /// Inserts a parent or first child at the selected row, committing any inline draft.
-    fn insert_row(&mut self, parent: bool) -> Result<(), String>;
+    /// Inserts a row at the selection, committing any inline draft atomically.
+    fn insert_row(&mut self, insertion: RowInsertion) -> Result<(), String>;
     /// Parses and commits the active attribute or package draft.
     fn save_attribute(&mut self) -> Result<(), String>;
     /// Reports whether the active draft or project has an undoable edit.
@@ -1190,7 +1190,7 @@ impl Workspace for WorkspaceState {
         Ok(())
     }
 
-    fn insert_row(&mut self, parent: bool) -> Result<(), String> {
+    fn insert_row(&mut self, insertion: RowInsertion) -> Result<(), String> {
         self.table.context_menu = None;
         let code = self
             .table
@@ -1213,7 +1213,7 @@ impl Workspace for WorkspaceState {
         if matches!(pending, Some(Edit::Package { .. })) {
             return Err("Finish the current editor before inserting a row.".to_owned());
         }
-        self.table.selected = Some(self.project.insert_row(code, parent, pending.as_ref())?);
+        self.table.selected = Some(self.project.insert_row(code, insertion, pending.as_ref())?);
         self.native_file.mark_dirty();
         Ok(())
     }
@@ -1267,6 +1267,7 @@ fn project_edit(editor: AttributeEditor) -> Edit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::project::RowInsertion;
     use crate::model::{HierarchyCode, WorkPackageSeed};
     use tree_struct::NodeBuilder;
 
@@ -1287,5 +1288,81 @@ mod tests {
         assert_eq!(workspace.project.wbs, original_wbs);
         assert_eq!(workspace.project.definitions, original_definitions);
         assert_eq!(workspace.table.column_widths, original_widths);
+    }
+
+    #[test]
+    fn workspace_sibling_insertion_commits_pending_draft_and_selects_inserted_row() {
+        let package = |code: &str, value: &str| {
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+        };
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Root"))
+                .child(NodeBuilder::new(package("1.1", "First")))
+                .child(NodeBuilder::new(package("1.2", "Last")))
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut workspace = WorkspaceState::new(ProjectState::default(), |_| {});
+        workspace.import(wbs).unwrap();
+        let _ = workspace.select_attribute(HierarchyCode::parse("1.2").unwrap(), "Name".into());
+        let _ = workspace.update_value_editor(
+            crate::ui::components::stdwidget_value_editor::Event::AttributeInput("Updated".into()),
+        );
+        workspace.table.selected = Some(HierarchyCode::parse("1.2").unwrap());
+
+        Workspace::insert_row(&mut workspace, RowInsertion::SiblingAfter).unwrap();
+
+        let inserted = HierarchyCode::parse("1.3").unwrap();
+        assert_eq!(workspace.table.selected.as_ref(), Some(&inserted));
+        assert_eq!(
+            workspace
+                .project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&HierarchyCode::parse("1.2").unwrap(), "Name"),
+            Some("Updated")
+        );
+        assert!(workspace.native_file.dirty());
+        assert!(workspace.project.can_undo());
+    }
+
+    #[test]
+    fn final_enter_insertion_failure_preserves_draft_and_project() {
+        let code = HierarchyCode::parse("1.4294967295").unwrap();
+        let package = |code: &str, value: &str| {
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+        };
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Root"))
+                .child(NodeBuilder::new(package("1.4294967295", "Last")))
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut workspace = WorkspaceState::new(ProjectState::default(), |_| {});
+        workspace.import(wbs).unwrap();
+        workspace.table.selected = Some(code.clone());
+        let _ = workspace.select_attribute(code, "Name".into());
+        let _ = workspace.update_value_editor(
+            crate::ui::components::stdwidget_value_editor::Event::AttributeInput("Updated".into()),
+        );
+        let before = workspace.project.wbs.clone();
+
+        let _ = workspace.save_attribute_on_enter();
+
+        assert_eq!(workspace.project.wbs, before);
+        assert_eq!(
+            workspace.value_editor.draft.as_ref().unwrap().value,
+            "Updated"
+        );
+        assert!(
+            workspace
+                .attribute_error
+                .as_deref()
+                .is_some_and(|error| error.contains("Cannot assign"))
+        );
+        assert!(!workspace.project.can_undo());
     }
 }

@@ -1,7 +1,7 @@
 //! Owns project data and atomic edits, insertion, import, and committed undo.
 
 use crate::model::{
-    AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode,
+    AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode, SiblingPosition,
     WorkBreakdownStructure, WorkPackageSeed,
 };
 use tree_struct::NodeBuilder;
@@ -17,6 +17,16 @@ pub(super) enum Edit {
         code: HierarchyCode,
         values: Vec<String>,
     },
+}
+
+/// Selects the structural relationship created by a row insertion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RowInsertion {
+    NewParent,
+    AddFirstChild,
+    #[allow(dead_code)] // Row-menu wiring is intentionally outside this feature step.
+    SiblingBefore,
+    SiblingAfter,
 }
 
 #[derive(Default)]
@@ -83,11 +93,11 @@ pub(super) trait Project {
     fn import(&mut self, wbs: WorkBreakdownStructure) -> Result<(), String>;
     /// Validates and commits an edit as one undoable operation.
     fn save_edit(&mut self, edit: &Edit) -> Result<(), String>;
-    /// Atomically commits any pending edit and inserts a parent or first child.
+    /// Atomically commits any pending edit and inserts the requested row relationship.
     fn insert_row(
         &mut self,
         code: &HierarchyCode,
-        parent: bool,
+        insertion: RowInsertion,
         pending: Option<&Edit>,
     ) -> Result<HierarchyCode, String>;
     /// Reports whether a committed edit can be undone.
@@ -139,7 +149,7 @@ impl Project for ProjectState {
     fn insert_row(
         &mut self,
         code: &HierarchyCode,
-        parent: bool,
+        insertion: RowInsertion,
         pending: Option<&Edit>,
     ) -> Result<HierarchyCode, String> {
         let mut candidate = self
@@ -150,10 +160,11 @@ impl Project for ProjectState {
             Some(edit) => apply_edit(&mut candidate, edit)?,
             None => Vec::new(),
         };
-        let insertion = if parent {
-            candidate.insert_parent(code)
-        } else {
-            candidate.insert_first_child(code)
+        let insertion = match insertion {
+            RowInsertion::NewParent => candidate.insert_parent(code),
+            RowInsertion::AddFirstChild => candidate.insert_first_child(code),
+            RowInsertion::SiblingBefore => candidate.insert_sibling(code, SiblingPosition::Before),
+            RowInsertion::SiblingAfter => candidate.insert_sibling(code, SiblingPosition::After),
         }
         .map_err(|error| error.to_string())?;
         self.wbs = Some(candidate);
@@ -248,6 +259,77 @@ mod tests {
         AttributeDefinitionDocument, AttributeKindDocument, CURRENT_SCHEMA_VERSION, NativeDocument,
         WorkPackageDocument,
     };
+
+    fn insertion_project() -> ProjectState {
+        let package = |code: &str, value: &str| {
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+        };
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Root"))
+                .child(NodeBuilder::new(package("1.1", "First")))
+                .child(
+                    NodeBuilder::new(package("1.2", "Second"))
+                        .child(NodeBuilder::new(package("1.2.1", "Detail"))),
+                )
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut project = ProjectState::default();
+        project.import(wbs).unwrap();
+        project
+    }
+
+    #[test]
+    fn row_insertions_are_typed_and_structural_only() {
+        let code = HierarchyCode::parse("1.2").unwrap();
+        for (insertion, expected) in [
+            (RowInsertion::NewParent, "1.2"),
+            (RowInsertion::AddFirstChild, "1.2.1"),
+            (RowInsertion::SiblingBefore, "1.2"),
+            (RowInsertion::SiblingAfter, "1.3"),
+        ] {
+            let mut project = insertion_project();
+            assert_eq!(
+                project.insert_row(&code, insertion, None).unwrap(),
+                HierarchyCode::parse(expected).unwrap()
+            );
+            assert!(!project.can_undo());
+            assert_eq!(project.wbs.as_ref().unwrap().iter().count(), 5);
+        }
+    }
+
+    #[test]
+    fn insertion_commits_only_pending_cell_edit_and_remaps_undo() {
+        let mut project = insertion_project();
+        let target = HierarchyCode::parse("1.2").unwrap();
+        let inserted = project
+            .insert_row(
+                &target,
+                RowInsertion::SiblingBefore,
+                Some(&Edit::Single {
+                    code: target.clone(),
+                    name: "Name".into(),
+                    value: "Updated".into(),
+                }),
+            )
+            .unwrap();
+
+        assert_eq!(inserted, HierarchyCode::parse("1.2").unwrap());
+        let moved = HierarchyCode::parse("1.3").unwrap();
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&moved, "Name"),
+            Some("Updated")
+        );
+        assert!(project.can_undo());
+        assert!(project.undo().unwrap());
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&moved, "Name"),
+            Some("Second")
+        );
+        assert!(project.wbs.as_ref().unwrap().node(&inserted).is_some());
+        assert!(!project.can_undo());
+    }
 
     #[test]
     fn new_untitled_creates_one_generated_root_without_definitions_or_undo() {
