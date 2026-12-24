@@ -22,3 +22,16 @@ scope names move to the modules that own those dialogs.
 - No Spec Kit planning artifacts.
 - Use TDD/regression checks and repository-standard formatting, tests, WASM
   checks, and code review.
+
+## Completion
+
+Automated verification completed:
+
+- 124 library tests, 264 binary tests, and 2 integration tests passed.
+- Native and WASM checks passed.
+- Rustdoc, formatting, diff checks, and Clippy baseline passed.
+- Manual UI verification: not applicable to this identifier-ownership
+  refactor because no rendered behavior, literal ID, event, Task, or state
+  changed.
+
+Status: Complete.
