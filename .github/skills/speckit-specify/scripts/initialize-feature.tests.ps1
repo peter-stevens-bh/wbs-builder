@@ -104,14 +104,6 @@ try {
         Git -Arguments @('update-ref', 'refs/remotes/origin/001-test-feature', 'HEAD') | Out-Null
         Assert-Rejected 'branch already exists'
     }
-    Test-Scenario 'feature-input-collision' {
-        New-Item -ItemType Directory -Path 'featurespecs' | Out-Null
-        Set-Content -LiteralPath 'featurespecs\001-test-feature.md' -Value 'Existing input'
-        Git -Arguments @('add', '.') | Out-Null
-        Git -Arguments @('commit', '-m', 'Existing feature input') | Out-Null
-        Assert-Rejected 'Feature input already exists' -ExistingFeatureInput
-        Assert-True ((Get-Content -LiteralPath 'featurespecs\001-test-feature.md') -eq 'Existing input') 'Existing feature input was overwritten.'
-    }
     Test-Scenario 'provisional-branch-only' {
         $result = (& $initializer -ShortName 'test-feature' -Description 'Abstract placeholder' `
             -Provisional) | ConvertFrom-Json
@@ -122,6 +114,16 @@ try {
         Assert-True (-not (Test-Path -LiteralPath '.specify\feature.json')) 'Provisional initiation created selected-feature metadata.'
         Assert-True ($null -eq $result.SPECIFY_FEATURE_DIRECTORY -and
             $null -eq $result.SPEC_FILE -and $null -eq $result.ABSTRACT_FILE) 'Provisional result advertised Spec Kit paths.'
+    }
+    Test-Scenario 'provisional-number-includes-lightweight-features' {
+        New-Item -ItemType Directory -Path 'featurespecs' | Out-Null
+        Set-Content -LiteralPath 'featurespecs\013-existing-feature.md' -Value ''
+        Git -Arguments @('add', '.') | Out-Null
+        Git -Arguments @('commit', '-m', 'Existing lightweight feature') | Out-Null
+        $result = (& $initializer -ShortName 'test-feature' -Description 'Next feature' `
+            -Provisional) | ConvertFrom-Json
+        Assert-True ($result.FEATURE_NUM -eq '014' -and $result.BRANCH_NAME -eq '014-test-feature') 'Lightweight feature number was skipped.'
+        Assert-True (Test-Path -LiteralPath 'featurespecs\014-test-feature.md') 'Correct numbered feature input was not created.'
     }
     Test-Scenario 'template-failure' {
         Git -Arguments @('rm', '.specify/templates/abstract-template.md') | Out-Null
