@@ -22,6 +22,8 @@ pub(crate) const DIRTY_OPEN_SCOPE: &str = "dirty-open-dialog";
 pub(crate) const CONTINUE_OPEN_SCOPE: &str = "continue-open-dialog";
 pub(crate) const DIRTY_CLOSE_SCOPE: &str = "dirty-close-dialog";
 pub(crate) const CONFIRM_DISCARD_CLOSE_SCOPE: &str = "confirm-discard-close-dialog";
+pub(crate) const DIRTY_NEW_SCOPE: &str = "dirty-new-dialog";
+pub(crate) const CONFIRM_DISCARD_NEW_SCOPE: &str = "confirm-discard-new-dialog";
 pub(crate) const NO_ACTIVE_INPUT_ID: &str = "no-active-input";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

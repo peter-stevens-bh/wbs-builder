@@ -40,6 +40,19 @@ fn native_open_bytes() -> Vec<u8> {
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn new_untitled_app_state_is_dirty_and_unassociated() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::new_untitled());
+    app.workspace.native_file.mark_dirty();
+
+    assert!(app.workspace.project.has_content());
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.association().is_none());
+    assert!(app.workspace.native_file.display_name().is_none());
+    assert!(app.workspace.native_file.format().is_none());
+}
+
+#[test]
 fn valid_open_completion_commits_once_and_resets_dependent_ui() {
     use crate::app::workspace::native_file::{
         DecodedDocument, Event as NativeFileEvent, SelectedFile,
@@ -629,14 +642,382 @@ fn invalid_inline_draft_blocks_open_and_save_without_being_discarded() {
         crate::app::workspace::native_file::Event::Open,
         crate::app::workspace::native_file::Event::Save,
         crate::app::workspace::native_file::Event::Close,
+        crate::app::workspace::native_file::Event::New,
     ] {
         let _ = app.update(Message::Workspace(workspace::Message::NativeFile(event)));
         assert!(app.workspace.value_editor.draft.is_some());
         assert!(app.workspace.native_file.active_request().is_none());
         assert!(app.workspace.native_file.open_prompt().is_none());
         assert!(app.workspace.native_file.close_prompt().is_none());
+        assert!(app.workspace.native_file.new_prompt().is_none());
         assert!(app.workspace.native_file.dirty());
     }
+}
+
+#[test]
+fn file_new_menu_routes_from_startup_clean_and_dirty_states() {
+    use crate::app::workspace::native_file::{Event as NativeFileEvent, NewPrompt};
+
+    assert!(CommandId::New.enabled());
+    let mut menu = ShellState::default();
+    reduce(&mut menu, Action::Toggle(MenuId::File));
+    reduce(&mut menu, Action::Execute(CommandId::New));
+    assert_eq!(menu.menu.open_menu, None);
+    assert_eq!(
+        menu.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::File))
+    );
+
+    for mut app in [
+        App::new(|| {}, |_| {}, project::ProjectState::default()),
+        App::new(|| {}, |_| {}, project::ProjectState::new_untitled()),
+    ] {
+        let task = app.update(Message::View(ViewEvent::Action(Action::Execute(
+            CommandId::New,
+        ))));
+        assert!(task.units() >= 1);
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::New,
+        )));
+        let wbs = app.workspace.project.wbs.as_ref().unwrap();
+        assert_eq!(
+            wbs.root().content.hierarchy_code,
+            HierarchyCode::parse("1").unwrap()
+        );
+        assert!(wbs.root().children().is_empty());
+        assert!(app.workspace.project.definitions.as_slice().is_empty());
+        assert!(app.workspace.native_file.dirty());
+        assert!(app.workspace.native_file.new_prompt().is_none());
+    }
+
+    let mut dirty = attribute_app();
+    let before = dirty.workspace.project.wbs.clone();
+    let _ = dirty.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::New,
+    ))));
+    let _ = dirty.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::New,
+    )));
+    assert_eq!(dirty.workspace.project.wbs, before);
+    assert_eq!(
+        dirty.workspace.native_file.new_prompt(),
+        Some(NewPrompt::SaveBeforeNew)
+    );
+    assert!(dirty.workspace.native_file.active_request().is_none());
+}
+
+#[test]
+fn new_commits_valid_inline_drafts_and_preserves_invalid_and_blocking_state() {
+    use crate::app::workspace::native_file::Event as NativeFileEvent;
+
+    let mut valid = attribute_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = valid.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&valid, &code),
+        attribute_id: attribute_id(&valid, "Abstract"),
+    })));
+    let _ = valid.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("Committed before New".into()),
+    )));
+    let _ = valid.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::New,
+    )));
+    assert!(valid.workspace.value_editor.draft.is_none());
+    assert_eq!(
+        valid
+            .workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Abstract"),
+        Some("Committed before New")
+    );
+    assert!(valid.workspace.native_file.new_prompt().is_some());
+
+    for blocked in 0..6 {
+        let mut app = attribute_app();
+        match blocked {
+            0 => app.workspace.import.status = ImportStatus::Reading,
+            1 => app.workspace.shell.attributes_open = true,
+            2 => app.workspace.shell.about_open = true,
+            3 => {
+                app.workspace.set_attribute_editor(AttributeEditor {
+                    target: AttributeTarget::Package {
+                        code: HierarchyCode::parse("1.2").unwrap(),
+                        values: Vec::new(),
+                    },
+                    value: String::new(),
+                });
+            }
+            4 => {
+                let _ = app.workspace.native_file.start_open();
+            }
+            _ => {
+                app.workspace.native_file.close_error();
+                app.workspace
+                    .native_file
+                    .start_save(crate::app::workspace::native_file::SaveIntent::SaveAs)
+                    .unwrap();
+            }
+        }
+        let project = app.workspace.project.wbs.clone();
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::New,
+        )));
+        assert_eq!(app.workspace.project.wbs, project);
+        assert!(app.workspace.native_file.new_prompt().is_none());
+    }
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn confirmed_new_replaces_all_project_state_and_retains_display_preferences() {
+    use crate::app::workspace::native_file::{Event as NativeFileEvent, SaveIntent};
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    let mut app = attribute_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    {
+        app.workspace.shell.expanded = true;
+    }
+    app.workspace
+        .native_file
+        .associate_for_test(PathBuf::from("old.json"), NativeFileFormat::Json);
+    app.workspace.native_file.mark_dirty();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("old undoable edit".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    assert!(app.workspace.can_undo());
+    app.workspace.table.selected = Some(code);
+    app.workspace.table.context_menu = Some(wbs_table::Position { x: 10.0, y: 20.0 });
+    app.workspace.import.status = ImportStatus::Error;
+    app.workspace.import.error = Some("old import error".into());
+    app.workspace.attribute_error = Some("old attribute error".into());
+    app.workspace.dialog_feedback = Some("old feedback");
+    let old_request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::Save)
+        .unwrap()
+        .0;
+    app.workspace.native_file.cancel_active_for_test();
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::New,
+    )));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::DoNotSaveBeforeNew,
+    )));
+    let old_root = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .id();
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::ConfirmDiscardNew,
+    )));
+
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_ne!(wbs.root().content.id(), old_root);
+    assert_eq!(
+        wbs.root().content.hierarchy_code,
+        HierarchyCode::parse("1").unwrap()
+    );
+    assert!(wbs.root().children().is_empty());
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
+    assert!(!app.workspace.can_undo());
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.association().is_none());
+    assert!(app.workspace.native_file.display_name().is_none());
+    assert!(app.workspace.native_file.format().is_none());
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert!(app.workspace.definitions_draft.is_none());
+    assert!(app.workspace.table.selected.is_none());
+    assert!(app.workspace.table.context_menu.is_none());
+    assert_eq!(app.workspace.table.column_widths.len(), 1);
+    assert!(app.workspace.attribute_error.is_none());
+    assert!(app.workspace.dialog_feedback.is_none());
+    assert_eq!(app.workspace.import.status, ImportStatus::Idle);
+    assert!(app.workspace.import.error.is_none());
+    assert!(app.workspace.native_file.open_prompt().is_none());
+    assert!(app.workspace.native_file.close_prompt().is_none());
+    assert!(app.workspace.native_file.new_prompt().is_none());
+    assert_eq!(app.workspace.shell.view_mode, ViewMode::Tree);
+    #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+    assert!(app.workspace.shell.expanded);
+    assert_eq!(
+        app.workspace.shell.menu.focused_target,
+        Some(FocusTarget::AddAttribute)
+    );
+    let next_request = app
+        .workspace
+        .native_file
+        .start_save(SaveIntent::Save)
+        .unwrap()
+        .0;
+    assert!(next_request > old_request);
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn new_installs_only_after_the_matching_verified_save_and_preserves_every_other_result() {
+    use crate::app::workspace::native_file::{
+        Event as NativeFileEvent, FileAssociation, SaveCompletion,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{NativeFileError, NativeFileFormat};
+
+    for completion in [
+        SaveCompletion::Cancelled,
+        SaveCompletion::Failed(NativeFileError::Io("disk full".into())),
+        SaveCompletion::HandedOff,
+    ] {
+        let mut app = attribute_app();
+        app.workspace
+            .native_file
+            .associate_for_test(PathBuf::from("old.yaml"), NativeFileFormat::Yaml);
+        let project = app.workspace.project.wbs.clone();
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::New,
+        )));
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::SaveBeforeNew,
+        )));
+        let request = app.workspace.native_file.active_request().unwrap();
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::SaveCompleted(request, completion),
+        )));
+        assert_eq!(app.workspace.project.wbs, project);
+        assert!(app.workspace.native_file.dirty());
+        assert_eq!(
+            app.workspace.native_file.format(),
+            Some(NativeFileFormat::Yaml)
+        );
+        assert_eq!(
+            app.workspace.shell.menu.focused_target,
+            Some(FocusTarget::Menu(MenuId::File))
+        );
+        assert!(!app.workspace.native_file.new_pending_after_save());
+    }
+
+    let mut app = attribute_app();
+    let old_project = app.workspace.project.wbs.clone();
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::New,
+    )));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveBeforeNew,
+    )));
+    let request = app.workspace.native_file.active_request().unwrap();
+    let association = FileAssociation::native(PathBuf::from("saved.json"), NativeFileFormat::Json);
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(request + 1, SaveCompletion::Verified(association.clone())),
+    )));
+    assert_eq!(app.workspace.project.wbs, old_project);
+    assert!(app.workspace.native_file.new_pending_after_save());
+
+    let success = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::SaveCompleted(request, SaveCompletion::Verified(association)),
+    )));
+    assert!(success.units() >= 1);
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(
+        wbs.root().content.hierarchy_code,
+        HierarchyCode::parse("1").unwrap()
+    );
+    assert!(wbs.root().children().is_empty());
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.native_file.association().is_none());
+    assert!(app.workspace.native_file.display_name().is_none());
+    assert!(app.workspace.native_file.format().is_none());
+    assert_eq!(
+        app.workspace.shell.menu.focused_target,
+        Some(FocusTarget::AddAttribute)
+    );
+}
+
+#[test]
+fn new_prompts_are_cyclic_escapable_and_restore_focus_on_every_exit() {
+    use crate::app::workspace::native_file::{Event as NativeFileEvent, NewPrompt};
+
+    let mut app = attribute_app();
+    let initial_focus = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::New,
+    )));
+    assert!(initial_focus.units() >= 2);
+    assert_eq!(
+        app.workspace.native_file.new_prompt(),
+        Some(NewPrompt::SaveBeforeNew)
+    );
+    let forward = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Tab),
+        keyboard::Modifiers::default(),
+    );
+    let backward = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+        keyboard::Modifiers::default(),
+    );
+    assert!(forward.units() >= 1);
+    assert!(backward.units() >= 1);
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::default(),
+    );
+    assert!(app.workspace.native_file.new_prompt().is_none());
+    assert_eq!(
+        app.workspace.shell.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::File))
+    );
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::New,
+    )));
+    let confirmation = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::DoNotSaveBeforeNew,
+    )));
+    assert!(confirmation.units() >= 2);
+    assert_eq!(
+        app.workspace.native_file.new_prompt(),
+        Some(NewPrompt::ConfirmDiscard)
+    );
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::default(),
+    );
+    assert!(app.workspace.project.has_content());
+    assert_eq!(
+        app.workspace.shell.menu.focused_target,
+        Some(FocusTarget::Menu(MenuId::File))
+    );
+
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::New,
+    )));
+    let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::DoNotSaveBeforeNew,
+    )));
+    let success_focus = app.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::ConfirmDiscardNew,
+    )));
+    assert!(success_focus.units() >= 1);
+    assert_eq!(
+        app.workspace.shell.menu.focused_target,
+        Some(FocusTarget::AddAttribute)
+    );
 }
 
 #[test]
@@ -993,6 +1374,93 @@ fn close_routing_preserves_open_save_save_as_import_and_window_command_paths() {
             ),
         );
         assert!(matches!(outcome, workspace::ActionOutcome::Window(_)));
+    }
+}
+
+#[test]
+fn new_does_not_reroute_existing_file_import_or_window_commands() {
+    use crate::app::workspace::native_file::{
+        ClosePrompt, Event as NativeFileEvent, OpenPrompt, SaveStart,
+    };
+
+    let fresh_after_new = || {
+        let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+        let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+            CommandId::New,
+        ))));
+        let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::New,
+        )));
+        assert!(app.workspace.project.has_content());
+        assert!(app.workspace.native_file.dirty());
+        assert!(app.workspace.native_file.association().is_none());
+        app
+    };
+
+    let mut open = fresh_after_new();
+    let _ = open.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Open,
+    ))));
+    let _ = open.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Open,
+    )));
+    assert_eq!(
+        open.workspace.native_file.open_prompt(),
+        Some(OpenPrompt::SaveBeforeOpen)
+    );
+    assert!(open.workspace.native_file.new_prompt().is_none());
+    let _ = open.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::DoNotSaveBeforeOpen,
+    )));
+    assert!(open.workspace.native_file.active_request().is_some());
+
+    let mut close = fresh_after_new();
+    let _ = close.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Close,
+    ))));
+    let _ = close.update(Message::Workspace(workspace::Message::NativeFile(
+        NativeFileEvent::Close,
+    )));
+    assert_eq!(
+        close.workspace.native_file.close_prompt(),
+        Some(ClosePrompt::SaveBeforeClose)
+    );
+    assert!(close.workspace.native_file.new_prompt().is_none());
+
+    for (command, event) in [
+        (CommandId::Save, NativeFileEvent::Save),
+        (CommandId::SaveAs, NativeFileEvent::SaveAs),
+    ] {
+        let mut save = fresh_after_new();
+        let _ = save.update(Message::View(ViewEvent::Action(Action::Execute(command))));
+        let _ = save.update(Message::Workspace(workspace::Message::NativeFile(event)));
+        assert_eq!(
+            save.workspace.native_file.active_save_start(),
+            Some(&SaveStart::SelectDestination)
+        );
+        assert!(save.workspace.native_file.new_prompt().is_none());
+    }
+
+    let mut import = fresh_after_new();
+    let _ = import.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::Import,
+    ))));
+    let _ = import.update(Message::Workspace(workspace::Message::OpenImport));
+    assert_eq!(import.workspace.import.status, ImportStatus::Reading);
+    assert!(import.workspace.native_file.new_prompt().is_none());
+
+    #[cfg(target_os = "windows")]
+    {
+        let mut window = fresh_after_new();
+        window.window_id = Some(window::Id::unique());
+        let _ = window.update(Message::View(ViewEvent::Menu(
+            crate::ui::components::stdwidget_menu_bar::Message::WindowControl(WindowControl::Close),
+        )));
+        assert_eq!(
+            window.workspace.shell.menu.focused_target,
+            Some(FocusTarget::Window(WindowControl::Close))
+        );
+        assert!(window.workspace.native_file.new_prompt().is_none());
     }
 }
 

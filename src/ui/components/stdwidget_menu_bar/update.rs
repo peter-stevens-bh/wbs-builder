@@ -242,7 +242,8 @@ fn execute_command(state: &mut State, context: &mut Context<'_>, command: Comman
         state.focused_target = Some(FocusTarget::AboutClose);
     } else if matches!(
         command,
-        CommandId::Open
+        CommandId::New
+            | CommandId::Open
             | CommandId::Import
             | CommandId::Save
             | CommandId::SaveAs

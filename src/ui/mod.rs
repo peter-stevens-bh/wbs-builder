@@ -86,7 +86,8 @@ impl CommandId {
     /// Reports whether this command is implemented and available in general.
     pub(crate) fn enabled(self) -> bool {
         match self {
-            Self::Import
+            Self::New
+            | Self::Import
             | Self::About
             | Self::ToggleTree
             | Self::Undo
