@@ -202,6 +202,12 @@ fn shell(
             workspace::native_file::OpenPrompt::ContinueAfterSave => continue_open_panel(),
         });
     }
+    if let Some(prompt) = workspace.native_file.new_prompt() {
+        layers = layers.push(match prompt {
+            workspace::native_file::NewPrompt::SaveBeforeNew => dirty_new_panel(),
+            workspace::native_file::NewPrompt::ConfirmDiscard => confirm_discard_new_panel(),
+        });
+    }
     if let Some(prompt) = workspace.native_file.close_prompt() {
         layers = layers.push(match prompt {
             workspace::native_file::ClosePrompt::SaveBeforeClose => dirty_close_panel(),
@@ -474,9 +480,64 @@ fn dirty_close_panel() -> Element<'static, Event> {
     ))
 }
 
-fn confirm_discard_close_panel() -> Element<'static, Event> {
+fn dirty_new_panel() -> Element<'static, Event> {
     modal_overlay(stdwidget_dialog::panel(
+        stdwidget_dialog::DIRTY_NEW_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        column![
+            text("Save changes before creating a new WBS?")
+                .size(25)
+                .color(Style::INK),
+            text("The current WBS has unsaved changes.")
+                .size(15)
+                .color(Style::MUTED),
+        ]
+        .spacing(Style::DIALOG_SECTION_SPACING),
+        row![
+            stdwidget_dialog::action(
+                "Save",
+                Event::NativeFile(workspace::native_file::Event::SaveBeforeNew),
+                true,
+            ),
+            stdwidget_dialog::action(
+                "Don't Save",
+                Event::NativeFile(workspace::native_file::Event::DoNotSaveBeforeNew),
+                false,
+            ),
+            stdwidget_dialog::action(
+                "Cancel",
+                Event::NativeFile(workspace::native_file::Event::CancelNew),
+                false,
+            ),
+        ]
+        .spacing(8),
+    ))
+}
+
+fn confirm_discard_close_panel() -> Element<'static, Event> {
+    confirm_discard_panel(
         stdwidget_dialog::CONFIRM_DISCARD_CLOSE_SCOPE,
+        Event::NativeFile(workspace::native_file::Event::ConfirmDiscardClose),
+        Event::NativeFile(workspace::native_file::Event::CancelDiscardClose),
+    )
+}
+
+fn confirm_discard_new_panel() -> Element<'static, Event> {
+    confirm_discard_panel(
+        stdwidget_dialog::CONFIRM_DISCARD_NEW_SCOPE,
+        Event::NativeFile(workspace::native_file::Event::ConfirmDiscardNew),
+        Event::NativeFile(workspace::native_file::Event::CancelDiscardNew),
+    )
+}
+
+fn confirm_discard_panel(
+    scope: &'static str,
+    confirm: Event,
+    cancel: Event,
+) -> Element<'static, Event> {
+    modal_overlay(stdwidget_dialog::panel(
+        scope,
         Style::DIALOG_STANDARD_WIDTH,
         Style::DIALOG_INFO_HEIGHT,
         column![
@@ -487,16 +548,8 @@ fn confirm_discard_close_panel() -> Element<'static, Event> {
         ]
         .spacing(Style::DIALOG_SECTION_SPACING),
         row![
-            stdwidget_dialog::action(
-                "Yes",
-                Event::NativeFile(workspace::native_file::Event::ConfirmDiscardClose),
-                true,
-            ),
-            stdwidget_dialog::action(
-                "No",
-                Event::NativeFile(workspace::native_file::Event::CancelDiscardClose),
-                false,
-            ),
+            stdwidget_dialog::action("Yes", confirm, true),
+            stdwidget_dialog::action("No", cancel, false),
         ]
         .spacing(8),
     ))
@@ -675,7 +728,7 @@ mod tests {
         );
         assert!(CommandId::ToggleExpanded.enabled());
         assert_eq!(command_status(CommandId::ToggleExpanded, state.into()), "");
-        assert_eq!(command_status(CommandId::New, state.into()), "Soon");
+        assert_eq!(command_status(CommandId::New, state.into()), "");
         state.expanded = true;
         assert_eq!(
             command_status(CommandId::ToggleExpanded, state.into()),

@@ -37,6 +37,19 @@ pub(crate) enum CloseStart {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NewPrompt {
+    SaveBeforeNew,
+    ConfirmDiscard,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NewStart {
+    PromptSave,
+    InstallNow,
+    Blocked,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReplacementIntent {
     Close,
     New,
@@ -165,8 +178,14 @@ pub(crate) struct DecodedDocument {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
+    New,
     Open,
     Close,
+    SaveBeforeNew,
+    DoNotSaveBeforeNew,
+    CancelNew,
+    ConfirmDiscardNew,
+    CancelDiscardNew,
     SaveBeforeOpen,
     DoNotSaveBeforeOpen,
     CancelOpen,
@@ -246,6 +265,7 @@ pub(crate) struct State {
     open_prompt: Option<OpenPrompt>,
     open_pending_after_save: bool,
     close_prompt: Option<ClosePrompt>,
+    new_prompt: Option<NewPrompt>,
     pending_replacement_after_save: Option<ReplacementIntent>,
     browser_save_as: Option<BrowserSaveAs>,
     #[cfg(test)]
@@ -253,6 +273,69 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn start_new(&mut self) -> NewStart {
+        if self.active_request.is_some()
+            || self.error.is_some()
+            || self.open_prompt.is_some()
+            || self.close_prompt.is_some()
+            || self.new_prompt.is_some()
+            || self.pending_replacement_after_save.is_some()
+            || self.browser_save_as.is_some()
+        {
+            return NewStart::Blocked;
+        }
+        if self.dirty {
+            self.new_prompt = Some(NewPrompt::SaveBeforeNew);
+            NewStart::PromptSave
+        } else {
+            NewStart::InstallNow
+        }
+    }
+
+    pub(crate) fn save_before_new(&mut self) -> bool {
+        if self.new_prompt != Some(NewPrompt::SaveBeforeNew) {
+            return false;
+        }
+        self.new_prompt = None;
+        self.pending_replacement_after_save = Some(ReplacementIntent::New);
+        true
+    }
+
+    pub(crate) fn do_not_save_before_new(&mut self) -> bool {
+        if self.new_prompt != Some(NewPrompt::SaveBeforeNew) {
+            return false;
+        }
+        self.new_prompt = Some(NewPrompt::ConfirmDiscard);
+        true
+    }
+
+    pub(crate) fn cancel_new(&mut self) -> bool {
+        if self.new_prompt != Some(NewPrompt::SaveBeforeNew) {
+            return false;
+        }
+        self.new_prompt = None;
+        self.pending_replacement_after_save = None;
+        true
+    }
+
+    pub(crate) fn confirm_discard_new(&mut self) -> bool {
+        if self.new_prompt != Some(NewPrompt::ConfirmDiscard) {
+            return false;
+        }
+        self.new_prompt = None;
+        self.pending_replacement_after_save = None;
+        true
+    }
+
+    pub(crate) fn cancel_discard_new(&mut self) -> bool {
+        if self.new_prompt != Some(NewPrompt::ConfirmDiscard) {
+            return false;
+        }
+        self.new_prompt = None;
+        self.pending_replacement_after_save = None;
+        true
+    }
+
     pub(crate) fn start_close(&mut self, has_content: bool) -> CloseStart {
         if !has_content {
             return CloseStart::NoContent;
@@ -313,6 +396,7 @@ impl State {
             || self.error.is_some()
             || self.open_prompt.is_some()
             || self.close_prompt.is_some()
+            || self.new_prompt.is_some()
             || self.pending_replacement_after_save.is_some()
             || self.browser_save_as.is_some()
         {
@@ -445,6 +529,7 @@ impl State {
             || self.error.is_some()
             || self.open_prompt.is_some()
             || self.close_prompt.is_some()
+            || self.new_prompt.is_some()
             || self.browser_save_as.is_some()
         {
             return None;
@@ -625,7 +710,10 @@ impl State {
     }
 
     pub(crate) const fn is_active(&self) -> bool {
-        self.active_request.is_some() || self.open_prompt.is_some() || self.close_prompt.is_some()
+        self.active_request.is_some()
+            || self.open_prompt.is_some()
+            || self.close_prompt.is_some()
+            || self.new_prompt.is_some()
     }
 
     pub(crate) const fn open_prompt(&self) -> Option<OpenPrompt> {
@@ -636,6 +724,10 @@ impl State {
         self.close_prompt
     }
 
+    pub(crate) const fn new_prompt(&self) -> Option<NewPrompt> {
+        self.new_prompt
+    }
+
     #[cfg(test)]
     pub(crate) const fn close_pending_after_save(&self) -> bool {
         matches!(
@@ -644,6 +736,7 @@ impl State {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn set_new_pending_after_save(&mut self) {
         self.pending_replacement_after_save = Some(ReplacementIntent::New);
     }
@@ -894,8 +987,8 @@ mod tests {
     };
 
     use super::{
-        ClosePrompt, CloseStart, FileAssociation, OpenCandidate, OpenPhase, OpenPrompt,
-        ReplacementIntent, SaveCompletion, SaveIntent, SaveStart, SelectedFile, State,
+        ClosePrompt, CloseStart, FileAssociation, NewPrompt, NewStart, OpenCandidate, OpenPhase,
+        OpenPrompt, ReplacementIntent, SaveCompletion, SaveIntent, SaveStart, SelectedFile, State,
     };
 
     fn empty_candidate() -> ProjectCandidate {
@@ -973,6 +1066,54 @@ mod tests {
         assert!(declined.close_prompt().is_none());
         assert!(declined.dirty());
         assert!(!declined.is_active());
+    }
+
+    #[test]
+    fn new_starts_immediately_when_clean_and_prompts_when_dirty() {
+        let mut clean = State::default();
+        assert_eq!(clean.start_new(), NewStart::InstallNow);
+        assert!(clean.new_prompt().is_none());
+        assert!(!clean.is_active());
+
+        let mut dirty = State::default();
+        dirty.set_dirty_for_test();
+        assert_eq!(dirty.start_new(), NewStart::PromptSave);
+        assert_eq!(dirty.new_prompt(), Some(NewPrompt::SaveBeforeNew));
+        assert!(dirty.is_active());
+    }
+
+    #[test]
+    fn new_save_discard_and_cancel_transitions_are_typed() {
+        let mut saved = State::default();
+        saved.set_dirty_for_test();
+        assert_eq!(saved.start_new(), NewStart::PromptSave);
+        assert!(saved.save_before_new());
+        assert!(saved.new_pending_after_save());
+        assert!(saved.new_prompt().is_none());
+
+        let mut discarded = State::default();
+        discarded.set_dirty_for_test();
+        discarded.start_new();
+        assert!(discarded.do_not_save_before_new());
+        assert_eq!(discarded.new_prompt(), Some(NewPrompt::ConfirmDiscard));
+        assert!(discarded.confirm_discard_new());
+        assert!(discarded.new_prompt().is_none());
+        assert!(discarded.dirty());
+
+        for discard in [false, true] {
+            let mut cancelled = State::default();
+            cancelled.set_dirty_for_test();
+            cancelled.start_new();
+            if discard {
+                cancelled.do_not_save_before_new();
+                assert!(cancelled.cancel_discard_new());
+            } else {
+                assert!(cancelled.cancel_new());
+            }
+            assert!(cancelled.new_prompt().is_none());
+            assert!(cancelled.dirty());
+            assert!(!cancelled.is_active());
+        }
     }
 
     #[test]

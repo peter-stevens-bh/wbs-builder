@@ -45,38 +45,38 @@ every cancellation/failure/handoff path preserves the old project.
 
 ### Tests
 
-- [ ] T005 [P] [US1] Add failing menu and workspace routing tests for
+- [x] T005 [P] [US1] Add failing menu and workspace routing tests for
   File > New, including clean, dirty, and empty/startup states in
   `src/app/tests.rs`
-- [ ] T006 [P] [US1] Add failing valid/invalid inline-draft and modal/import/
+- [x] T006 [P] [US1] Add failing valid/invalid inline-draft and modal/import/
   file-operation guard tests for New in `src/app/tests.rs`
-- [ ] T007 [P] [US1] Add failing complete replacement tests for root
+- [x] T007 [P] [US1] Add failing complete replacement tests for root
   hierarchy, definitions, association, dirty state, editors, selection, undo,
   table, errors, prompts, and retained display preferences in
   `src/app/tests.rs`
-- [ ] T008 [P] [US1] Add failing prompt focus, keyboard, Escape, File-menu
+- [x] T008 [P] [US1] Add failing prompt focus, keyboard, Escape, File-menu
   restoration, and post-success Add-attribute focus tests in
   `src/app/tests.rs`
 
 ### Implementation
 
-- [ ] T009 [US1] Enable `CommandId::New` and route File > New through the
+- [x] T009 [US1] Enable `CommandId::New` and route File > New through the
   menu reducer in `src/ui/mod.rs` and
   `src/ui/components/stdwidget_menu_bar/update.rs`
-- [ ] T010 [US1] Add New, Save-before-New, Don't Save, Cancel, discard
+- [x] T010 [US1] Add New, Save-before-New, Don't Save, Cancel, discard
   confirm/cancel events and typed replacement transitions in
   `src/app/workspace/native_file.rs`
-- [ ] T011 [US1] Add `WorkspaceState::start_new`, valid inline draft commit,
+- [x] T011 [US1] Add `WorkspaceState::start_new`, valid inline draft commit,
   invalid draft preservation, and blocking-operation guards in
   `src/app/workspace.rs`
-- [ ] T012 [US1] Connect verified pending-New Save completion and confirmed
+- [x] T012 [US1] Connect verified pending-New Save completion and confirmed
   discard to one atomic `install_new` path in `src/app/workspace.rs`
-- [ ] T013 [US1] Install `ProjectState::new_untitled()`, reset dependent UI
+- [x] T013 [US1] Install `ProjectState::new_untitled()`, reset dependent UI
   state, clear native association/name/format, mark dirty, retain request
   identity and display preferences in `src/app/workspace.rs`
-- [ ] T014 [US1] Render the New-specific Save / Don't Save / Cancel prompt and
+- [x] T014 [US1] Render the New-specific Save / Don't Save / Cancel prompt and
   reuse the approved discard confirmation in `src/view.rs`
-- [ ] T015 [US1] Add New prompt scopes, initial Save/Yes focus, cyclic keyboard
+- [x] T015 [US1] Add New prompt scopes, initial Save/Yes focus, cyclic keyboard
   behavior, Escape mappings, File-menu restoration, and successful
   Add-attribute focus in `src/app/workspace.rs`,
   `src/ui/components/stdwidget_dialog.rs`, and `src/view.rs`
