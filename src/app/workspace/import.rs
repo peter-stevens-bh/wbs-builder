@@ -28,6 +28,15 @@ pub(crate) struct ImportState {
 }
 
 impl ImportState {
+    /// Clears import state while retaining request identity for stale completions.
+    pub(super) fn reset_after_close(&mut self) {
+        let next_request = self.next_request;
+        *self = Self {
+            next_request,
+            ..Self::default()
+        };
+    }
+
     /// Starts a picker request unless an import is already active.
     pub(in crate::app) fn start(&mut self) -> Option<Task<Event>> {
         if self.active_request.is_some() {

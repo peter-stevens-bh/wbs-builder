@@ -6,7 +6,7 @@
 
 **Feature Branch**: `010-file-close`
 
-**Status**: Ready for Implementation
+**Status**: Implemented
 
 **Spec**: [spec.md](./spec.md)
 
@@ -21,8 +21,8 @@ reset. The application stays open.
 - [x] Specification clarified
 - [x] Plan created
 - [x] Tasks created
-- [ ] Implementation completed
-- [ ] Integration verified
+- [x] Implementation completed
+- [x] Integration verified
 - [ ] Manual verification completed
 
 ## Acceptance Criteria Summary
@@ -50,9 +50,20 @@ reset. The application stays open.
 | Architecture | Existing `native_file::State` owns prompts and pending Save; workspace owns one atomic reset and preserves stale-request identity. | pass |
 | Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [close-workflow.md](./contracts/close-workflow.md), and [quickstart.md](./quickstart.md) are complete with no unresolved decisions. | pass |
 | Tasks created | [tasks.md](./tasks.md) provides 23 dependency-ordered tasks for the single P1 story, with tests first and explicit automated/manual verification. | pass |
+| Focused Close tests | `cargo test --bin wbs-builder close_ --no-fail-fast`: 13 passed. | pass |
+| Full application tests | `cargo test --bin wbs-builder`: 249 passed. | pass |
+| WASM binary | `cargo check --target wasm32-unknown-unknown --bin wbs-builder`: passed. | pass |
+| Documentation | `cargo doc --no-deps --document-private-items`: passed. | pass |
+| Formatting and patch checks | `cargo fmt --all -- --check` and `git diff --check`: passed. | pass |
 
-**Next Gate**: Implement T001-T004 as the first independently testable Close
-state-machine increment.
+**Automated evidence**: T005-T022 are complete. Close now covers empty, clean,
+dirty, discard, verified-save, stale, failure, handoff, invalid-draft, modal
+guard, reset-completeness, focus, and existing file/window routing scenarios.
+
+**Manual residual**: Native picker/failure, actual focus/keyboard, browser File
+System Access, Blob handoff, accessibility, and console behavior remain
+explicit manual verification scenarios from `quickstart.md`; they were not run
+as part of the automated implementation gate.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate

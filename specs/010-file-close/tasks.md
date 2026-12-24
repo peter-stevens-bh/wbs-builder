@@ -43,40 +43,40 @@ project. Empty Close is a complete no-op.
 
 ### Tests
 
-- [ ] T005 [P] [US1] Add failing `ProjectState::has_content` tests for
+- [x] T005 [P] [US1] Add failing `ProjectState::has_content` tests for
   populated, definition-only, package-only, and empty state in
   `src/app/project.rs`
-- [ ] T006 [P] [US1] Add failing complete-reset tests covering project,
+- [x] T006 [P] [US1] Add failing complete-reset tests covering project,
   association, dirty state, editors, selection, table, import, prompts, and
   undo in `src/app/tests.rs`
-- [ ] T007 [P] [US1] Add failing File-menu and keyboard/focus routing tests for
+- [x] T007 [P] [US1] Add failing File-menu and keyboard/focus routing tests for
   Save / Don't Save / Cancel and Yes / No in `src/app/tests.rs`
-- [ ] T008 [P] [US1] Add failing invalid-draft and modal-isolation Close tests in
+- [x] T008 [P] [US1] Add failing invalid-draft and modal-isolation Close tests in
   `src/app/tests.rs`
 
 ### Implementation
 
-- [ ] T009 [US1] Add `ProjectState::has_content()` and a complete default/reset
+- [x] T009 [US1] Add `ProjectState::has_content()` and a complete default/reset
   helper contract in `src/app/project.rs`
-- [ ] T010 [US1] Add `CommandId::Close` label, enabled state, File menu order,
+- [x] T010 [US1] Add `CommandId::Close` label, enabled state, File menu order,
   and command reducer support in `src/ui/mod.rs` and
   `src/ui/components/stdwidget_menu_bar/update.rs`
-- [ ] T011 [US1] Route File > Close through `src/app/workspace.rs`, committing
+- [x] T011 [US1] Route File > Close through `src/app/workspace.rs`, committing
   a valid inline draft first and preserving an invalid draft
-- [ ] T012 [US1] Add one atomic workspace Close reset method in
+- [x] T012 [US1] Add one atomic workspace Close reset method in
   `src/app/workspace.rs`, clearing project, file state, editors, selection,
   table, import, modal feedback, and undo while preserving request generation
   and global preferences
-- [ ] T013 [US1] Connect accepted clean close, confirmed discard, and verified
+- [x] T013 [US1] Connect accepted clean close, confirmed discard, and verified
   pending-close Save completion to the reset method in
   `src/app/workspace.rs`
-- [ ] T014 [US1] Add Close prompt scopes, initial focus, cyclic keyboard
+- [x] T014 [US1] Add Close prompt scopes, initial focus, cyclic keyboard
   navigation, Escape behavior, and File-menu focus restoration in
   `src/ui/components/stdwidget_dialog.rs` and `src/app/workspace.rs`
-- [ ] T015 [US1] Render the Save / Don't Save / Cancel dialog and the
+- [x] T015 [US1] Render the Save / Don't Save / Cancel dialog and the
   “Are you sure you want to close the WBS without saving?” Yes / No dialog in
   `src/view.rs`
-- [ ] T016 [US1] Block Close under active file, picker, import, editor, and
+- [x] T016 [US1] Block Close under active file, picker, import, editor, and
   modal operations through the existing workspace guards in
   `src/app/workspace.rs`
 
@@ -89,16 +89,16 @@ discarded, saved, cancelled, failed, and handoff paths.
 
 **Purpose**: Prove no existing file workflow changed.
 
-- [ ] T017 [US1] Add integration coverage proving Open, Save, Save As, Import,
+- [x] T017 [US1] Add integration coverage proving Open, Save, Save As, Import,
   and window-command behavior are unchanged after Close routing in
   `src/app/tests.rs`
-- [ ] T018 [US1] Run focused Close state and workspace tests in
+- [x] T018 [US1] Run focused Close state and workspace tests in
   `src/app/workspace/native_file.rs` and `src/app/tests.rs`
-- [ ] T019 [US1] Run `cargo test --bin wbs-builder`
-- [ ] T020 [US1] Run `cargo check --target wasm32-unknown-unknown --bin wbs-builder`
-- [ ] T021 [US1] Run `cargo doc --no-deps --document-private-items`
-- [ ] T022 [US1] Run `cargo fmt --all -- --check` and `git diff --check`
-- [ ] T023 [US1] Record automated results and manual native/browser scenarios in
+- [x] T019 [US1] Run `cargo test --bin wbs-builder`
+- [x] T020 [US1] Run `cargo check --target wasm32-unknown-unknown --bin wbs-builder`
+- [x] T021 [US1] Run `cargo doc --no-deps --document-private-items`
+- [x] T022 [US1] Run `cargo fmt --all -- --check` and `git diff --check`
+- [x] T023 [US1] Record automated results and manual native/browser scenarios in
   `specs/010-file-close/abstract.md`
 
 ## Dependencies & Execution Order

@@ -629,8 +629,18 @@ impl State {
         self.close_prompt
     }
 
+    #[cfg(test)]
     pub(crate) const fn close_pending_after_save(&self) -> bool {
         self.close_pending_after_save
+    }
+
+    /// Resets all file workflow state while retaining request identity.
+    pub(crate) fn reset_after_close(&mut self) {
+        let next_request = self.next_request;
+        *self = Self {
+            next_request,
+            ..Self::default()
+        };
     }
 
     pub(crate) const fn mark_dirty(&mut self) {

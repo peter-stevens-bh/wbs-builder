@@ -242,7 +242,11 @@ fn execute_command(state: &mut State, context: &mut Context<'_>, command: Comman
         state.focused_target = Some(FocusTarget::AboutClose);
     } else if matches!(
         command,
-        CommandId::Open | CommandId::Import | CommandId::Save | CommandId::SaveAs
+        CommandId::Open
+            | CommandId::Import
+            | CommandId::Save
+            | CommandId::SaveAs
+            | CommandId::Close
     ) {
         state.open_menu = None;
         state.focused_target = Some(FocusTarget::Menu(MenuId::File));

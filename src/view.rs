@@ -202,6 +202,12 @@ fn shell(
             workspace::native_file::OpenPrompt::ContinueAfterSave => continue_open_panel(),
         });
     }
+    if let Some(prompt) = workspace.native_file.close_prompt() {
+        layers = layers.push(match prompt {
+            workspace::native_file::ClosePrompt::SaveBeforeClose => dirty_close_panel(),
+            workspace::native_file::ClosePrompt::ConfirmDiscard => confirm_discard_close_panel(),
+        });
+    }
     if let Some(draft) = &workspace.definitions_draft {
         layers = layers.push(modal_overlay(
             stdwidget_attribute_editor::AttributeEditorView::new(draft)
@@ -426,6 +432,69 @@ fn continue_open_panel() -> Element<'static, Event> {
             stdwidget_dialog::action(
                 "Stop After Saving",
                 Event::NativeFile(workspace::native_file::Event::StopAfterSaving),
+                false,
+            ),
+        ]
+        .spacing(8),
+    ))
+}
+
+fn dirty_close_panel() -> Element<'static, Event> {
+    modal_overlay(stdwidget_dialog::panel(
+        stdwidget_dialog::DIRTY_CLOSE_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        column![
+            text("Save changes before closing?")
+                .size(25)
+                .color(Style::INK),
+            text("The current WBS has unsaved changes.")
+                .size(15)
+                .color(Style::MUTED),
+        ]
+        .spacing(Style::DIALOG_SECTION_SPACING),
+        row![
+            stdwidget_dialog::action(
+                "Save",
+                Event::NativeFile(workspace::native_file::Event::SaveBeforeClose),
+                true,
+            ),
+            stdwidget_dialog::action(
+                "Don't Save",
+                Event::NativeFile(workspace::native_file::Event::DoNotSaveBeforeClose),
+                false,
+            ),
+            stdwidget_dialog::action(
+                "Cancel",
+                Event::NativeFile(workspace::native_file::Event::CancelClose),
+                false,
+            ),
+        ]
+        .spacing(8),
+    ))
+}
+
+fn confirm_discard_close_panel() -> Element<'static, Event> {
+    modal_overlay(stdwidget_dialog::panel(
+        stdwidget_dialog::CONFIRM_DISCARD_CLOSE_SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_INFO_HEIGHT,
+        column![
+            text("Discard unsaved changes?").size(25).color(Style::INK),
+            text("Are you sure you want to close the WBS without saving?")
+                .size(15)
+                .color(Style::MUTED),
+        ]
+        .spacing(Style::DIALOG_SECTION_SPACING),
+        row![
+            stdwidget_dialog::action(
+                "Yes",
+                Event::NativeFile(workspace::native_file::Event::ConfirmDiscardClose),
+                true,
+            ),
+            stdwidget_dialog::action(
+                "No",
+                Event::NativeFile(workspace::native_file::Event::CancelDiscardClose),
                 false,
             ),
         ]
