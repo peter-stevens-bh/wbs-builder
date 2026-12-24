@@ -3,7 +3,7 @@
 use super::{Message, Workspace, WorkspaceState};
 use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageId};
 use crate::ui::components::stdwidget_value_editor::{
-    AttributeEditor, AttributeTarget, Event, KeyAction, Outcome, ValueEditor,
+    AttributeEditor, AttributeTarget, Event, KeyAction, Outcome, State, ValueEditor,
 };
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
 use crate::ui::{FocusTarget, MenuId};
@@ -242,11 +242,8 @@ impl WorkspaceState {
             Some(KeyAction::Save) => self.save_attribute(),
             Some(KeyAction::TabInline(reverse)) => self.tab_between_cells(reverse),
             Some(KeyAction::TabModal(reverse)) => {
-                crate::ui::components::stdwidget_dialog::move_focus(
-                    crate::ui::components::stdwidget_dialog::PACKAGE_SCOPE,
-                    reverse,
-                )
-                .map(Message::ValueEditor)
+                crate::ui::components::stdwidget_dialog::move_focus(State::SCOPE, reverse)
+                    .map(Message::ValueEditor)
             }
             None => Task::none(),
         }
@@ -322,9 +319,7 @@ impl WorkspaceState {
         let package = matches!(editor.target, AttributeTarget::Package { .. });
         self.set_attribute_editor(editor);
         if package {
-            crate::ui::components::stdwidget_dialog::focus_first(
-                crate::ui::components::stdwidget_dialog::PACKAGE_SCOPE,
-            )
+            crate::ui::components::stdwidget_dialog::focus_first(State::SCOPE)
         } else {
             iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID)
         }

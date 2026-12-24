@@ -133,6 +133,9 @@ pub(crate) fn forwards_captured_key(key: &keyboard::Key, modifiers: keyboard::Mo
 }
 
 impl State {
+    pub(crate) const SCOPE: &str = "definitions-dialog";
+    pub(crate) const CONFIRM_SCOPE: &str = "confirm-removal-dialog";
+
     /// Creates a definitions draft using the system number locale.
     ///
     /// Existing definitions are cloned into row drafts. An empty collection

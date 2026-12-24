@@ -265,7 +265,7 @@ mod tests {
             state.update(boolean::Event::Help(crate::ui::components::stdwidget_dialog_help::Event::Request));
         }
         state.modal(stdwidget_dialog::panel(
-            stdwidget_dialog::DEFINITIONS_SCOPE,
+            crate::ui::components::stdwidget_attribute_editor::State::SCOPE,
             560.0,
             620.0,
             iced::widget::text("Attributes"),

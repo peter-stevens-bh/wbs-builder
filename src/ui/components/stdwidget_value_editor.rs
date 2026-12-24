@@ -102,6 +102,8 @@ fn validate_package_value(definition: &AttributeDefinition, value: &str) -> Opti
 }
 
 impl State {
+    pub(crate) const SCOPE: &str = "package-dialog";
+
     pub(crate) fn package_editor_id(&self) -> Option<AttributeId> {
         self.package_validation
             .as_ref()
@@ -380,15 +382,20 @@ impl<'a> ValueEditorView<'a> {
                     .style(attribute_input_style),
             );
         }
-        content
-            .dialog_error_message(error.as_deref())
-            .into_save_cancel_panel(
-                stdwidget_dialog::PACKAGE_SCOPE,
-                Style::DIALOG_STANDARD_WIDTH,
-                Style::DIALOG_SETTINGS_HEIGHT,
-                (Event::Save, Event::Cancel),
-            )
+        package_panel(content, error.as_deref())
     }
+}
+
+fn package_panel<Renderer: iced::advanced::text::Renderer + 'static>(
+    content: iced::widget::Column<'static, Event, iced::Theme, Renderer>,
+    error: Option<&str>,
+) -> Element<'static, Event, iced::Theme, Renderer> {
+    content.dialog_error_message(error).into_save_cancel_panel(
+        State::SCOPE,
+        Style::DIALOG_STANDARD_WIDTH,
+        Style::DIALOG_SETTINGS_HEIGHT,
+        (Event::Save, Event::Cancel),
+    )
 }
 
 fn package_editor_fields(
@@ -554,6 +561,41 @@ fn package_attribute_field(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::advanced::{
+        layout,
+        widget::{Operation, Tree, operation},
+    };
+    use iced::{Size, Theme};
+
+    fn mounts_scope(mut element: Element<'static, Event, Theme, ()>, scope: &'static str) -> bool {
+        let mut tree = Tree::new(&element);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1280.0, 720.0)),
+        );
+        let mut operation =
+            operation::scope(iced::widget::Id::new(scope), operation::focusable::count());
+        element.as_widget_mut().operate(
+            &mut tree,
+            layout::Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut operation),
+        );
+        matches!(
+            operation.finish(),
+            operation::Outcome::Some(count) if count.total > 0
+        )
+    }
+
+    #[test]
+    fn state_owns_the_preserved_package_scope() {
+        assert_eq!(State::SCOPE, "package-dialog");
+        assert!(mounts_scope(
+            package_panel::<()>(iced::widget::column::<Event, Theme, ()>([]), None),
+            State::SCOPE,
+        ));
+    }
 
     #[test]
     fn package_numeric_validation_uses_localized_input_and_domain_bounds() {

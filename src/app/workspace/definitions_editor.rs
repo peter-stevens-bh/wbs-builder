@@ -42,7 +42,7 @@ impl WorkspaceState {
                 iced::widget::operation::focus(definitions_editor::definition_input_id(index))
             }
             None => crate::ui::components::stdwidget_dialog::focus_first(
-                crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+                definitions_editor::State::SCOPE,
             ),
         }
     }
@@ -60,13 +60,13 @@ impl WorkspaceState {
             definitions_editor::Outcome::FocusName(index) => {
                 iced::widget::operation::focus(definitions_editor::definition_input_id(index))
                     .chain(crate::ui::components::stdwidget_dialog::collect_blurs(
-                        crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+                        definitions_editor::State::SCOPE,
                     ))
                     .map(Message::Definition)
             }
             definitions_editor::Outcome::FocusControl(id) => iced::widget::operation::focus(id)
                 .chain(crate::ui::components::stdwidget_dialog::collect_blurs(
-                    crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+                    definitions_editor::State::SCOPE,
                 ))
                 .map(Message::Definition),
             definitions_editor::Outcome::MoveSettingsFocus(reverse) => {
@@ -74,14 +74,14 @@ impl WorkspaceState {
             }
             definitions_editor::Outcome::MoveDefinitionsFocus(reverse) => {
                 crate::ui::components::stdwidget_dialog::move_focus(
-                    crate::ui::components::stdwidget_dialog::DEFINITIONS_SCOPE,
+                    definitions_editor::State::SCOPE,
                     reverse,
                 )
                 .map(Message::Definition)
             }
             definitions_editor::Outcome::MoveConfirmationFocus(reverse) => {
                 crate::ui::components::stdwidget_dialog::move_focus(
-                    crate::ui::components::stdwidget_dialog::CONFIRM_SCOPE,
+                    definitions_editor::State::CONFIRM_SCOPE,
                     reverse,
                 )
             }
@@ -89,7 +89,7 @@ impl WorkspaceState {
                 crate::ui::components::stdwidget_dialog::NO_ACTIVE_INPUT_ID,
             )
             .chain(crate::ui::components::stdwidget_dialog::move_focus(
-                crate::ui::components::stdwidget_dialog::CONFIRM_SCOPE,
+                definitions_editor::State::CONFIRM_SCOPE,
                 false,
             )),
             definitions_editor::Outcome::Cancel => {
