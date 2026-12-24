@@ -2,17 +2,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rust_decimal::Decimal;
-
 use crate::model::{
-    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
-    DatePresentation, HierarchyCode, WorkBreakdownStructure, WorkPackageData, WorkPackageId,
+    AttributeDefinitions, AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
+    WorkPackageId,
 };
 
-use super::{
-    AttributeDefinitionDocument, AttributeKindDocument, CurrencyFormatDocument,
-    DatePresentationDocument, NativeDocument, NativeFileError, WorkPackageDocument,
-};
+use super::attribute_definition::{definition_from_document, parse_document_id};
+use super::{AttributeDefinitionDocument, NativeDocument, NativeFileError, WorkPackageDocument};
 
 /// A fully validated native project ready for one atomic state replacement.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,128 +70,21 @@ fn restore_definitions(
     documents: Vec<AttributeDefinitionDocument>,
 ) -> Result<AttributeDefinitions, NativeFileError> {
     let mut seen = HashSet::with_capacity(documents.len());
-    let documents = documents
-        .into_iter()
-        .map(|document| {
-            let id = AttributeId::from_persisted(&document.id).map_err(|error| {
-                NativeFileError::Identity(format!(
-                    "attribute definition ID '{}' is invalid: {error}",
-                    document.id
-                ))
-            })?;
-            if !seen.insert(id) {
-                return Err(NativeFileError::Identity(format!(
-                    "attribute definition ID '{id}' appears more than once."
-                )));
-            }
-            Ok((id, document))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    for document in &documents {
+        let id = parse_document_id(document)?;
+        if !seen.insert(id) {
+            return Err(NativeFileError::Identity(format!(
+                "attribute definition ID '{id}' appears more than once."
+            )));
+        }
+    }
 
     let definitions = documents
         .into_iter()
-        .map(|(id, document)| restore_definition(id, document))
+        .map(definition_from_document)
         .collect::<Result<Vec<_>, _>>()?;
     AttributeDefinitions::from_persisted(definitions)
         .map_err(|error| NativeFileError::Value(error.to_string()))
-}
-
-fn restore_definition(
-    id: AttributeId,
-    document: AttributeDefinitionDocument,
-) -> Result<AttributeDefinition, NativeFileError> {
-    let kind = restore_kind(&document.name, document.kind)?;
-    Ok(AttributeDefinition {
-        id,
-        name: document.name,
-        kind,
-        visible: document.visible,
-        default_value: document.default_value,
-    })
-}
-
-fn restore_kind(
-    name: &str,
-    document: AttributeKindDocument,
-) -> Result<AttributeType, NativeFileError> {
-    let kind = match document {
-        AttributeKindDocument::Text {
-            min_length,
-            max_length,
-        } => AttributeType::Text {
-            min_length: min_length
-                .map(usize::try_from)
-                .transpose()
-                .map_err(|_| invalid_definition(name, "text minimum length is out of range"))?,
-            max_length: max_length
-                .map(usize::try_from)
-                .transpose()
-                .map_err(|_| invalid_definition(name, "text maximum length is out of range"))?,
-        },
-        AttributeKindDocument::YesNo {} => AttributeType::YesNo,
-        AttributeKindDocument::Integer { min, max } => AttributeType::Integer { min, max },
-        AttributeKindDocument::Number {
-            precision,
-            min,
-            max,
-        } => AttributeType::Number {
-            precision,
-            min: parse_optional_decimal(name, "minimum", min.as_deref())?,
-            max: parse_optional_decimal(name, "maximum", max.as_deref())?,
-        },
-        AttributeKindDocument::Currency {
-            currency,
-            format,
-            precision,
-        } => AttributeType::Currency {
-            currency: iso_currency::Currency::from_code(&currency).ok_or_else(|| {
-                invalid_definition(name, format!("currency code '{currency}' is invalid"))
-            })?,
-            format: match format {
-                CurrencyFormatDocument::Symbol => CurrencyFormat::Symbol,
-                CurrencyFormatDocument::Code => CurrencyFormat::Code,
-            },
-            precision,
-        },
-        AttributeKindDocument::Choice { choices } => AttributeType::Choice { choices },
-        AttributeKindDocument::Date {
-            presentation,
-            min,
-            max,
-        } => AttributeType::Date {
-            presentation: match presentation {
-                DatePresentationDocument::Short => DatePresentation::Short,
-                DatePresentationDocument::Medium => DatePresentation::Medium,
-                DatePresentationDocument::Long => DatePresentation::Long,
-                DatePresentationDocument::Custom(pattern) => DatePresentation::Custom(pattern),
-            },
-            min,
-            max,
-        },
-    };
-    Ok(kind)
-}
-
-fn parse_optional_decimal(
-    definition: &str,
-    bound: &str,
-    value: Option<&str>,
-) -> Result<Option<Decimal>, NativeFileError> {
-    value
-        .map(Decimal::from_str_exact)
-        .transpose()
-        .map_err(|error| {
-            invalid_definition(
-                definition,
-                format!("the number {bound} is invalid: {error}"),
-            )
-        })
-}
-
-fn invalid_definition(name: &str, reason: impl std::fmt::Display) -> NativeFileError {
-    NativeFileError::Value(format!(
-        "attribute definition '{name}' is invalid: {reason}"
-    ))
 }
 
 fn restore_packages(

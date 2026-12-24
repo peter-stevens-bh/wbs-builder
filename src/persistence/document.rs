@@ -1,10 +1,10 @@
 //! Defines the serializer-neutral native project document.
 
-use crate::model::{
-    AttributeDefinitions, AttributeType, CurrencyFormat, DatePresentation, WorkBreakdownStructure,
-};
+use crate::model::{AttributeDefinitions, WorkBreakdownStructure};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
+
+use super::attribute_definition::document_from_definition;
 
 /// The only native document schema version accepted by this application.
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
@@ -32,72 +32,7 @@ impl NativeDocument {
         let attribute_definitions = definitions
             .as_slice()
             .iter()
-            .map(|definition| AttributeDefinitionDocument {
-                id: definition.id.to_string(),
-                name: definition.name.clone(),
-                kind: match &definition.kind {
-                    AttributeType::Text {
-                        min_length,
-                        max_length,
-                    } => AttributeKindDocument::Text {
-                        min_length: min_length.map(|value| {
-                            u32::try_from(value)
-                                .expect("validated text limits fit the persistence schema")
-                        }),
-                        max_length: max_length.map(|value| {
-                            u32::try_from(value)
-                                .expect("validated text limits fit the persistence schema")
-                        }),
-                    },
-                    AttributeType::YesNo => AttributeKindDocument::YesNo {},
-                    AttributeType::Integer { min, max } => AttributeKindDocument::Integer {
-                        min: *min,
-                        max: *max,
-                    },
-                    AttributeType::Number {
-                        precision,
-                        min,
-                        max,
-                    } => AttributeKindDocument::Number {
-                        precision: *precision,
-                        min: min.map(|value| value.to_string()),
-                        max: max.map(|value| value.to_string()),
-                    },
-                    AttributeType::Currency {
-                        currency,
-                        format,
-                        precision,
-                    } => AttributeKindDocument::Currency {
-                        currency: currency.code().to_owned(),
-                        format: match format {
-                            CurrencyFormat::Symbol => CurrencyFormatDocument::Symbol,
-                            CurrencyFormat::Code => CurrencyFormatDocument::Code,
-                        },
-                        precision: *precision,
-                    },
-                    AttributeType::Choice { choices } => AttributeKindDocument::Choice {
-                        choices: choices.clone(),
-                    },
-                    AttributeType::Date {
-                        presentation,
-                        min,
-                        max,
-                    } => AttributeKindDocument::Date {
-                        presentation: match presentation {
-                            DatePresentation::Short => DatePresentationDocument::Short,
-                            DatePresentation::Medium => DatePresentationDocument::Medium,
-                            DatePresentation::Long => DatePresentationDocument::Long,
-                            DatePresentation::Custom(pattern) => {
-                                DatePresentationDocument::Custom(pattern.clone())
-                            }
-                        },
-                        min: min.clone(),
-                        max: max.clone(),
-                    },
-                },
-                visible: definition.visible,
-                default_value: definition.default_value.clone(),
-            })
+            .map(document_from_definition)
             .collect();
         let work_packages = wbs
             .into_iter()

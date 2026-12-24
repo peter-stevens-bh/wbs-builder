@@ -1,5 +1,6 @@
 //! Provides native project persistence formats and validation boundaries.
 
+mod attribute_definition;
 mod document;
 mod format;
 mod json;
