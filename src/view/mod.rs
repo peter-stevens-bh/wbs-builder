@@ -12,8 +12,9 @@ use crate::ui::{Action, ViewMode};
 use iced::advanced::text::Renderer as TextRenderer;
 #[cfg(target_os = "windows")]
 use iced::widget::mouse_area;
+use iced::widget::text::Wrapping;
 use iced::widget::{
-    Space, button, column, container, opaque, responsive, row, scrollable, stack, text,
+    Space, button, column, container, opaque, responsive, row, scrollable, stack, text, tooltip,
 };
 use iced::{Border, Color, Element, Fill, color};
 
@@ -45,6 +46,8 @@ pub(crate) enum Event {
 }
 
 const ORIGINAL_BAR_HEIGHT: f32 = 64.0;
+const DOCUMENT_NAME_ROW_HEIGHT: f32 = 24.0;
+const DOCUMENT_NAME_TOOLTIP_MAX_WIDTH: f32 = 480.0;
 #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
 const CUSTOM_BAR_HEIGHT: f32 = 40.0;
 const MENU_WIDTH: f32 = 72.0;
@@ -113,6 +116,7 @@ fn shell(
         .cloned();
     let attribute_editor = workspace.value_editor.draft.as_ref();
     let width = size.width;
+    let document_name = document_name(wbs.is_some(), &workspace.native_file);
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
     let expanded = state.expanded;
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
@@ -130,6 +134,7 @@ fn shell(
         state: state.into(),
         menu_width,
         bar_height,
+        overlay_offset: document_name_overlay_offset(document_name.as_deref()),
         width,
         can_undo: workspace.can_undo(),
         #[cfg(target_os = "windows")]
@@ -169,14 +174,18 @@ fn shell(
         },
         None => welcome_content(import_error),
     };
-    let base = container(column![
-        bar,
-        workspace_content,
-        footer(workspace.dialog_feedback)
-    ])
-    .width(Fill)
-    .height(Fill)
-    .style(|_| container::Style::default().background(Style::PAGE));
+    let mut shell_content = column![];
+    if let Some(document_name) = document_name {
+        shell_content = shell_content.push(document_name_row(document_name));
+    }
+    shell_content = shell_content
+        .push(bar)
+        .push(workspace_content)
+        .push(footer(workspace.dialog_feedback));
+    let base = container(shell_content)
+        .width(Fill)
+        .height(Fill)
+        .style(|_| container::Style::default().background(Style::PAGE));
 
     let mut layers = stack![base].width(Fill).height(Fill);
     if let Some(position) = workspace.table.context_menu {
@@ -251,6 +260,57 @@ fn shell(
         layers = layers.push(resize_edges());
     }
     layers.into()
+}
+
+fn document_name(has_wbs: bool, native_file: &workspace::native_file::State) -> Option<String> {
+    has_wbs.then(|| {
+        native_file
+            .associated_display_name()
+            .unwrap_or_else(|| "Unsaved".to_owned())
+    })
+}
+
+fn document_name_overlay_offset(document_name: Option<&str>) -> f32 {
+    document_name.map_or(0.0, |_| DOCUMENT_NAME_ROW_HEIGHT)
+}
+
+fn document_name_row<Renderer>(name: String) -> Element<'static, Event, iced::Theme, Renderer>
+where
+    Renderer: TextRenderer + 'static,
+{
+    let line = container(
+        text(name.clone())
+            .size(13)
+            .color(Style::MUTED)
+            .width(Fill)
+            .align_x(iced::Center)
+            .wrapping(Wrapping::None),
+    )
+    .width(Fill)
+    .height(DOCUMENT_NAME_ROW_HEIGHT)
+    .padding([0, 16])
+    .align_y(iced::Center)
+    .clip(true)
+    .style(|_| container::Style {
+        background: Some(Style::BAR.into()),
+        text_color: Some(Style::MUTED),
+        ..container::Style::default()
+    });
+
+    tooltip(
+        line,
+        container(
+            text(name)
+                .size(13)
+                .color(Style::INK)
+                .wrapping(Wrapping::WordOrGlyph),
+        )
+        .max_width(DOCUMENT_NAME_TOOLTIP_MAX_WIDTH),
+        tooltip::Position::Bottom,
+    )
+    .gap(4)
+    .style(panel_style)
+    .into()
 }
 
 fn footer(feedback: Option<&'static str>) -> Element<'static, Event> {
@@ -564,5 +624,122 @@ mod tests {
         assert!(hover.background.is_some());
         assert_eq!(hover.background, open.background);
         assert_eq!(open.border.color, Style::ACCENT);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn document_name_tracks_active_project_and_verified_association() {
+        use std::path::PathBuf;
+
+        let mut native_file = workspace::native_file::State::default();
+        assert_eq!(document_name(false, &native_file), None);
+        assert_eq!(
+            document_name(true, &native_file).as_deref(),
+            Some("Unsaved")
+        );
+
+        native_file.associate_for_test(
+            PathBuf::from("C:/Documents/quarter.v2.yaml"),
+            NativeFileFormat::Yaml,
+        );
+        assert_eq!(
+            document_name(true, &native_file).as_deref(),
+            Some("quarter.v2")
+        );
+        assert_eq!(
+            document_name(false, &native_file),
+            None,
+            "the row is omitted after Close"
+        );
+
+        native_file.set_dirty_for_test();
+        assert_eq!(
+            document_name(true, &native_file).as_deref(),
+            Some("quarter.v2"),
+            "edits do not add a dirty marker"
+        );
+    }
+
+    #[test]
+    fn document_name_row_is_fixed_height_full_width_and_not_focusable() {
+        use iced::advanced::{Shell, clipboard, mouse};
+        use iced::{Point, Rectangle, Vector};
+
+        let mut element: Element<'static, Event, Theme, ()> = document_name_row::<()>(
+            "a-very-long-document-name-that-must-remain-on-one-line".repeat(4),
+        );
+        let mut tree = Tree::new(&element);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(320.0, 720.0)),
+        );
+        assert_eq!(node.size().width, 320.0);
+        assert_eq!(node.size().height, DOCUMENT_NAME_ROW_HEIGHT);
+
+        let mut focus = operation::focusable::count();
+        element.as_widget_mut().operate(
+            &mut tree,
+            layout::Layout::new(&node),
+            &(),
+            &mut operation::black_box(&mut focus),
+        );
+        let operation::Outcome::Some(focus) = focus.finish() else {
+            panic!("focus count was not returned");
+        };
+        assert_eq!(focus.total, 0);
+
+        let point = Point::new(160.0, DOCUMENT_NAME_ROW_HEIGHT / 2.0);
+        let cursor = mouse::Cursor::Available(point);
+        let viewport = Rectangle::with_size(node.size());
+        let mut messages = Vec::new();
+        element.as_widget_mut().update(
+            &mut tree,
+            &iced::Event::Mouse(mouse::Event::CursorMoved { position: point }),
+            layout::Layout::new(&node),
+            cursor,
+            &(),
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &viewport,
+        );
+        assert!(
+            element
+                .as_widget_mut()
+                .overlay(
+                    &mut tree,
+                    layout::Layout::new(&node),
+                    &(),
+                    &viewport,
+                    Vector::ZERO,
+                )
+                .is_some(),
+            "hovering the clipped name exposes its full tooltip"
+        );
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            element.as_widget_mut().update(
+                &mut tree,
+                &iced::Event::Mouse(event),
+                layout::Layout::new(&node),
+                cursor,
+                &(),
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &viewport,
+            );
+        }
+        assert!(messages.is_empty(), "the row is not clickable");
+    }
+
+    #[test]
+    fn menu_overlay_offset_is_added_only_with_the_document_name_row() {
+        assert_eq!(document_name_overlay_offset(None), 0.0);
+        assert_eq!(
+            document_name_overlay_offset(Some("project")),
+            DOCUMENT_NAME_ROW_HEIGHT
+        );
     }
 }

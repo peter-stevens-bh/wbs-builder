@@ -62,6 +62,7 @@ pub(crate) struct MenuBarView {
     pub(crate) state: ViewState,
     pub(crate) menu_width: f32,
     pub(crate) bar_height: f32,
+    pub(crate) overlay_offset: f32,
     pub(crate) width: f32,
     pub(crate) can_undo: bool,
     #[cfg(target_os = "windows")]
@@ -89,7 +90,7 @@ impl MenuBarView {
             menu,
             self.state.expanded,
             self.menu_width,
-            self.bar_height,
+            view::overlay_top(self.bar_height, self.overlay_offset),
             self.width,
             self.can_undo,
         )
