@@ -6,22 +6,43 @@ Automated implementation is complete. Human review is pending.
 
 ## Implementation
 
-- [native_file.rs](C:/Users/stevpet/Documents/Workspaces/wbs-builder/src/app/workspace/native_file.rs)
-  — derives a display stem only from the verified file association and adds
-  unit coverage for extension removal and preservation behavior.
-- [stdwidget_menu_bar.rs](C:/Users/stevpet/Documents/Workspaces/wbs-builder/src/ui/components/stdwidget_menu_bar.rs)
-  — passes the document-name row offset into menu overlay positioning.
-- [view.rs](C:/Users/stevpet/Documents/Workspaces/wbs-builder/src/ui/components/stdwidget_menu_bar/view.rs)
-  — adds the document-row offset to the menu overlay top position and covers
-  the calculation with a unit test.
-- [view/mod.rs](C:/Users/stevpet/Documents/Workspaces/wbs-builder/src/view/mod.rs)
-  — renders the centered, clipped, tooltip-enabled, non-focusable document-name
-  row and adds state/layout/interaction coverage.
+### [native_file.rs](../src/app/workspace/native_file.rs)
+
+- **Changed:** Adds verified-association display-stem extraction and unit
+  coverage for final-extension removal and preservation behavior.
+- **Unchanged:** Open/Save request guards, association ownership, dirty state,
+  failure/cancellation handling, and Blob handoff semantics remain unchanged.
+
+### [stdwidget_menu_bar.rs](../src/ui/components/stdwidget_menu_bar.rs)
+
+- **Changed:** Passes the optional document-name row offset into menu-overlay
+  positioning.
+- **Unchanged:** Menu commands, focus targets, enabled state, and bar view
+  behavior remain unchanged.
+
+### [stdwidget_menu_bar/view.rs](../src/ui/components/stdwidget_menu_bar/view.rs)
+
+- **Changed:** Adds the preceding-row height to the menu overlay top position
+  and unit-tests 0/24 px offset cases.
+- **Unchanged:** Existing 40/64 px menu-row dimensions, open-menu positioning
+  within that row, commands, and dismiss behavior remain unchanged.
+
+### [view/mod.rs](../src/view/mod.rs)
+
+- **Changed:** Adds the centered 24 px document-name row, `Unsaved`/filename
+  derivation, clipping, pointer tooltip, and UI layout tests.
+- **Unchanged:** Native/browser title text, menu contents, workspace body,
+  overlays, event routing, keyboard activation, drag behavior, and window
+  controls remain unchanged.
 
 ## Documentation / artifacts
 
-- [013-file-name-above-menu.md](C:/Users/stevpet/Documents/Workspaces/wbs-builder/featurespecs/013-file-name-above-menu.md)
-  — records the approved scope, acceptance criteria, UX, and architecture.
+### [013-file-name-above-menu.md](./013-file-name-above-menu.md)
+
+- **Changed:** Records approved filename, placement, truncation, accessibility,
+  UX, and architecture behavior.
+- **Unchanged:** The feature remains lightweight and creates no persistence,
+  schema, or asynchronous workflow contract.
 
 ## Automated checks
 
@@ -29,11 +50,9 @@ Automated implementation is complete. Human review is pending.
 - Library tests: 124 passed.
 - Binary tests: 270 passed.
 - Integration tests: 2 passed.
-- Native check: passed.
-- WASM check: passed.
+- Native and WASM checks: passed.
 - Rustdoc: passed.
-- Formatting: passed.
-- `git diff --check`: passed.
+- Formatting and `git diff --check`: passed.
 - Clippy baseline: completed; existing unrelated warnings remain.
 
 ## Diff
