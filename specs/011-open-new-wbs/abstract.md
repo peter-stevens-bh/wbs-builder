@@ -6,7 +6,7 @@
 
 **Feature Branch**: `011-open-new-wbs`
 
-**Status**: Planned
+**Status**: Ready for Implementation
 
 **Spec**: [spec.md](./spec.md)
 
@@ -19,7 +19,7 @@ Open a new WBS
 - [x] Requirements agreed
 - [x] Specification clarified
 - [x] Plan created
-- [ ] Tasks created
+- [x] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -49,8 +49,10 @@ Open a new WBS
 | UX behavior | New uses a New-specific Save/Don't Save/Cancel prompt, existing discard confirmation, and focus on Add attribute after success. | pass |
 | Architecture | Reuse native-file protection with typed Close/New replacement intent; build one root through the domain constructor; atomically install and mark dirty/unassociated. | pass |
 | Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [new-workflow.md](./contracts/new-workflow.md), and [quickstart.md](./quickstart.md) complete with no unresolved decisions. | pass |
+| Tasks created | [tasks.md](./tasks.md) defines 22 test-first tasks for the single P1 New workflow with explicit dependencies and regressions. | pass |
 
-**Next Gate**: Generate test-first implementation tasks.
+**Next Gate**: Implement T001-T004 as the independently testable domain and
+replacement-intent increment.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
