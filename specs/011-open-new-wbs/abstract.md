@@ -6,7 +6,7 @@
 
 **Feature Branch**: `011-open-new-wbs`
 
-**Status**: Requirements agreed
+**Status**: Planned
 
 **Spec**: [spec.md](./spec.md)
 
@@ -18,7 +18,7 @@ Open a new WBS
 
 - [x] Requirements agreed
 - [x] Specification clarified
-- [ ] Plan created
+- [x] Plan created
 - [ ] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
@@ -46,8 +46,11 @@ Open a new WBS
 |------------------------|----------|---------|
 | Requirements agreed | User approved the recommended starting state and AC-1 through AC-9 on 2026-12-24. | pass |
 | Specification clarified | [spec.md](./spec.md) and the numbered feature input contain no unresolved blocking product decisions. | pass |
+| UX behavior | New uses a New-specific Save/Don't Save/Cancel prompt, existing discard confirmation, and focus on Add attribute after success. | pass |
+| Architecture | Reuse native-file protection with typed Close/New replacement intent; build one root through the domain constructor; atomically install and mark dirty/unassociated. | pass |
+| Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [new-workflow.md](./contracts/new-workflow.md), and [quickstart.md](./quickstart.md) complete with no unresolved decisions. | pass |
 
-**Next Gate**: UX interaction and architecture design.
+**Next Gate**: Generate test-first implementation tasks.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
