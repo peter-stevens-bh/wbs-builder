@@ -6,7 +6,7 @@
 
 **Feature Branch**: `010-file-close`
 
-**Status**: Requirements agreed
+**Status**: Planned
 
 **Spec**: [spec.md](./spec.md)
 
@@ -19,7 +19,7 @@ reset. The application stays open.
 
 - [x] Requirements agreed
 - [x] Specification clarified
-- [ ] Plan created
+- [x] Plan created
 - [ ] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
@@ -46,9 +46,11 @@ reset. The application stays open.
 | Requirements agreed | User approved the complete scope and AC-1 through AC-8 on 2026-12-24. | pass |
 | Discard confirmation | User approved: Don't Save opens “Are you sure…”; Yes clears, No preserves. | pass |
 | Specification clarified | [spec.md](./spec.md) and [legacy-input.md](./legacy-input.md) contain no unresolved blocking requirements. | pass |
+| UX behavior | Existing Save prompt/modal/focus patterns are reused; Don't Save opens a Yes/No discard confirmation; Escape and verified-save behavior are explicit. | pass |
+| Architecture | Existing `native_file::State` owns prompts and pending Save; workspace owns one atomic reset and preserves stale-request identity. | pass |
+| Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [close-workflow.md](./contracts/close-workflow.md), and [quickstart.md](./quickstart.md) are complete with no unresolved decisions. | pass |
 
-**Next Gate**: UX behavior and implementation architecture for the Close
-prompt/confirmation sequence.
+**Next Gate**: Generate dependency-ordered test-first tasks.
 
 Check milestones only with supporting evidence. Preserve feature identity.
 Reopen affected milestones when scope or implementation changes invalidate
