@@ -2,24 +2,28 @@
 
 ## Status
 
-Feature 016 is complete, including the merged feature 017 row-click coordination refactor.
-**Human review is pending. Manual focus and visual verification is pending.**
+Feature 016 implementation includes the merged feature 017 row-click coordination refactor.
+**Human review is pending. Strict Clippy failed.**
+
+On 2026-12-25, the user reported that manual testing passed on all platforms.
+The user did not specify individual scenarios or platform names; this report
+was not independently witnessed.
 
 The handoff is based on the current `016-click-row-selects` branch diff against `master`.
-The refresh to this summary is documentation-only and is left uncommitted.
+The completion evidence update is documentation-only.
 
 ## Diff scope
 
-The current committed comparison spans from `master` at
+The implementation handoff comparison spanned from `master` at
 `5867b01ce19a5ab56135811e0128e4f437a284ef` to branch HEAD at
-`2420ef9e96e943e1f98358a824f21aad784a9969` and contains nine tracked files.
+`2420ef9e96e943e1f98358a824f21aad784a9969` and contained nine tracked files.
 No PR was used for this handoff. Inspect the branch diff with:
 
 ```powershell
 git --no-pager diff master...HEAD
 ```
 
-To include the uncommitted refresh of this handoff in the comparison, use:
+To inspect all branch changes against master, use:
 
 ```powershell
 git --no-pager diff master
@@ -68,8 +72,16 @@ git --no-pager diff master
 - `cargo fmt --all -- --check` — passed.
 - `git diff master...HEAD --check` — passed.
 
+## Additional readiness check
+
+- `CARGO_INCREMENTAL=0 cargo clippy --bin wbs-builder --tests -- -D warnings`
+  — failed on 2026-12-25: seven `needless_return` diagnostics in
+  `src/model/attribute_definition.rs` and `single_element_loop` and
+  `needless_update` diagnostics in `src/model/attribute_definition/text.rs`.
+  These files are outside the feature diff.
+
 ## Pending human work
 
-- Manual focus verification for hierarchy, read-only, Date, choice, Yes/No, same-row draft transition, invalid-draft retention, and first-editable-after-Date behavior is pending.
-- Manual native/browser visual verification for row highlighting, controls, menus, focus indicators, and caret behavior is pending.
 - **Human review is pending.**
+- Strict Clippy must pass, or its failure must be explicitly resolved through
+  the applicable workflow before completion.

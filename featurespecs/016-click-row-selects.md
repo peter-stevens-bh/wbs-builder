@@ -30,3 +30,15 @@ Lightweight. No Spec Kit artifacts. Reuse existing table events, selection,
 inline editor, focus helpers, and validation.
 
 Approval: user approved proposed AC-1 through AC-10 on 2026-12-25.
+
+## Completion evidence
+
+Status: In Progress
+
+- Manual verification: pass (user-reported). On 2026-12-25, the user
+  confirmed manual testing passed on all platforms. Individual scenarios and
+  platform names were not specified.
+- Automated verification: the existing [review handoff](016-review-summary.md)
+  records passing tests, WASM, formatting, and diff checks. Strict Clippy failed
+  on 2026-12-25; see the handoff for details.
+- Human review: pending. Completion and merge remain blocked.
