@@ -89,10 +89,12 @@ Strict Clippy baseline:
 
 ## Manual residual
 
-Manual native/browser verification is still required for right-click hit areas,
-actual menu placement and disabled styling, focus/highlight and accessibility
-navigation, real keyboard shortcuts, and visible Save/Open/reload behavior.
-Manual UI and accessibility completion is intentionally not claimed here.
+Manual verification passed on 2026-12-25, including native/browser right-click
+hit areas, menu placement and disabled styling, focus/highlight,
+accessibility-oriented navigation, keyboard shortcuts, and visible
+Save/Open/reload behavior.
 
-Integration scenario evidence is complete, but the strict Clippy baseline remains
-red and manual verification is pending.
+Integration and manual scenario evidence are complete. The strict Clippy
+baseline remains red only because of the documented pre-existing diagnostics.
+
+Status: Complete.
