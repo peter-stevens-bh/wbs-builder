@@ -33,12 +33,15 @@ Approval: user approved proposed AC-1 through AC-10 on 2026-12-25.
 
 ## Completion evidence
 
-Status: In Progress
+Status: Complete.
 
 - Manual verification: pass (user-reported). On 2026-12-25, the user
   confirmed manual testing passed on all platforms. Individual scenarios and
   platform names were not specified.
 - Automated verification: the existing [review handoff](016-review-summary.md)
-  records passing tests, WASM, formatting, and diff checks. Strict Clippy failed
-  on 2026-12-25; see the handoff for details.
-- Human review: pending. Completion and merge remain blocked.
+  records 312 passing tests, successful WASM check, formatting, and diff checks.
+  Strict Clippy failed on 2026-12-25 with diagnostics in unrelated model files;
+  the user explicitly approved this exception for feature completion on
+  2026-12-25. Clippy is not recorded as passing.
+- Human review: the user explicitly approved the code review on 2026-12-25.
+- Completion and merge: explicitly approved by the user on 2026-12-25.

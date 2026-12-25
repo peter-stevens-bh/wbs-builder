@@ -3,7 +3,10 @@
 ## Status
 
 Feature 016 implementation includes the merged feature 017 row-click coordination refactor.
-**Human review is pending. Strict Clippy failed.**
+**Code review was approved by the user on 2026-12-25. Strict Clippy failed.**
+The file-by-file detail below was expanded after that approval. The user
+explicitly approved completing feature 016 with the unrelated strict-Clippy
+failures recorded as an exception; Clippy is not represented as passing.
 
 On 2026-12-25, the user reported that manual testing passed on all platforms.
 The user did not specify individual scenarios or platform names; this report
@@ -29,29 +32,80 @@ To inspect all branch changes against master, use:
 git --no-pager diff master
 ```
 
-## Implementation
+## Implementation changes
 
-- [src/app/workspace/table/events.rs](../src/app/workspace/table/events.rs)
-  - **Changed:** Added an active workbook-import guard for table events and routed typed `SelectRow` outcomes through workspace coordination. The coordinator carries the clicked attribute identifier, validates and commits an active draft before changing row or cell context, keeps an invalid draft selected and focused, and resolves focus-only targets from the clicked column to the first visible non-Date attribute to the right. Focus-only hierarchy, read-only, and Date clicks focus a table cell scope without opening an inline edit.
-  - **Preserved:** Existing insertion, menu, resize, direct edit, save, toggle, choice-commit, drag, and modal routing remain available through their prior outcomes.
-- [src/ui/components/stdwidget_choice.rs](../src/ui/components/stdwidget_choice.rs)
-  - **Changed:** Added an `Opened` choice event and a `view_with_open` construction path that emits it through the pick-list open callback.
-  - **Preserved:** Existing choice values, empty/default option behavior, selected-option mapping, placeholder text, width, and padding remain in the shared choice control.
-- [src/ui/components/stdwidget_choice_settings.rs](../src/ui/components/stdwidget_choice_settings.rs)
-  - **Changed:** Added a no-op mapping for the shared choice `Opened` event when the settings editor renders its default-value selector.
-  - **Preserved:** Choice-list drafting, default selection, validation, blur handling, save, cancel, and field presentation remain unchanged.
-- [src/ui/components/stdwidget_value_editor.rs](../src/ui/components/stdwidget_value_editor.rs)
-  - **Changed:** Added a `ChoiceOpened` no-op event and mapped shared choice-open notifications in package attribute editors without treating an open as a value change.
-  - **Preserved:** Existing package-input updates, selected-value commits, validation, focus observation, and inline editor state remain in place.
-- [src/ui/components/stdwidget_wbs_table.rs](../src/ui/components/stdwidget_wbs_table.rs)
-  - **Changed:** Added typed selection events and outcomes carrying package, clicked-column context, and focus intent. Hierarchy and Date/read-only presses use that path; hierarchy starts at the first editable attribute, while a Date click searches after the Date column. Choice open emits through the same path before option selection, and choice/Yes-No presses request selection without requesting a focus-only edit.
-  - **Preserved:** Existing text/number/currency click editing, selected-value commits, Yes/No toggle behavior, row menus, drag grips, resize separators, rendering, and final-row Enter routing remain present. Focus-only selection does not open an inline editor.
+The excerpts below show the resulting code, not a complete diff. Use the
+commands above for all additions and removals.
+
+### [src/app/workspace/table/events.rs](../src/app/workspace/table/events.rs)
+
+- [update_table_view](../src/app/workspace/table/events.rs#L13) blocks table
+  events while an import is reading and delegates `SelectRow` with its package,
+  clicked attribute and focus intent to the workspace coordinator.
+- [select_table_row](../src/app/workspace/table/events.rs#L107) checks whether
+  the click changes the active draft's row or attribute. It commits before
+  changing selection; if validation fails, it returns focus to the existing
+  editor and leaves the selection unchanged:
+
+  ```rust
+  if current.is_some() && changes_cell && !self.commit_attribute() {
+      return iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID);
+  }
+  self.table.selected = Some(code.clone());
+  ```
+
+- When focus is requested, the coordinator searches after the clicked
+  attribute, or from the first attribute for a hierarchy click, skipping hidden
+  and Date attributes. It focuses the cell without opening an inline editor.
+  Modal guarding and the existing edit, menu, resize and drag routes remain.
+
+### [src/ui/components/stdwidget_wbs_table.rs](../src/ui/components/stdwidget_wbs_table.rs)
+
+- [SelectRow event](../src/ui/components/stdwidget_wbs_table.rs#L487) and
+  [outcome](../src/ui/components/stdwidget_wbs_table.rs#L546) carry
+  `package_id`, `clicked_attribute_id` and `focus_after`.
+- [Hierarchy clicks](../src/ui/components/stdwidget_wbs_table.rs#L775) send no
+  attribute ID and request focus. [Date clicks](../src/ui/components/stdwidget_wbs_table.rs#L1046)
+  send their attribute ID and request focus to the right.
+- [Choice open](../src/ui/components/stdwidget_wbs_table.rs#L1059) maps
+  `Opened` to row selection and still maps `Selected(value)` to
+  `ChooseAttribute`. Choice and Yes/No presses select without requesting a
+  separate focus-only edit. Right-click continues to open the row menu.
+
+### [src/ui/components/stdwidget_choice.rs](../src/ui/components/stdwidget_choice.rs)
+
+- [Event](../src/ui/components/stdwidget_choice.rs#L18) adds `Opened` alongside
+  `Selected(String)`.
+- [view_with_open](../src/ui/components/stdwidget_choice.rs#L65) opts into
+  [the pick-list `on_open` callback](../src/ui/components/stdwidget_choice.rs#L120).
+  Existing `view` does not opt in; option construction and value selection
+  remain shared.
+
+### [src/ui/components/stdwidget_choice_settings.rs](../src/ui/components/stdwidget_choice_settings.rs)
+
+- [Maps](../src/ui/components/stdwidget_choice_settings.rs#L159) the new
+  shared `Opened` event to its own event and [returns `Outcome::None`](../src/ui/components/stdwidget_choice_settings.rs#L117)
+  for it; opening the selector does not change settings.
+
+### [src/ui/components/stdwidget_value_editor.rs](../src/ui/components/stdwidget_value_editor.rs)
+
+- Adds `ChoiceOpened`, [maps](../src/ui/components/stdwidget_value_editor.rs#L440)
+  the shared event to it and [returns `Outcome::Unchanged`](../src/ui/components/stdwidget_value_editor.rs#L178).
+  Selecting an option remains a separate value-change event.
 
 ## Tests
 
-- [src/app/tests.rs](../src/app/tests.rs)
-  - **Changed:** Added coverage for hierarchy/read-only focus selection, control click without another editor, choice-open coordination, invalid-draft blocking across rows and between cells on the same row, no-visible-attribute selection, and the active-import guard.
-  - **Preserved:** The existing application regression suite and its table, editing, row-menu, insertion, guard, and persistence scenarios remain present.
+- [src/app/tests.rs](../src/app/tests.rs#L2281) adds scenarios asserting:
+  - hierarchy/read-only selection requests focus without opening a draft;
+  - control selection and the choice-open selection event select a row without
+    creating another editor;
+  - invalid drafts block selection changes across rows and between attributes
+    on the same row, retaining the editor and requesting focus;
+  - no visible attributes produces selection without a focus task;
+  - an active import blocks the selection route.
+
+  These tests dispatch table events directly; they do not themselves exercise
+  a physical mouse click or prove that a pick-list opens.
 
 ## Documentation and artifacts
 
@@ -80,8 +134,11 @@ git --no-pager diff master
   `needless_update` diagnostics in `src/model/attribute_definition/text.rs`.
   These files are outside the feature diff.
 
-## Pending human work
+## Completion exception and disposition
 
-- **Human review is pending.**
-- Strict Clippy must pass, or its failure must be explicitly resolved through
-  the applicable workflow before completion.
+- Strict Clippy did not pass. On 2026-12-25, the user explicitly approved
+  treating the reported failures in unrelated model files as an exception to
+  feature 016 completion. The failures remain visible above and are not claimed
+  as passing checks.
+- The user reported manual testing passed on all platforms, approved code
+  review, and explicitly approved completion and merge on 2026-12-25.
