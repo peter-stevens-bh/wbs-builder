@@ -2,6 +2,7 @@
 
 use crate::model::{
     AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
+    WorkPackageId,
 };
 use crate::ui::components::stdwidget_value_editor::{AttributeEditor, AttributeTarget};
 use tree_struct::Node;
@@ -67,6 +68,29 @@ impl RowMenuAction {
 pub(crate) struct TableRow {
     pub(crate) package: WorkPackageData,
     pub(crate) depth: usize,
+    pub(crate) movable: bool,
+    pub(crate) drag: DragRowState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DragRowState {
+    None,
+    Source,
+    SourceInvalidTarget,
+    ValidTarget,
+    InvalidTarget,
+}
+
+impl DragRowState {
+    pub(crate) fn feedback(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Source => Some("[MOVE]"),
+            Self::SourceInvalidTarget => Some("[MOVE] [NO]"),
+            Self::ValidTarget => Some("[DROP]"),
+            Self::InvalidTarget => Some("[NO]"),
+        }
+    }
 }
 
 pub(crate) struct TableColumnModel {
@@ -92,21 +116,53 @@ pub(crate) struct TableModel<'a> {
     pub(crate) columns: Vec<TableColumnModel>,
     pub(crate) editor: Option<TableEditor>,
     pub(crate) selected: Option<&'a HierarchyCode>,
+    pub(crate) drag: Option<super::DragPresentation>,
 }
 
 impl<'a> TableModel<'a> {
     /// Derives visible table rows, columns, and editor state from a WBS.
+    #[cfg(test)]
     pub(crate) fn new(
         wbs: &WorkBreakdownStructure,
         column_widths: &[f32],
         editor: Option<&AttributeEditor>,
         selected: Option<&'a HierarchyCode>,
     ) -> Self {
+        Self::new_with_drag(wbs, column_widths, editor, selected, None)
+    }
+
+    /// Derives visible table state including an active work-package move.
+    pub(crate) fn new_with_drag(
+        wbs: &WorkBreakdownStructure,
+        column_widths: &[f32],
+        editor: Option<&AttributeEditor>,
+        selected: Option<&'a HierarchyCode>,
+        drag: Option<&super::DragPresentation>,
+    ) -> Self {
         let rows = wbs
             .iter()
             .map(|node| TableRow {
                 package: node.content.clone(),
                 depth: hierarchy_depth(node),
+                movable: node.parent().is_some(),
+                drag: drag.map_or(DragRowState::None, |drag| {
+                    let id = node.content.id();
+                    if id == drag.source {
+                        if drag.target == Some(id) {
+                            DragRowState::SourceInvalidTarget
+                        } else {
+                            DragRowState::Source
+                        }
+                    } else if drag.target == Some(id) {
+                        if wbs.validate_reparent(drag.source, id).is_ok() {
+                            DragRowState::ValidTarget
+                        } else {
+                            DragRowState::InvalidTarget
+                        }
+                    } else {
+                        DragRowState::None
+                    }
+                }),
             })
             .collect();
         let columns = std::iter::once(("Hierarchy Code", None, None, 0))
@@ -145,6 +201,7 @@ impl<'a> TableModel<'a> {
                 AttributeTarget::Package { .. } => TableEditor::Modal,
             }),
             selected,
+            drag: drag.copied(),
         }
     }
 }
@@ -152,6 +209,25 @@ impl<'a> TableModel<'a> {
 /// Computes the capped horizontal indentation for a tree depth.
 pub(crate) fn hierarchy_indentation(depth: usize) -> f32 {
     (depth as f32 * 24.0).min(480.0)
+}
+
+pub(crate) const fn drag_grip_label() -> &'static str {
+    "::"
+}
+
+pub(crate) fn adjacent_drag_target(
+    visible: &[WorkPackageId],
+    current: WorkPackageId,
+    forward: bool,
+) -> Option<WorkPackageId> {
+    let index = visible.iter().position(|id| *id == current)?;
+    if forward {
+        visible.get(index + 1).copied()
+    } else {
+        index
+            .checked_sub(1)
+            .and_then(|index| visible.get(index).copied())
+    }
 }
 
 /// Counts the ancestors of a work-package node.
@@ -169,6 +245,7 @@ pub(crate) fn hierarchy_depth(node: &Node<WorkPackageData>) -> usize {
 mod tests {
     use super::*;
     use crate::model::WorkPackageSeed;
+    use tree_struct::NodeBuilder;
 
     #[test]
     fn table_model_preserves_rows_columns_and_editing_state() {
@@ -295,5 +372,132 @@ mod tests {
             wbs.iter().map(hierarchy_depth).collect::<Vec<_>>(),
             [0, 1, 2, 1]
         );
+    }
+
+    #[test]
+    fn table_model_marks_grips_and_valid_invalid_drop_targets() {
+        let package =
+            |code: &str| WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![]);
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.1")))
+                .child(NodeBuilder::new(package("1.2")).child(NodeBuilder::new(package("1.2.1"))))
+                .build(),
+            vec![],
+        )
+        .unwrap();
+        let source = wbs
+            .node(&HierarchyCode::parse("1.2").unwrap())
+            .unwrap()
+            .content
+            .id();
+        let valid_target = wbs
+            .node(&HierarchyCode::parse("1.1").unwrap())
+            .unwrap()
+            .content
+            .id();
+        let drag = super::super::DragPresentation {
+            session: 4,
+            source,
+            target: Some(valid_target),
+            mode: super::super::DragMode::Keyboard,
+        };
+        let model = TableModel::new_with_drag(&wbs, &[320.0], None, None, Some(&drag));
+
+        assert_eq!(
+            model
+                .rows
+                .iter()
+                .map(|row| (row.movable, row.drag))
+                .collect::<Vec<_>>(),
+            [
+                (false, DragRowState::None),
+                (true, DragRowState::ValidTarget),
+                (true, DragRowState::Source),
+                (true, DragRowState::None),
+            ]
+        );
+        let descendant = wbs
+            .node(&HierarchyCode::parse("1.2.1").unwrap())
+            .unwrap()
+            .content
+            .id();
+        let invalid = super::super::DragPresentation {
+            target: Some(descendant),
+            ..drag
+        };
+        let model = TableModel::new_with_drag(&wbs, &[320.0], None, None, Some(&invalid));
+        assert_eq!(
+            model.rows.last().map(|row| row.drag),
+            Some(DragRowState::InvalidTarget)
+        );
+        assert_eq!(drag_grip_label(), "::");
+        assert_eq!(DragRowState::Source.feedback(), Some("[MOVE]"));
+        assert_eq!(
+            DragRowState::SourceInvalidTarget.feedback(),
+            Some("[MOVE] [NO]")
+        );
+        assert_eq!(DragRowState::ValidTarget.feedback(), Some("[DROP]"));
+        assert_eq!(DragRowState::InvalidTarget.feedback(), Some("[NO]"));
+    }
+
+    #[test]
+    fn invalid_relationship_targets_have_explicit_non_color_feedback() {
+        let package =
+            |code: &str| WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![]);
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.1")))
+                .child(NodeBuilder::new(package("1.2")).child(NodeBuilder::new(package("1.2.1"))))
+                .build(),
+            vec![],
+        )
+        .unwrap();
+        let id = |code: &str| {
+            wbs.node(&HierarchyCode::parse(code).unwrap())
+                .unwrap()
+                .content
+                .id()
+        };
+        let cases = [
+            ("1.2", "1.2", DragRowState::SourceInvalidTarget),
+            ("1.2", "1", DragRowState::InvalidTarget),
+            ("1.2", "1.2.1", DragRowState::InvalidTarget),
+            ("1.2.1", "1", DragRowState::ValidTarget),
+        ];
+
+        for (source_code, target_code, expected) in cases {
+            let drag = super::super::DragPresentation {
+                session: 9,
+                source: id(source_code),
+                target: Some(id(target_code)),
+                mode: super::super::DragMode::Pointer,
+            };
+            let model = TableModel::new_with_drag(&wbs, &[320.0], None, None, Some(&drag));
+            let target = HierarchyCode::parse(target_code).unwrap();
+            assert_eq!(
+                model
+                    .rows
+                    .iter()
+                    .find(|row| row.package.hierarchy_code == target)
+                    .map(|row| row.drag),
+                Some(expected),
+                "{source_code} -> {target_code}"
+            );
+        }
+    }
+
+    #[test]
+    fn keyboard_target_navigation_uses_visible_preorder_without_wrapping() {
+        let ids = [
+            WorkPackageId::new(),
+            WorkPackageId::new(),
+            WorkPackageId::new(),
+        ];
+
+        assert_eq!(adjacent_drag_target(&ids, ids[0], true), Some(ids[1]));
+        assert_eq!(adjacent_drag_target(&ids, ids[1], false), Some(ids[0]));
+        assert_eq!(adjacent_drag_target(&ids, ids[2], true), None);
+        assert_eq!(adjacent_drag_target(&ids, ids[0], false), None);
     }
 }

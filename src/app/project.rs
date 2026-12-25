@@ -1,8 +1,8 @@
 //! Owns project data and atomic edits, insertion, import, and committed undo.
 
 use crate::model::{
-    AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode, SiblingPosition,
-    WorkBreakdownStructure, WorkPackageSeed,
+    AttributeDefinitions, AttributeId, CellEdit, EditHistory, HierarchyCode, ReparentResult,
+    SiblingPosition, WorkBreakdownStructure, WorkPackageId, WorkPackageSeed,
 };
 use tree_struct::NodeBuilder;
 use wbs_builder_core::persistence::ProjectCandidate;
@@ -99,6 +99,13 @@ pub(super) trait Project {
         insertion: RowInsertion,
         pending: Option<&Edit>,
     ) -> Result<HierarchyCode, String>;
+    /// Atomically commits any pending edit and moves a package subtree.
+    fn reparent(
+        &mut self,
+        source: WorkPackageId,
+        target: WorkPackageId,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String>;
     /// Reports whether a committed edit can be undone.
     fn can_undo(&self) -> bool;
     /// Undoes the latest committed edit, returning whether one was available.
@@ -170,6 +177,29 @@ impl Project for ProjectState {
         self.undo_history.record(changes);
         self.undo_history.remap_codes(&insertion.changed_codes);
         Ok(insertion.inserted_code)
+    }
+
+    fn reparent(
+        &mut self,
+        source: WorkPackageId,
+        target: WorkPackageId,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String> {
+        let mut candidate = self
+            .wbs
+            .clone()
+            .ok_or("The work breakdown is no longer available.")?;
+        let changes = match pending {
+            Some(edit) => apply_edit(&mut candidate, edit)?,
+            None => Vec::new(),
+        };
+        let result = candidate
+            .reparent(source, target)
+            .map_err(|error| error.to_string())?;
+        self.wbs = Some(candidate);
+        self.undo_history.record(changes);
+        self.undo_history.remap_codes(&result.changed_codes);
+        Ok(result)
     }
 
     fn can_undo(&self) -> bool {
@@ -277,6 +307,205 @@ mod tests {
         let mut project = ProjectState::default();
         project.import(wbs).unwrap();
         project
+    }
+
+    fn project_package_id(project: &ProjectState, value: &str) -> crate::model::WorkPackageId {
+        project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .node(&HierarchyCode::parse(value).unwrap())
+            .unwrap()
+            .content
+            .id()
+    }
+
+    #[test]
+    fn reparent_commits_pending_edit_only_and_preserves_the_structure_after_undo() {
+        let mut project = insertion_project();
+        let source = project_package_id(&project, "1.1");
+        let target = project_package_id(&project, "1.2");
+
+        let result = project
+            .reparent(
+                source,
+                target,
+                Some(&Edit::Single {
+                    code: HierarchyCode::parse("1.1").unwrap(),
+                    name: "Name".into(),
+                    value: "Updated".into(),
+                }),
+            )
+            .unwrap();
+
+        assert_eq!(result.moved_code, HierarchyCode::parse("1.2.2").unwrap());
+        assert_eq!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&result.moved_code, "Name"),
+            Some("Updated")
+        );
+        assert!(project.can_undo());
+        assert!(project.undo().unwrap());
+        assert_eq!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&result.moved_code, "Name"),
+            Some("First")
+        );
+        assert!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .node(&result.moved_code)
+                .is_some()
+        );
+        assert!(!project.can_undo());
+    }
+
+    #[test]
+    fn reparent_remaps_prior_cell_undo_without_recording_structural_move() {
+        let mut project = insertion_project();
+        let old_source = HierarchyCode::parse("1.2").unwrap();
+        project
+            .save_edit(&Edit::Single {
+                code: old_source.clone(),
+                name: "Name".into(),
+                value: "Updated".into(),
+            })
+            .unwrap();
+        let source = project_package_id(&project, "1.2");
+        let target = project_package_id(&project, "1.1");
+
+        let result = project.reparent(source, target, None).unwrap();
+
+        assert_eq!(
+            result.changed_codes.get(&old_source),
+            Some(&HierarchyCode::parse("1.1.1").unwrap())
+        );
+        assert!(project.can_undo());
+        assert!(project.undo().unwrap());
+        let moved = HierarchyCode::parse("1.1.1").unwrap();
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&moved, "Name"),
+            Some("Second")
+        );
+        assert!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .node(&HierarchyCode::parse("1.1.1.1").unwrap())
+                .is_some()
+        );
+        assert!(!project.can_undo());
+    }
+
+    #[test]
+    fn reparent_without_pending_edit_has_no_undo_entry() {
+        let mut project = insertion_project();
+        let source = project_package_id(&project, "1.2");
+        let target = project_package_id(&project, "1.1");
+
+        project.reparent(source, target, None).unwrap();
+
+        assert!(!project.can_undo());
+    }
+
+    #[test]
+    fn reparent_rolls_back_invalid_pending_edit_without_changing_history() {
+        let mut project = insertion_project();
+        project
+            .save_edit(&Edit::Single {
+                code: HierarchyCode::parse("1").unwrap(),
+                name: "Name".into(),
+                value: "Edited root".into(),
+            })
+            .unwrap();
+        let before = project.wbs.clone();
+        let source = project_package_id(&project, "1.1");
+        let target = project_package_id(&project, "1.2");
+
+        let error = project
+            .reparent(
+                source,
+                target,
+                Some(&Edit::Single {
+                    code: HierarchyCode::parse("1.1").unwrap(),
+                    name: "Missing".into(),
+                    value: "invalid".into(),
+                }),
+            )
+            .unwrap_err();
+
+        assert!(error.contains("Missing"));
+        assert_eq!(project.wbs, before);
+        assert!(project.can_undo());
+        assert!(project.undo().unwrap());
+        assert_eq!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&HierarchyCode::parse("1").unwrap(), "Name"),
+            Some("Root")
+        );
+        assert!(!project.can_undo());
+    }
+
+    #[test]
+    fn reparent_failure_discards_valid_pending_edit_and_preserves_history() {
+        let mut project = insertion_project();
+        project
+            .save_edit(&Edit::Single {
+                code: HierarchyCode::parse("1.1").unwrap(),
+                name: "Name".into(),
+                value: "Prior".into(),
+            })
+            .unwrap();
+        let before = project.wbs.clone();
+        let source = project_package_id(&project, "1.2");
+        let target = project_package_id(&project, "1.2.1");
+
+        assert!(
+            project
+                .reparent(
+                    source,
+                    target,
+                    Some(&Edit::Single {
+                        code: HierarchyCode::parse("1.2").unwrap(),
+                        name: "Name".into(),
+                        value: "Pending".into(),
+                    }),
+                )
+                .is_err()
+        );
+
+        assert_eq!(project.wbs, before);
+        assert!(project.can_undo());
+        assert!(project.undo().unwrap());
+        assert_eq!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&HierarchyCode::parse("1.1").unwrap(), "Name"),
+            Some("First")
+        );
+        assert_eq!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&HierarchyCode::parse("1.2").unwrap(), "Name"),
+            Some("Second")
+        );
+        assert!(!project.can_undo());
     }
 
     #[test]

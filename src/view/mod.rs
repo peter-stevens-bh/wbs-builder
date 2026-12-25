@@ -115,6 +115,8 @@ fn shell(
         .or(workspace.import.error.as_ref())
         .cloned();
     let attribute_editor = workspace.value_editor.draft.as_ref();
+    let drag = workspace.table.drag_presentation();
+    let dragging = drag.is_some();
     let width = size.width;
     let document_name = document_name(wbs.is_some(), &workspace.native_file);
     #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -145,13 +147,23 @@ fn shell(
         Some(wbs) => match state.view_mode {
             ViewMode::Grid => {
                 let editing = attribute_editor.is_some();
-                let model = stdwidget_wbs_table::TableModel::new(
+                let model = stdwidget_wbs_table::TableModel::new_with_drag(
                     wbs,
                     &workspace.table.column_widths,
                     attribute_editor,
                     workspace.table.selected.as_ref(),
+                    drag.as_ref(),
                 );
-                let hint = if editing {
+                let hint = if let Some(drag) = drag {
+                    match drag.mode {
+                        stdwidget_wbs_table::DragMode::Keyboard => {
+                            "Up/Down choose target · Enter drops · Esc/Tab cancels"
+                        }
+                        stdwidget_wbs_table::DragMode::Pointer => {
+                            "Drag to a package · release to drop · leave window to cancel"
+                        }
+                    }
+                } else if editing {
                     "Enter to save · Esc to cancel"
                 } else {
                     "Click a cell to edit"
@@ -162,7 +174,7 @@ fn shell(
                         .map(Event::Table),
                     import_error,
                     hint,
-                    !editing,
+                    !editing && !dragging,
                 )
             }
             ViewMode::Tree => workspace_content(
@@ -258,7 +270,13 @@ fn shell(
         ));
     }
     #[cfg(target_os = "windows")]
-    if expanded && !maximized && !state.about_open && !state.attributes_open && !editing {
+    if expanded
+        && !maximized
+        && !state.about_open
+        && !state.attributes_open
+        && !editing
+        && !dragging
+    {
         layers = layers.push(resize_edges());
     }
     layers.into()

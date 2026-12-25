@@ -10,7 +10,7 @@ use crate::ui::components::stdwidget_dialog::DialogAction;
 use crate::ui::components::stdwidget_value_editor::{self as value_editor, Event as ValueEvent};
 use crate::ui::components::stdwidget_wbs_table as wbs_table;
 use crate::ui::components::stdwidget_wbs_table::{
-    ContextMenuEvent, Event as TableEvent, RowMenuAction,
+    ContextMenuEvent, DragMode, Event as TableEvent, RowMenuAction,
 };
 use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use crate::view::{Event as ViewEvent, org_chart};
@@ -2304,6 +2304,311 @@ fn attribute_id_at(app: &App, index: usize) -> crate::model::AttributeId {
     app.workspace.project.definitions.as_slice()[index].id
 }
 
+fn start_workspace_drag(app: &mut App, source: crate::model::WorkPackageId, mode: DragMode) -> u64 {
+    let event = if mode == DragMode::Keyboard {
+        TableEvent::KeyboardGripPressed { source, mode }
+    } else {
+        TableEvent::DragHandlePressed { source, mode }
+    };
+    let _ = app.update(Message::View(ViewEvent::Table(event)));
+    app.workspace
+        .table
+        .drag_presentation()
+        .expect("approved drag starts")
+        .session
+}
+
+#[test]
+fn workpackage_drag_atomically_commits_draft_and_selects_the_moved_row() {
+    let mut app = row_insertion_app();
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let target_code = HierarchyCode::parse("1.2").unwrap();
+    let source = package_id(&app, &source_code);
+    let target = package_id(&app, &target_code);
+    app.workspace.table.selected = Some(target_code.clone());
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        package_id: source,
+        attribute_id: attribute_id(&app, "Name"),
+        value: "Edited".into(),
+    })));
+
+    let session = start_workspace_drag(&mut app, source, DragMode::Pointer);
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::DragTargetEntered { session, target },
+    )));
+    let task = app.handle_event(
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        window::Id::unique(),
+    );
+
+    let moved = HierarchyCode::parse("1.2.1").unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(wbs.attribute(&moved, "Name"), Some("Edited"));
+    assert_eq!(
+        wbs.iter()
+            .find(|node| node.content.id() == source)
+            .unwrap()
+            .content
+            .hierarchy_code,
+        moved
+    );
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved));
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert!(app.workspace.table.drag_presentation().is_none());
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.project.can_undo());
+    assert_eq!(app.workspace.shell.menu.focused_target, None);
+    assert!(task.units() > 0);
+}
+
+#[test]
+fn failed_workpackage_drag_preserves_draft_project_dirty_and_prior_selection() {
+    for target_code in ["1", "missing"] {
+        let mut app = row_insertion_app();
+        let source_code = HierarchyCode::parse("1.1").unwrap();
+        let source = package_id(&app, &source_code);
+        let target = if target_code == "missing" {
+            crate::model::WorkPackageId::new()
+        } else {
+            package_id(&app, &HierarchyCode::parse(target_code).unwrap())
+        };
+        let prior_selection = Some(HierarchyCode::parse("1.2").unwrap());
+        app.workspace.table.selected = prior_selection.clone();
+        let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+            package_id: source,
+            attribute_id: attribute_id(&app, "Name"),
+            value: "Edited".into(),
+        })));
+        app.workspace.table.selected = prior_selection.clone();
+        let before = app.workspace.project.wbs.clone();
+        let dirty = app.workspace.native_file.dirty();
+
+        let session = start_workspace_drag(&mut app, source, DragMode::Keyboard);
+        let _ = app.update(Message::View(ViewEvent::Table(
+            TableEvent::DragTargetEntered { session, target },
+        )));
+        let _ = app.update(Message::View(ViewEvent::Table(TableEvent::DropDrag {
+            session,
+        })));
+
+        assert_eq!(app.workspace.project.wbs, before);
+        assert_eq!(
+            app.workspace
+                .value_editor
+                .draft
+                .as_ref()
+                .map(|draft| draft.value.as_str()),
+            Some("Edited")
+        );
+        assert_eq!(app.workspace.table.selected, prior_selection);
+        assert_eq!(app.workspace.native_file.dirty(), dirty);
+        assert!(app.workspace.table.drag_presentation().is_none());
+        assert!(!app.workspace.project.can_undo());
+        assert!(app.workspace.attribute_error.is_some());
+    }
+}
+
+#[test]
+fn invalid_inline_draft_rolls_back_move_and_is_not_closed() {
+    let mut app = row_insertion_app();
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let target_code = HierarchyCode::parse("1.2").unwrap();
+    let source = package_id(&app, &source_code);
+    let target = package_id(&app, &target_code);
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        package_id: source,
+        attribute_id: attribute_id(&app, "Name"),
+        value: "too long".into(),
+    })));
+    let before = app.workspace.project.wbs.clone();
+    app.workspace.table.selected = Some(target_code);
+
+    let session = start_workspace_drag(&mut app, source, DragMode::Keyboard);
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::DragTargetEntered { session, target },
+    )));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::DropDrag {
+        session,
+    })));
+
+    assert_eq!(app.workspace.project.wbs, before);
+    assert_eq!(
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
+        "too long"
+    );
+    assert!(app.workspace.attribute_error.is_some());
+    assert!(app.workspace.table.drag_presentation().is_none());
+}
+
+#[test]
+fn drag_start_guards_modals_import_menus_and_active_drag_suppresses_commands() {
+    let mut guarded = row_insertion_app();
+    let source = package_id(&guarded, &HierarchyCode::parse("1.1").unwrap());
+    guarded.workspace.shell.about_open = true;
+    let _ = guarded.update(Message::View(ViewEvent::Table(
+        TableEvent::DragHandlePressed {
+            source,
+            mode: DragMode::Pointer,
+        },
+    )));
+    assert!(guarded.workspace.table.drag_presentation().is_none());
+
+    for setup in 0..4 {
+        let mut blocked = row_insertion_app();
+        let source = package_id(&blocked, &HierarchyCode::parse("1.1").unwrap());
+        match setup {
+            0 => blocked.workspace.shell.attributes_open = true,
+            1 => blocked.workspace.shell.menu.open_menu = Some(MenuId::File),
+            2 => {
+                let _ = blocked.workspace.import.start();
+            }
+            3 => {
+                let _ = blocked
+                    .workspace
+                    .edit_package(HierarchyCode::parse("1.2").unwrap());
+            }
+            _ => unreachable!(),
+        }
+        let _ = blocked.update(Message::View(ViewEvent::Table(
+            TableEvent::DragHandlePressed {
+                source,
+                mode: DragMode::Pointer,
+            },
+        )));
+        assert!(
+            blocked.workspace.table.drag_presentation().is_none(),
+            "guard case {setup}"
+        );
+    }
+
+    let mut file_blocked = row_insertion_app();
+    let source = package_id(&file_blocked, &HierarchyCode::parse("1.1").unwrap());
+    let _ = file_blocked.update(Message::Workspace(workspace::Message::NativeFile(
+        workspace::native_file::Event::Open,
+    )));
+    assert!(file_blocked.workspace.native_file.is_active());
+    let _ = file_blocked.update(Message::View(ViewEvent::Table(
+        TableEvent::DragHandlePressed {
+            source,
+            mode: DragMode::Pointer,
+        },
+    )));
+    assert!(file_blocked.workspace.table.drag_presentation().is_none());
+
+    let mut app = row_insertion_app();
+    let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+    let target_code = HierarchyCode::parse("1.2").unwrap();
+    let target = package_id(&app, &target_code);
+    let session = start_workspace_drag(&mut app, source, DragMode::Pointer);
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::DragTargetEntered { session, target },
+    )));
+    let before = app.workspace.project.wbs.clone();
+
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: target,
+        attribute_id: attribute_id(&app, "Name"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::Action(Action::Execute(
+        CommandId::ToggleTree,
+    ))));
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Workspace(workspace::Message::OpenImport));
+
+    assert_eq!(app.workspace.project.wbs, before);
+    assert_eq!(app.workspace.shell.view_mode, ViewMode::Grid);
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert!(app.workspace.table.drag_presentation().is_some());
+}
+
+#[test]
+fn cursor_leave_focus_loss_and_keyboard_cancel_restore_pre_drag_state() {
+    for cancel in [
+        Event::Mouse(mouse::Event::CursorLeft),
+        Event::Window(iced::window::Event::Unfocused),
+    ] {
+        let mut app = row_insertion_app();
+        let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+        let prior = Some(HierarchyCode::parse("1.2").unwrap());
+        app.workspace.table.selected = prior.clone();
+        let _ = start_workspace_drag(&mut app, source, DragMode::Keyboard);
+
+        let _ = app.handle_event(cancel, window::Id::unique());
+
+        assert!(app.workspace.table.drag_presentation().is_none());
+        assert_eq!(app.workspace.table.selected, prior);
+        assert!(app.workspace.project.can_undo() == false);
+    }
+
+    let mut app = row_insertion_app();
+    let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+    let prior = Some(HierarchyCode::parse("1.2").unwrap());
+    app.workspace.table.selected = prior.clone();
+    let _ = start_workspace_drag(&mut app, source, DragMode::Keyboard);
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(app.workspace.table.drag_presentation().is_none());
+    assert_eq!(app.workspace.table.selected, prior);
+
+    let mut app = row_insertion_app();
+    let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+    let prior = Some(HierarchyCode::parse("1.2").unwrap());
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CellInput {
+        package_id: source,
+        attribute_id: attribute_id(&app, "Name"),
+        value: "Draft".into(),
+    })));
+    app.workspace.table.selected = prior.clone();
+    app.workspace.attribute_error = Some("Keep this validation feedback.".into());
+    let _ = start_workspace_drag(&mut app, source, DragMode::Pointer);
+    let _ = app.handle_event(
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        window::Id::unique(),
+    );
+    assert!(app.workspace.table.drag_presentation().is_none());
+    assert_eq!(app.workspace.table.selected, prior);
+    assert_eq!(
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
+        "Draft"
+    );
+    assert_eq!(
+        app.workspace.attribute_error.as_deref(),
+        Some("Keep this validation feedback.")
+    );
+    assert_eq!(app.workspace.shell.menu.focused_target, None);
+}
+
+#[test]
+fn keyboard_workpackage_drag_traverses_and_drops_through_app_routing() {
+    let mut app = row_insertion_app();
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let source = package_id(&app, &source_code);
+    app.workspace.table.selected = Some(HierarchyCode::parse("1.2").unwrap());
+    let _ = start_workspace_drag(&mut app, source, DragMode::Keyboard);
+
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+        keyboard::Modifiers::empty(),
+    );
+    let target = package_id(&app, &HierarchyCode::parse("1.2").unwrap());
+    assert_eq!(
+        app.workspace.table.drag_presentation().unwrap().target,
+        Some(target)
+    );
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+
+    assert!(app.workspace.table.drag_presentation().is_none());
+    assert_eq!(
+        app.workspace.table.selected,
+        Some(HierarchyCode::parse("1.2.1").unwrap())
+    );
+}
+
 #[test]
 fn final_non_root_inline_submit_atomically_saves_and_inserts_sibling_after() {
     let mut app = row_insertion_app();
@@ -2475,6 +2780,134 @@ fn sibling_insertion_round_trips_through_native_persistence() {
             document,
             "format {format:?}"
         );
+    }
+}
+
+#[test]
+fn moved_hierarchy_round_trips_through_native_persistence() {
+    use crate::app::workspace::native_file::{
+        DecodedDocument, Event as NativeFileEvent, SelectedFile,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{
+        NativeDocument, NativeFileFormat, decode, encode, validate_document,
+    };
+
+    let package = |code: &str, value: &str| {
+        crate::model::WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+    };
+    let wbs = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(package("1", "Root"))
+            .child(
+                tree_struct::NodeBuilder::new(package("1.1", "Source")).child(
+                    tree_struct::NodeBuilder::new(package("1.1.1", "Descendant")),
+                ),
+            )
+            .child(
+                tree_struct::NodeBuilder::new(package("1.2", "Target")).child(
+                    tree_struct::NodeBuilder::new(package("1.2.1", "Existing child")),
+                ),
+            )
+            .build(),
+        vec!["Name".into()],
+    )
+    .unwrap();
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let target_code = HierarchyCode::parse("1.2").unwrap();
+    let descendant_code = HierarchyCode::parse("1.1.1").unwrap();
+    let source = wbs.node(&source_code).unwrap().content.id();
+    let descendant = wbs.node(&descendant_code).unwrap().content.id();
+    let target = wbs.node(&target_code).unwrap().content.id();
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    app.workspace.import(wbs).unwrap();
+
+    let session = start_workspace_drag(&mut app, source, DragMode::Pointer);
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::DragTargetEntered { session, target },
+    )));
+    let task = app.handle_event(
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        window::Id::unique(),
+    );
+
+    let moved_code = HierarchyCode::parse("1.2.2").unwrap();
+    let moved_descendant_code = HierarchyCode::parse("1.2.2.1").unwrap();
+    let moved_wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert!(task.units() > 0);
+    assert_eq!(
+        moved_wbs
+            .node(&moved_code)
+            .expect("moved source is available at the appended code")
+            .content
+            .id(),
+        source
+    );
+    assert_eq!(
+        moved_wbs
+            .node(&moved_descendant_code)
+            .expect("moved descendant remains contiguous")
+            .content
+            .id(),
+        descendant
+    );
+    assert_eq!(moved_wbs.attribute(&moved_code, "Name"), Some("Source"));
+    assert_eq!(
+        moved_wbs.attribute(&moved_descendant_code, "Name"),
+        Some("Descendant")
+    );
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved_code));
+    assert!(app.workspace.native_file.dirty());
+
+    let expected = app.workspace.project.native_document();
+    for (format, extension) in [
+        (NativeFileFormat::Json, "json"),
+        (NativeFileFormat::Xml, "xml"),
+        (NativeFileFormat::Yaml, "yaml"),
+    ] {
+        let bytes = encode(format, &expected).unwrap();
+        let restored = validate_document(decode(format, &bytes).unwrap()).unwrap();
+        assert_eq!(
+            NativeDocument::snapshot(restored.definitions(), restored.wbs()),
+            expected,
+            "format {format:?}"
+        );
+
+        let mut reopened = App::new(|| {}, |_| {}, project::ProjectState::default());
+        let _ = reopened.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Open,
+        )));
+        let request = reopened.workspace.native_file.active_request().unwrap();
+        let path = PathBuf::from(format!("moved-hierarchy.{extension}"));
+        let _ = reopened.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::PickerCompleted(
+                request,
+                Ok(SelectedFile::new(bytes.clone(), path.clone(), format)),
+            ),
+        )));
+        let document = decode(format, &bytes).unwrap();
+        let _ = reopened.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Decoded(
+                request,
+                Ok(DecodedDocument {
+                    document,
+                    path,
+                    format,
+                }),
+            ),
+        )));
+
+        assert!(
+            reopened.workspace.native_file.error().is_none(),
+            "{format:?}: {:?}",
+            reopened.workspace.native_file.error()
+        );
+        assert_eq!(
+            reopened.workspace.project.native_document(),
+            expected,
+            "format {format:?}"
+        );
+        assert!(!reopened.workspace.native_file.dirty());
+        assert!(reopened.workspace.table.drag_presentation().is_none());
     }
 }
 
