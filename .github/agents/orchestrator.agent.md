@@ -369,6 +369,17 @@ manual scenario evidence in the existing feature artifacts.
 
 ## Commit and feature completion policy
 
+For the final completion/merge action, run:
+
+```bash
+bash .github/agents/orchestrator/scripts/complete-feature.sh --confirm-complete
+```
+
+The script is intentionally strict: it requires a clean feature branch, explicit
+completion confirmation, matching Complete evidence, feature commits ahead of
+`master`, and a clean `master` after merge. Use `--dry-run` to inspect readiness
+without switching or merging.
+
 - Commit after each completed action or independently reviewable stage.
 - Stage and commit only the files changed by that action; preserve unrelated
   worktree changes and do not amend existing commits unless explicitly asked.
