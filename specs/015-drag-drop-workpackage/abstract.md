@@ -6,7 +6,8 @@
 
 **Feature Branch**: `015-drag-drop-workpackage`
 
-**Status**: Planned
+**Status**: Implementation complete; automated feature checks pass, strict Clippy
+baseline remains blocked, and manual verification is pending
 
 **Spec**: [spec.md](./spec.md)
 
@@ -22,7 +23,7 @@ and persistence behavior.
 - [x] Specification clarified
 - [x] Plan created
 - [x] Tasks created
-- [ ] Implementation completed
+- [x] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
 
@@ -50,8 +51,14 @@ and persistence behavior.
 | Architecture | Stable package IDs, table-owned drag session, atomic domain reparent, project transaction, code-remap history, and existing persistence are defined. | pass |
 | Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [drag-move.md](./contracts/drag-move.md), and [quickstart.md](./quickstart.md) are complete. | pass |
 | Tasks created | [tasks.md](./tasks.md) defines 27 dependency-ordered test-first tasks for one P1 drag/reparent story. | pass |
+| Implementation completed | Domain/project/table/workspace implementation and focused regression coverage are present; no production source was changed during this verification pass. | pass |
+| Moved persistence | `moved_hierarchy_round_trips_through_native_persistence` routes a pointer move and reopens the exact stable-ID hierarchy through JSON, XML, and YAML. | pass |
+| Integration scenarios | Focused reparent/drag checks and full `cargo test` passed, with 443 unit/integration tests total. WASM check, rustdoc, final formatting, and diff checks passed. | pass |
+| Clippy baseline | Strict `cargo clippy --bin wbs-builder --tests -- -D warnings` failed on nine unrelated existing lints in untouched attribute-definition files. | blocked |
+| Manual verification | Native/browser grip hit area, cursor/target feedback, accessibility, scrolling, and runtime-console checks remain pending. | pending |
 
-**Next Gate**: Implement T001-T006 as the first domain/project transaction
-checkpoint.
+**Next Gate**: Clear or explicitly baseline the unrelated Clippy findings, then
+complete native and representative-browser manual verification.
 
-**Status**: Ready for Implementation
+**Status**: Ready for manual verification; Integration verified remains unchecked
+until the requested strict Clippy baseline is clear.

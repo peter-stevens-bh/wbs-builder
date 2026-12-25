@@ -2784,6 +2784,134 @@ fn sibling_insertion_round_trips_through_native_persistence() {
 }
 
 #[test]
+fn moved_hierarchy_round_trips_through_native_persistence() {
+    use crate::app::workspace::native_file::{
+        DecodedDocument, Event as NativeFileEvent, SelectedFile,
+    };
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::{
+        NativeDocument, NativeFileFormat, decode, encode, validate_document,
+    };
+
+    let package = |code: &str, value: &str| {
+        crate::model::WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+    };
+    let wbs = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(package("1", "Root"))
+            .child(
+                tree_struct::NodeBuilder::new(package("1.1", "Source")).child(
+                    tree_struct::NodeBuilder::new(package("1.1.1", "Descendant")),
+                ),
+            )
+            .child(
+                tree_struct::NodeBuilder::new(package("1.2", "Target")).child(
+                    tree_struct::NodeBuilder::new(package("1.2.1", "Existing child")),
+                ),
+            )
+            .build(),
+        vec!["Name".into()],
+    )
+    .unwrap();
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let target_code = HierarchyCode::parse("1.2").unwrap();
+    let descendant_code = HierarchyCode::parse("1.1.1").unwrap();
+    let source = wbs.node(&source_code).unwrap().content.id();
+    let descendant = wbs.node(&descendant_code).unwrap().content.id();
+    let target = wbs.node(&target_code).unwrap().content.id();
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    app.workspace.import(wbs).unwrap();
+
+    let session = start_workspace_drag(&mut app, source, DragMode::Pointer);
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::DragTargetEntered { session, target },
+    )));
+    let task = app.handle_event(
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        window::Id::unique(),
+    );
+
+    let moved_code = HierarchyCode::parse("1.2.2").unwrap();
+    let moved_descendant_code = HierarchyCode::parse("1.2.2.1").unwrap();
+    let moved_wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert!(task.units() > 0);
+    assert_eq!(
+        moved_wbs
+            .node(&moved_code)
+            .expect("moved source is available at the appended code")
+            .content
+            .id(),
+        source
+    );
+    assert_eq!(
+        moved_wbs
+            .node(&moved_descendant_code)
+            .expect("moved descendant remains contiguous")
+            .content
+            .id(),
+        descendant
+    );
+    assert_eq!(moved_wbs.attribute(&moved_code, "Name"), Some("Source"));
+    assert_eq!(
+        moved_wbs.attribute(&moved_descendant_code, "Name"),
+        Some("Descendant")
+    );
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved_code));
+    assert!(app.workspace.native_file.dirty());
+
+    let expected = app.workspace.project.native_document();
+    for (format, extension) in [
+        (NativeFileFormat::Json, "json"),
+        (NativeFileFormat::Xml, "xml"),
+        (NativeFileFormat::Yaml, "yaml"),
+    ] {
+        let bytes = encode(format, &expected).unwrap();
+        let restored = validate_document(decode(format, &bytes).unwrap()).unwrap();
+        assert_eq!(
+            NativeDocument::snapshot(restored.definitions(), restored.wbs()),
+            expected,
+            "format {format:?}"
+        );
+
+        let mut reopened = App::new(|| {}, |_| {}, project::ProjectState::default());
+        let _ = reopened.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Open,
+        )));
+        let request = reopened.workspace.native_file.active_request().unwrap();
+        let path = PathBuf::from(format!("moved-hierarchy.{extension}"));
+        let _ = reopened.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::PickerCompleted(
+                request,
+                Ok(SelectedFile::new(bytes.clone(), path.clone(), format)),
+            ),
+        )));
+        let document = decode(format, &bytes).unwrap();
+        let _ = reopened.update(Message::Workspace(workspace::Message::NativeFile(
+            NativeFileEvent::Decoded(
+                request,
+                Ok(DecodedDocument {
+                    document,
+                    path,
+                    format,
+                }),
+            ),
+        )));
+
+        assert!(
+            reopened.workspace.native_file.error().is_none(),
+            "{format:?}: {:?}",
+            reopened.workspace.native_file.error()
+        );
+        assert_eq!(
+            reopened.workspace.project.native_document(),
+            expected,
+            "format {format:?}"
+        );
+        assert!(!reopened.workspace.native_file.dirty());
+        assert!(reopened.workspace.table.drag_presentation().is_none());
+    }
+}
+
+#[test]
 fn root_row_menu_disables_sibling_actions_and_keyboard_skips_them() {
     let mut app = attribute_app();
     let root = app

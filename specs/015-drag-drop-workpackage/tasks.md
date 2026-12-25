@@ -93,17 +93,43 @@ draft, focus, dirty, and modal guarantees.
 
 ## Phase 6: Integration and Persistence
 
-- [ ] T020 [US1] Add moved-hierarchy round-trip tests through JSON, XML, and
+- [X] T020 [US1] Add moved-hierarchy round-trip tests through JSON, XML, and
   YAML in `src/app/tests.rs`
-- [ ] T021 [US1] Add regression tests for existing row menus, import/New/Open,
+- [X] T021 [US1] Add regression tests for existing row menus, import/New/Open,
   modal isolation, and stale actions in `src/app/tests.rs`
-- [ ] T022 [US1] Run focused domain/project/table/workspace drag tests.
-- [ ] T023 [US1] Run `cargo test`.
-- [ ] T024 [US1] Run `cargo check --target wasm32-unknown-unknown`.
-- [ ] T025 [US1] Run `cargo doc --no-deps --document-private-items`.
-- [ ] T026 [US1] Run `cargo fmt --all -- --check` and `git diff --check`.
-- [ ] T027 [US1] Create `featurespecs/015-review-summary.md` after automation
+- [X] T022 [US1] Run focused domain/project/table/workspace drag tests.
+- [X] T023 [US1] Run `cargo test`.
+- [X] T024 [US1] Run `cargo check --target wasm32-unknown-unknown`.
+- [X] T025 [US1] Run `cargo doc --no-deps --document-private-items`.
+- [X] T026 [US1] Run `cargo fmt --all -- --check` and `git diff --check`.
+- [X] T027 [US1] Create `featurespecs/015-review-summary.md` after automation
   with changed/preserved file summaries, checks, and pending manual scenarios.
+
+## Integration Evidence
+
+- T020: `moved_hierarchy_round_trips_through_native_persistence` routes a
+  pointer move through `App`, verifies appended subtree placement and stable
+  IDs/values, then exercises JSON, XML, and YAML encode, decode, validation,
+  and asynchronous Open completion.
+- T021: Existing focused regressions already cover row menus, import/New/Open,
+  modal isolation, and stale/reimported actions; no duplicate test was added.
+- T022: `cargo test --bin wbs-builder reparent` passed 5 tests and
+  `cargo test --bin wbs-builder drag` passed 10 tests. The new moved-hierarchy
+  persistence test also passed in isolation.
+- T023: `cargo test` passed 136 library, 305 binary, and 2 integration tests;
+  rustdoc tests contained no cases.
+- T024: `cargo check --target wasm32-unknown-unknown --bin wbs-builder` passed
+  with two unrelated dead-code warnings.
+- T025: `cargo doc --no-deps --document-private-items` passed.
+- T026: Final `cargo fmt --all -- --check` and `git diff --check` passed.
+- Additional native build check: `cargo check --bin wbs-builder` passed with
+  four unrelated dead-code warnings.
+- Additional strict Clippy baseline:
+  `cargo clippy --bin wbs-builder --tests -- -D warnings` is blocked by nine
+  pre-existing lints in untouched `attribute_definition.rs` and
+  `attribute_definition/text.rs`; no feature-file Clippy failure was reported.
+- Manual native/browser interaction remains pending and is recorded in
+  [the review summary](../../featurespecs/015-review-summary.md).
 
 ## Dependencies
 

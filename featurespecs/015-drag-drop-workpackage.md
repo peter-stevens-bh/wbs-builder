@@ -43,3 +43,18 @@ cycle prevention, native/browser interaction, and undo/persistence semantics.
 
 Approval: user approved proposed criteria and recommended defaults on
 2026-12-25.
+
+## Automated integration evidence
+
+- T020-T027 are recorded as complete in
+  [tasks.md](../specs/015-drag-drop-workpackage/tasks.md).
+- A moved source subtree was routed through the application pointer-release
+  path, then encoded, decoded, validated, and reopened through JSON, XML, and
+  YAML with stable IDs and values preserved.
+- Focused reparent and drag checks passed; full `cargo test` passed 136 library,
+  305 binary, and 2 integration tests. WASM check, private-item rustdoc, final
+  rustfmt check, and `git diff --check` passed.
+- The requested strict Clippy baseline remains blocked by nine unrelated
+  existing lints in untouched attribute-definition files.
+- Native/browser interaction and accessibility remain pending manual testing;
+  see [the review summary](./015-review-summary.md).
