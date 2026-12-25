@@ -115,6 +115,13 @@ pub(crate) trait WbsTable {
 impl WbsTable for State {
     fn update(&mut self, event: Event) -> Outcome {
         match event {
+            Event::SelectRow {
+                package_id,
+                focus_first_attribute,
+            } => Outcome::SelectRow {
+                package_id,
+                focus_first_attribute,
+            },
             Event::ContextMenu(ContextMenuEvent::Dismiss) => {
                 self.close_row_menu();
                 Outcome::Handled
@@ -475,6 +482,10 @@ impl State {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    SelectRow {
+        package_id: WorkPackageId,
+        focus_first_attribute: bool,
+    },
     StartColumnResize(usize),
     OpenRowMenu(WorkPackageId),
     OpenSelectedRowMenu,
@@ -529,6 +540,10 @@ pub(crate) enum Event {
 
 pub(crate) enum Outcome {
     Handled,
+    SelectRow {
+        package_id: WorkPackageId,
+        focus_first_attribute: bool,
+    },
     InsertRow(RowMenuAction),
     StartColumnResize(usize),
     OpenRowMenu(WorkPackageId),
@@ -751,7 +766,13 @@ fn hierarchy_code_cell(
         .clip(true)
         .padding([8, 12])
         .style(move |_| row_style(selected, drag));
-    let mut target = mouse_area(cell).on_right_press(Event::OpenRowMenu(package.id()));
+    let package_id = package.id();
+    let mut target = mouse_area(cell)
+        .on_press(Event::SelectRow {
+            package_id,
+            focus_first_attribute: true,
+        })
+        .on_right_press(Event::OpenRowMenu(package_id));
     if let Some(active) = active_drag {
         let id = package.id();
         target = target
@@ -1017,9 +1038,9 @@ fn attribute_cell(
             .width(Fill)
             .style(move |_| row_style(selected, drag));
         return mouse_area(cell)
-            .on_press(Event::EditAttribute {
+            .on_press(Event::SelectRow {
                 package_id: package.id(),
-                attribute_id: id,
+                focus_first_attribute: true,
             })
             .on_right_press(Event::OpenRowMenu(package.id()))
             .into();
@@ -1044,6 +1065,10 @@ fn attribute_cell(
                 .width(Fill)
                 .style(move |_| row_style(selected, drag)),
         )
+        .on_press(Event::SelectRow {
+            package_id,
+            focus_first_attribute: false,
+        })
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
     }
@@ -1065,6 +1090,10 @@ fn attribute_cell(
                 .width(Fill)
                 .style(move |_| row_style(selected, drag)),
         )
+        .on_press(Event::SelectRow {
+            package_id,
+            focus_first_attribute: false,
+        })
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
     }
