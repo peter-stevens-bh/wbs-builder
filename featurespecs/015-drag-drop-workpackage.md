@@ -1,0 +1,40 @@
+# 015 Drag/drop of selected workpackage
+
+## Approved scope
+
+Reorganize the WBS by dragging a non-root package onto another package. The
+drop target becomes the new parent and the moved package is appended as its
+last child. The moved package’s complete descendant subtree moves with it.
+
+## Acceptance criteria
+
+1. Dragging from the agreed hierarchy-cell/grip selects a movable non-root row
+   and keeps it visibly identified.
+2. A valid drop reparents the package, updates hierarchy codes, and preserves
+   package IDs and attribute values.
+3. Descendants remain attached to the moved package.
+4. Root can receive a drop but cannot be moved. Self, descendant, and other
+   invalid/cyclic targets cannot complete a drop.
+5. The moved package becomes the target's last child.
+6. Cancel, invalid drop, or move failure changes no hierarchy, values,
+   selection, or active draft.
+7. A valid active inline edit commits atomically with the move; an invalid
+   edit blocks the move and remains visible.
+8. The moved row remains selected, the document becomes dirty, Save/Open
+   persistence includes the result, and the structural move is not undoable;
+   earlier cell edits remain undoable with remapped hierarchy codes.
+
+## UX defaults
+
+- Dedicated drag affordance in the hierarchy-code area.
+- Root has no movable drag source.
+- Valid/invalid target feedback is visual and non-color-only.
+- Escape cancels.
+- Existing row selection, menus, resizing, modal isolation, and keyboard
+  behavior remain available outside active drag.
+
+Route: full Spec Kit because the feature adds hierarchy mutation, drag state,
+cycle prevention, native/browser interaction, and undo/persistence semantics.
+
+Approval: user approved proposed criteria and recommended defaults on
+2026-12-25.
