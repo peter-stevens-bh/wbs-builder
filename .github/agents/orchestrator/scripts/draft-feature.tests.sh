@@ -686,6 +686,473 @@ scenario_post_claim_write_failure() {
     assert_new_draft "$fixture" D002 "write-failure" "Abstract after failed write"
 }
 
+# Test-only CLI assumption: promotion is invoked as
+# bash draft-feature.sh --promote D001 (or the draft's basename).
+# The contract specifies references and outcomes, not an actual shell CLI.
+PROMOTE_STATUS=0
+PROMOTE_OUTPUT=""
+PROMOTE_PATH="$PATH"
+
+run_promotion() {
+    local fixture="$1" reference="$2"
+    assert_fixture_path "$fixture" || fail "Promotion fixture is not isolated."
+    [[ -f "$DRAFT_SCRIPT" ]] || fail "Missing draft command: $DRAFT_SCRIPT"
+    if PROMOTE_OUTPUT="$(cd -- "$fixture" && PATH="$PROMOTE_PATH" bash "$DRAFT_SCRIPT" --promote "$reference" 2>&1)"; then
+        PROMOTE_STATUS=0
+    else
+        PROMOTE_STATUS=$?
+    fi
+    PROMOTE_PATH="$PATH"
+}
+
+# Commit an issued draft so that both its parent and its original bytes are
+# independent of any later dirty-worktree changes.
+promotion_fixture() {
+    local fixture head
+    fixture="$(new_fixture "$1")" || return 1
+    mkdir -p "$fixture/featurespecs" || return 1
+    printf 'Draft bytes\r\nNo final newline: \303\251' >"$fixture/featurespecs/D001-sample-draft.md" || return 1
+    git -C "$fixture" add featurespecs/D001-sample-draft.md || return 1
+    git -C "$fixture" commit -q -m "Issue draft" || return 1
+    head="$(git -C "$fixture" rev-parse HEAD)" || return 1
+    git -C "$fixture" update-ref refs/drafts/issued/D001 "$head" || return 1
+    printf '%s\n' "$fixture"
+}
+
+expect_promotion_success() {
+    [[ "$PROMOTE_STATUS" -eq 0 ]] ||
+        fail "Expected promotion success, got status $PROMOTE_STATUS; output: $PROMOTE_OUTPUT"
+}
+
+expect_promotion_failure() {
+    [[ "$PROMOTE_STATUS" -ne 0 ]] ||
+        fail "Expected promotion failure, got success; output: $PROMOTE_OUTPUT"
+}
+
+assert_promotion_success() {
+    local fixture="$1" head="$2" issued="$3" expected="$4"
+    local number="${5:-001}" branch="${5:-001}-sample-draft"
+    expect_promotion_success
+    assert_branch "$fixture" "$branch" || fail "Incorrect promoted branch."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] ||
+        fail "Promoted branch did not start at the original HEAD."
+    [[ ! -e "$fixture/featurespecs/D001-sample-draft.md" ]] ||
+        fail "Promotion left the source draft in place."
+    assert_file_exists "$fixture/featurespecs/$branch.md"
+    assert_file_bytes "$expected" "$fixture/featurespecs/$branch.md" ||
+        fail "Promotion changed the draft bytes."
+    assert_issued_ref_target_unchanged "$fixture" D001 "$issued"
+    local required
+    for required in "$number" "$branch" D001-sample-draft.md "featurespecs/$branch.md"; do
+        assert_output_contains "$PROMOTE_OUTPUT" "$required" ||
+            fail "Promotion output omitted [$required]: $PROMOTE_OUTPUT"
+    done
+}
+
+scenario_promote_number() {
+    local fixture head issued expected
+    # Number resolution must preserve all bytes and the durable allocation.
+    fixture="$(promotion_fixture promote-number)" || fail "Could not set up promotion fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    issued="$(git -C "$fixture" rev-parse refs/drafts/issued/D001)"
+    expected="$TEMP/number-bytes"
+    cp "$fixture/featurespecs/D001-sample-draft.md" "$expected"
+    run_promotion "$fixture" D001
+    assert_promotion_success "$fixture" "$head" "$issued" "$expected"
+    git -C "$fixture" switch -q -c allocation-follow-up ||
+        fail "Could not switch to a separate branch for the allocation check."
+    run_create "$fixture" --short-name later-draft "Draft after promotion"
+    expect_create_success
+    assert_new_draft "$fixture" D002 later-draft "Draft after promotion"
+}
+
+scenario_promote_filename() {
+    local fixture head issued expected
+    # The basename reference resolves the same draft independently of DNNN.
+    fixture="$(promotion_fixture promote-filename)" || fail "Could not set up promotion fixture."
+    printf 'A different D001 draft\n' >"$fixture/featurespecs/D001-other-draft.md"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    issued="$(git -C "$fixture" rev-parse refs/drafts/issued/D001)"
+    expected="$TEMP/filename-bytes"
+    cp "$fixture/featurespecs/D001-sample-draft.md" "$expected"
+    run_promotion "$fixture" D001-sample-draft.md
+    assert_promotion_success "$fixture" "$head" "$issued" "$expected"
+    printf 'A different D001 draft\n' | cmp -s - "$fixture/featurespecs/D001-other-draft.md" ||
+        fail "Filename resolution changed the other draft."
+}
+
+scenario_promote_next_number() {
+    local fixture head issued expected
+    # Existing numbered feature input advances the feature identity.
+    fixture="$(promotion_fixture promote-next-number)" || fail "Could not set up promotion fixture."
+    printf 'Existing feature\n' >"$fixture/featurespecs/007-existing-feature.md"
+    git -C "$fixture" add featurespecs/007-existing-feature.md &&
+        git -C "$fixture" commit -q -m "Existing feature" || fail "Could not seed feature numbering."
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    issued="$(git -C "$fixture" rev-parse refs/drafts/issued/D001)"
+    expected="$TEMP/next-number-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$expected"
+    run_promotion "$fixture" D001
+    assert_promotion_success "$fixture" "$head" "$issued" "$expected" 008
+    printf 'Existing feature\n' | cmp -s - "$fixture/featurespecs/007-existing-feature.md" ||
+        fail "Promotion changed the existing feature."
+}
+
+# Check negative cases before checking their diagnostics: an unsupported
+# --promote currently creates another draft and must never count as a pass.
+assert_rejected_unchanged() {
+    local fixture="$1" head="$2" status="$3" refs="$4" bytes="$5"
+    expect_promotion_failure
+    assert_branch "$fixture" master || fail "Rejected promotion changed the branch."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] || fail "Rejected promotion changed HEAD."
+    [[ "$(git -C "$fixture" for-each-ref --format='%(refname) %(objectname)')" == "$refs" ]] ||
+        fail "Rejected promotion changed refs."
+    assert_worktree_status "$fixture" "$status" || fail "Rejected promotion changed the worktree."
+    assert_file_bytes "$bytes" "$fixture/featurespecs/D001-sample-draft.md" ||
+        fail "Rejected promotion changed the draft."
+}
+
+scenario_promote_missing() {
+    local fixture head status refs bytes reference="${1:-D999}"
+    # An unknown number cannot choose a different existing draft.
+    fixture="$(promotion_fixture "$SCENARIO")" || fail "Could not set up promotion fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    status="$(git -C "$fixture" status --porcelain=v1 --untracked-files=all)"
+    refs="$(git -C "$fixture" for-each-ref --format='%(refname) %(objectname)')"
+    bytes="$TEMP/missing-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$bytes"
+    run_promotion "$fixture" "$reference"
+    assert_rejected_unchanged "$fixture" "$head" "$status" "$refs" "$bytes"
+    grep -qiE 'not found|missing|no (matching|draft)' <<<"$PROMOTE_OUTPUT" ||
+        fail "Missing-reference diagnostic absent: $PROMOTE_OUTPUT"
+}
+
+scenario_promote_missing_filename() {
+    # An unknown filename must not resolve another file with that number.
+    scenario_promote_missing D001-missing-draft.md
+}
+
+scenario_promote_ambiguous() {
+    local fixture head status refs bytes other
+    # Two filenames with one number require an explicit filename instead.
+    fixture="$(promotion_fixture promote-ambiguous)" || fail "Could not set up promotion fixture."
+    other="$fixture/featurespecs/D001-other-draft.md"
+    printf 'Other draft\n' >"$other"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    status="$(git -C "$fixture" status --porcelain=v1 --untracked-files=all)"
+    refs="$(git -C "$fixture" for-each-ref --format='%(refname) %(objectname)')"
+    bytes="$TEMP/ambiguous-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$bytes"
+    run_promotion "$fixture" D001
+    assert_rejected_unchanged "$fixture" "$head" "$status" "$refs" "$bytes"
+    printf 'Other draft\n' | cmp -s - "$other" || fail "Ambiguous draft was changed."
+    grep -qiE 'ambigu|multiple|more than one' <<<"$PROMOTE_OUTPUT" ||
+        fail "Ambiguous-reference diagnostic absent: $PROMOTE_OUTPUT"
+}
+
+scenario_promote_dirty_non_master() {
+    local fixture head issued expected staged unstaged
+    # Staged, unstaged, and untracked work must survive a safe switch.
+    fixture="$(promotion_fixture promote-dirty)" || fail "Could not set up promotion fixture."
+    printf 'original\n' >"$fixture/tracked.txt"
+    git -C "$fixture" add tracked.txt && git -C "$fixture" commit -q -m "Tracked work" ||
+        fail "Could not commit tracked fixture work."
+    git -C "$fixture" switch -q -c working-branch || fail "Could not create source branch."
+    printf 'staged\n' >"$fixture/tracked.txt"
+    git -C "$fixture" add tracked.txt
+    printf 'unstaged\n' >>"$fixture/tracked.txt"
+    printf 'untracked user work\n' >"$fixture/notes.txt"
+    printf '\nDirty draft bytes\r\n' >>"$fixture/featurespecs/D001-sample-draft.md"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    issued="$(git -C "$fixture" rev-parse refs/drafts/issued/D001)"
+    staged="$(git -C "$fixture" diff --cached --binary -- tracked.txt)"
+    unstaged="$(git -C "$fixture" diff --binary -- tracked.txt)"
+    expected="$TEMP/dirty-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$expected"
+    run_promotion "$fixture" D001
+    assert_promotion_success "$fixture" "$head" "$issued" "$expected"
+    [[ "$(git -C "$fixture" diff --cached --binary -- tracked.txt)" == "$staged" ]] ||
+        fail "Promotion changed staged work."
+    [[ "$(git -C "$fixture" diff --binary -- tracked.txt)" == "$unstaged" ]] ||
+        fail "Promotion changed unstaged work."
+    printf 'untracked user work\n' | cmp -s - "$fixture/notes.txt" ||
+        fail "Promotion changed untracked work."
+}
+
+scenario_promote_branch_collision() {
+    local fixture head status refs bytes
+    # A branch collision is not feature-number evidence in the existing CLI.
+    fixture="$(promotion_fixture promote-branch-collision)" || fail "Could not set up promotion fixture."
+    git -C "$fixture" branch 001-sample-draft || fail "Could not create colliding branch."
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    status="$(git -C "$fixture" status --porcelain=v1 --untracked-files=all)"
+    refs="$(git -C "$fixture" for-each-ref --format='%(refname) %(objectname)')"
+    bytes="$TEMP/branch-collision-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$bytes"
+    run_promotion "$fixture" D001
+    assert_rejected_unchanged "$fixture" "$head" "$status" "$refs" "$bytes"
+    grep -qiE 'branch|exist|collision' <<<"$PROMOTE_OUTPUT" ||
+        fail "Branch collision was not explained: $PROMOTE_OUTPUT"
+}
+
+# Wrap only Git's branch-creating switch, delegate every other command, and
+# leave a marker proving the intended fault was actually reached. These shims
+# and all files they touch live inside the isolated temporary directory.
+make_switch_shim() {
+    local mode="$1" dir="$TEMP/shim-$1" real_git
+    real_git="$(command -v git)" || fail "Could not locate Git."
+    mkdir -p "$dir"
+    printf '%s\n' \
+        '#!/usr/bin/env bash' \
+        'if [[ "${1:-}" == switch && "${2:-}" == -c ]]; then' \
+        '  printf reached >"$INJECT_MARKER"' \
+        '  case "$INJECT_MODE" in' \
+        '    refuse) echo "error: Your local changes would be overwritten by checkout" >&2; exit 1 ;;' \
+        '    target) printf "concurrent user file\n" >"$INJECT_TARGET" ;;' \
+        '  esac' \
+        '  "$REAL_GIT" "$@" || exit $?' \
+        '  if [[ "$INJECT_MODE" == rename-failure ]]; then' \
+        '    mkdir "$INJECT_TARGET" || exit 1' \
+        '    printf "concurrent user work\n" >"$INJECT_TARGET/keep.txt"' \
+        '  fi' \
+        '  exit 0' \
+        'fi' \
+        'exec "$REAL_GIT" "$@"' >"$dir/git"
+    chmod +x "$dir/git"
+    export REAL_GIT="$real_git" INJECT_MODE="$mode"
+    export INJECT_MARKER="$TEMP/marker-$mode"
+    PROMOTE_PATH="$dir:$PATH"
+}
+
+verify_switch_shim() {
+    local mode="$1" fixture result output marker="$INJECT_MARKER" target="${INJECT_TARGET:-}"
+    # Prove the fault works against a disposable control repository first;
+    # a missing marker in the actual scenario then means promotion never tried.
+    fixture="$(new_fixture "shim-control-$mode")" || fail "Could not set up injection control."
+    export INJECT_MARKER="$TEMP/control-marker-$mode" INJECT_TARGET="$fixture/target"
+    if output="$(cd "$fixture" && PATH="$PROMOTE_PATH" git switch -c shim-probe 2>&1)"; then
+        result=0
+    else
+        result=$?
+    fi
+    [[ -f "$INJECT_MARKER" ]] || fail "Broken Git fault injection: shim was not called."
+    case "$mode" in
+        refuse)
+            [[ "$result" -ne 0 && "$output" == *"would be overwritten"* ]] ||
+                fail "Broken Git refusal injection: status $result; output: $output"
+            assert_branch "$fixture" master || fail "Refusal control unexpectedly switched branches."
+            ;;
+        target)
+            [[ "$result" -eq 0 ]] || fail "Broken target injection: $output"
+            assert_branch "$fixture" shim-probe || fail "Target control did not switch."
+            printf 'concurrent user file\n' | cmp -s - "$INJECT_TARGET" ||
+                fail "Broken target collision injection."
+            ;;
+        rename-failure)
+            [[ "$result" -eq 0 ]] || fail "Broken post-switch injection: $output"
+            assert_branch "$fixture" shim-probe || fail "Post-switch control did not switch."
+            printf 'concurrent user work\n' | cmp -s - "$INJECT_TARGET/keep.txt" ||
+                fail "Broken post-switch failure injection."
+            ;;
+    esac
+    export INJECT_MARKER="$marker" INJECT_TARGET="$target"
+}
+
+scenario_promote_git_refusal() {
+    local fixture head status refs bytes
+    # Faithfully inject Git's refusal without risking any real worktree.
+    fixture="$(promotion_fixture promote-refusal)" || fail "Could not set up promotion fixture."
+    printf 'user work\n' >"$fixture/notes.txt"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    status="$(git -C "$fixture" status --porcelain=v1 --untracked-files=all)"
+    refs="$(git -C "$fixture" for-each-ref --format='%(refname) %(objectname)')"
+    bytes="$TEMP/refusal-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$bytes"
+    make_switch_shim refuse
+    verify_switch_shim refuse
+    run_promotion "$fixture" D001
+    [[ -f "$INJECT_MARKER" ]] || fail "Promotion never attempted Git switch; status $PROMOTE_STATUS; output: $PROMOTE_OUTPUT"
+    assert_rejected_unchanged "$fixture" "$head" "$status" "$refs" "$bytes"
+    printf 'user work\n' | cmp -s - "$fixture/notes.txt" || fail "Git refusal changed user work."
+    grep -qiE 'overwrit|switch|checkout' <<<"$PROMOTE_OUTPUT" ||
+        fail "Git refusal was not explained: $PROMOTE_OUTPUT"
+}
+
+scenario_promote_target_collision() {
+    local fixture head bytes
+    # Another process creates the selected target just as Git is invoked.
+    fixture="$(promotion_fixture promote-target-collision)" || fail "Could not set up promotion fixture."
+    printf 'untouched user work\n' >"$fixture/notes.txt"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    bytes="$TEMP/target-collision-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$bytes"
+    export INJECT_TARGET="$fixture/featurespecs/001-sample-draft.md"
+    make_switch_shim target
+    verify_switch_shim target
+    run_promotion "$fixture" D001
+    [[ -f "$INJECT_MARKER" ]] || fail "Promotion never reached the target-collision injection; status $PROMOTE_STATUS; output: $PROMOTE_OUTPUT"
+    expect_promotion_failure
+    printf 'concurrent user file\n' | cmp -s - "$INJECT_TARGET" || fail "Promotion overwrote the colliding target."
+    assert_file_bytes "$bytes" "$fixture/featurespecs/D001-sample-draft.md" ||
+        fail "Target collision lost or changed the source draft."
+    printf 'untouched user work\n' | cmp -s - "$fixture/notes.txt" || fail "Target collision changed user work."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] || fail "Target collision changed HEAD."
+    assert_issued_ref_target_unchanged "$fixture" D001 "$head"
+    grep -qiE 'exist|collision|clobber' <<<"$PROMOTE_OUTPUT" ||
+        fail "Target collision was not explained: $PROMOTE_OUTPUT"
+}
+
+scenario_promote_post_switch_failure() {
+    local fixture head bytes
+    # Inject a destination directory after a real successful Git switch.
+    fixture="$(promotion_fixture promote-post-switch)" || fail "Could not set up promotion fixture."
+    printf 'untouched user work\n' >"$fixture/notes.txt"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    bytes="$TEMP/post-switch-bytes"; cp "$fixture/featurespecs/D001-sample-draft.md" "$bytes"
+    export INJECT_TARGET="$fixture/featurespecs/001-sample-draft.md"
+    make_switch_shim rename-failure
+    verify_switch_shim rename-failure
+    run_promotion "$fixture" D001
+    [[ -f "$INJECT_MARKER" ]] || fail "Promotion never reached the post-switch injection; status $PROMOTE_STATUS; output: $PROMOTE_OUTPUT"
+    expect_promotion_failure
+    assert_branch "$fixture" 001-sample-draft || fail "Partial failure did not retain the created branch."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] || fail "Partial failure changed HEAD."
+    assert_file_bytes "$bytes" "$fixture/featurespecs/D001-sample-draft.md" ||
+        fail "Partial failure lost or changed the draft."
+    printf 'untouched user work\n' | cmp -s - "$fixture/notes.txt" || fail "Partial failure changed user work."
+    printf 'concurrent user work\n' | cmp -s - "$INJECT_TARGET/keep.txt" || fail "Partial failure overwrote the blocker."
+    [[ ! -e "$INJECT_TARGET/D001-sample-draft.md" ]] || fail "Draft was moved inside the blocking directory."
+    assert_issued_ref_target_unchanged "$fixture" D001 "$head"
+    assert_worktree_status "$fixture" $'?? featurespecs/001-sample-draft.md/keep.txt\n?? notes.txt' ||
+        fail "Partial failure changed other work."
+    for required in 001-sample-draft D001-sample-draft.md featurespecs/001-sample-draft.md; do
+        assert_output_contains "$PROMOTE_OUTPUT" "$required" ||
+            fail "Recovery output omitted [$required]: $PROMOTE_OUTPUT"
+    done
+    grep -qiE 'recover|manual|resolve' <<<"$PROMOTE_OUTPUT" ||
+        fail "Partial failure did not report recovery steps: $PROMOTE_OUTPUT"
+    grep -qiE 'exist|collision|directory|clobber|rename' <<<"$PROMOTE_OUTPUT" ||
+        fail "Partial failure did not explain the rename failure: $PROMOTE_OUTPUT"
+    grep -qiE 'git switch|git checkout|(^|[[:space:]])mv[[:space:]]' <<<"$PROMOTE_OUTPUT" ||
+        fail "Partial failure did not provide a recovery command: $PROMOTE_OUTPUT"
+}
+
+scenario_promote_source_replacement() {
+    local fixture head issued shim real_rm
+    # Arrange a replacement exactly when promotion attempts to remove the source.
+    fixture="$(promotion_fixture promote-source-replacement)" || fail "Could not set up promotion fixture."
+    assert_fixture_path "$fixture" || fail "Replacement fixture is not isolated."
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    issued="$(git -C "$fixture" rev-parse refs/drafts/issued/D001)"
+    cp -- "$fixture/featurespecs/D001-sample-draft.md" "$fixture/original-bytes"
+    real_rm="$(command -v rm)" || fail "Could not locate rm."
+    shim="$fixture/race-bin"
+    mkdir -- "$shim"
+    printf '%s\n' \
+        '#!/usr/bin/env bash' \
+        'set -euo pipefail' \
+        '[[ "$(pwd -P)" == "$RACE_FIXTURE" && "$#" -eq 2 && "$1" == -- && "$2" == featurespecs/D001-sample-draft.md ]] || { echo "Unexpected rm invocation" >&2; exit 1; }' \
+        '[[ ! -L featurespecs && -d featurespecs && ! -L "$2" && -f "$2" && "$2" -ef featurespecs/001-sample-draft.md && ! -e original-draft && ! -L original-draft && ! -e race-reached && ! -L race-reached ]] || { echo "Unsafe race setup" >&2; exit 1; }' \
+        'mv -- "$2" original-draft' \
+        'printf "concurrent user content\n" >"$2"' \
+        'printf reached >race-reached' \
+        'exec "$RACE_REAL_RM" "$@"' >"$shim/rm"
+    chmod +x "$shim/rm"
+    export RACE_FIXTURE="$fixture" RACE_REAL_RM="$real_rm"
+    PROMOTE_PATH="$shim:$PATH"
+
+    # Act: the shim preserves the original, installs distinct work, and delegates.
+    run_promotion "$fixture" D001
+
+    # Assert the injection was reached, both versions survive, and recovery is honest.
+    [[ -f "$fixture/race-reached" ]] ||
+        fail "Source replacement injection was not reached; status $PROMOTE_STATUS; output: $PROMOTE_OUTPUT"
+    assert_file_bytes "$fixture/original-bytes" "$fixture/original-draft" ||
+        fail "Source replacement injection did not preserve the original draft."
+    assert_file_bytes "$fixture/original-bytes" "$fixture/featurespecs/001-sample-draft.md" ||
+        fail "Source replacement lost or changed the promoted target."
+    printf 'concurrent user content\n' | cmp -s - "$fixture/featurespecs/D001-sample-draft.md" ||
+        fail "Concurrent source replacement was deleted or overwritten; status $PROMOTE_STATUS; output: $PROMOTE_OUTPUT"
+    expect_promotion_failure
+    assert_branch "$fixture" 001-sample-draft || fail "Replacement failure did not retain the created branch."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] || fail "Replacement failure changed HEAD."
+    assert_issued_ref_target_unchanged "$fixture" D001 "$issued"
+    for required in 001-sample-draft D001-sample-draft.md featurespecs/001-sample-draft.md; do
+        assert_output_contains "$PROMOTE_OUTPUT" "$required" ||
+            fail "Replacement recovery output omitted [$required]: $PROMOTE_OUTPUT"
+    done
+    grep -qiE 'recover|manual|resolve' <<<"$PROMOTE_OUTPUT" ||
+        fail "Replacement failure did not report recovery steps: $PROMOTE_OUTPUT"
+    grep -qiE 'chang|replac|remov' <<<"$PROMOTE_OUTPUT" ||
+        fail "Replacement failure did not explain the source conflict: $PROMOTE_OUTPUT"
+    grep -qiE 'git switch|git checkout|(^|[[:space:]])mv[[:space:]]' <<<"$PROMOTE_OUTPUT" ||
+        fail "Replacement failure did not provide a recovery command: $PROMOTE_OUTPUT"
+}
+
+scenario_promote_unproven_fail_closed() {
+    local fixture head refs status staged shim command
+    # Arrange a valid promotion with existing staged, unstaged, and untracked work.
+    # No platform or filesystem has yet proved concurrent replacement protection.
+    fixture="$(promotion_fixture promote-unproven-fail-closed)" || fail "Could not set up promotion fixture."
+    printf 'original\n' >"$fixture/tracked.txt"
+    git -C "$fixture" add tracked.txt && git -C "$fixture" commit -q -m "Tracked work" ||
+        fail "Could not commit tracked fixture work."
+    git -C "$fixture" switch -q -c working-branch || fail "Could not create working branch."
+    printf 'staged\r\n' >"$fixture/tracked.txt"
+    git -C "$fixture" add tracked.txt || fail "Could not stage user work."
+    printf 'unstaged without newline' >>"$fixture/tracked.txt"
+    printf 'untracked user work\r\n' >"$fixture/notes.txt"
+    printf '\nDirty draft bytes\r\n' >>"$fixture/featurespecs/D001-sample-draft.md"
+    cp -- "$fixture/featurespecs/D001-sample-draft.md" "$TEMP/fail-closed-draft"
+    cp -- "$fixture/tracked.txt" "$TEMP/fail-closed-tracked"
+    cp -- "$fixture/notes.txt" "$TEMP/fail-closed-notes"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    refs="$(git -C "$fixture" for-each-ref --format='%(refname) %(objectname)')"
+    status="$(git -C "$fixture" status --porcelain=v1 --untracked-files=all)"
+    staged="$(git -C "$fixture" rev-parse :tracked.txt)"
+
+    # Observe the current shell command paths without preventing their execution.
+    # This catches a switch or source removal even if a later rollback hides it.
+    shim="$TEMP/fail-closed-shim"
+    mkdir -- "$shim"
+    export FAIL_CLOSED_LOG="$TEMP/fail-closed-operations"
+    export FAIL_CLOSED_GIT="$(command -v git)"
+    export FAIL_CLOSED_RM="$(command -v rm)"
+    export FAIL_CLOSED_MV="$(command -v mv)"
+    export FAIL_CLOSED_UNLINK="$(command -v unlink)"
+    printf '%s\n' \
+        '#!/usr/bin/env bash' \
+        'case "${1:-}" in switch|checkout|update-ref|branch) printf "git %s\n" "$*" >>"$FAIL_CLOSED_LOG" ;; esac' \
+        'exec "$FAIL_CLOSED_GIT" "$@"' >"$shim/git"
+    for command in rm mv unlink; do
+        printf '%s\n' \
+            '#!/usr/bin/env bash' \
+            'for arg in "$@"; do' \
+            '  case "$arg" in */D001-sample-draft.md) printf "%s %s\n" "${0##*/}" "$*" >>"$FAIL_CLOSED_LOG"; break ;; esac' \
+            'done' \
+            'case "${0##*/}" in rm) exec "$FAIL_CLOSED_RM" "$@" ;; mv) exec "$FAIL_CLOSED_MV" "$@" ;; unlink) exec "$FAIL_CLOSED_UNLINK" "$@" ;; esac' >"$shim/$command"
+        chmod +x "$shim/$command"
+    done
+    chmod +x "$shim/git"
+    PROMOTE_PATH="$shim:$PATH"
+
+    # Act: an otherwise valid promotion must fail before any mutation.
+    run_promotion "$fixture" D001
+
+    # Assert failure explains the unavailable protection and leaves all work intact.
+    expect_promotion_failure
+    grep -qiE 'concurren|replac' <<<"$PROMOTE_OUTPUT" &&
+        grep -qiE 'unavailable|unproven|not (proven|available|supported)|cannot (prove|guarantee)|unable to (prove|guarantee)' <<<"$PROMOTE_OUTPUT" ||
+        fail "Failure did not explain unavailable proven concurrency protection: $PROMOTE_OUTPUT"
+    [[ ! -e "$FAIL_CLOSED_LOG" ]] ||
+        fail "Promotion attempted a branch/ref change or source removal before failing."
+    assert_branch "$fixture" working-branch || fail "Fail-closed promotion changed the branch."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] || fail "Fail-closed promotion changed HEAD."
+    [[ "$(git -C "$fixture" for-each-ref --format='%(refname) %(objectname)')" == "$refs" ]] ||
+        fail "Fail-closed promotion changed refs."
+    assert_worktree_status "$fixture" "$status" || fail "Fail-closed promotion changed the worktree."
+    [[ "$(git -C "$fixture" rev-parse :tracked.txt)" == "$staged" ]] || fail "Staged work changed."
+    assert_file_bytes "$TEMP/fail-closed-draft" "$fixture/featurespecs/D001-sample-draft.md" ||
+        fail "Fail-closed promotion changed or removed the draft."
+    assert_file_bytes "$TEMP/fail-closed-tracked" "$fixture/tracked.txt" || fail "Tracked user work changed."
+    assert_file_bytes "$TEMP/fail-closed-notes" "$fixture/notes.txt" || fail "Untracked user work changed."
+    [[ ! -e "$fixture/featurespecs/001-sample-draft.md" && ! -L "$fixture/featurespecs/001-sample-draft.md" ]] ||
+        fail "Fail-closed promotion created the target."
+}
+
 declare -A SCENARIOS=(
     [create-success]=scenario_create_success
     [create-phrase-instructions]=scenario_create_phrase_instructions
@@ -709,6 +1176,19 @@ declare -A SCENARIOS=(
     [ref-collision]=scenario_ref_collision
     [filename-collision]=scenario_filename_collision
     [post-claim-write-failure]=scenario_post_claim_write_failure
+    [promote-number]=scenario_promote_number
+    [promote-filename]=scenario_promote_filename
+    [promote-next-number]=scenario_promote_next_number
+    [promote-missing]=scenario_promote_missing
+    [promote-missing-filename]=scenario_promote_missing_filename
+    [promote-ambiguous]=scenario_promote_ambiguous
+    [promote-dirty-non-master]=scenario_promote_dirty_non_master
+    [promote-branch-collision]=scenario_promote_branch_collision
+    [promote-git-refusal]=scenario_promote_git_refusal
+    [promote-target-collision]=scenario_promote_target_collision
+    [promote-post-switch-failure]=scenario_promote_post_switch_failure
+    [promote-source-replacement]=scenario_promote_source_replacement
+    [promote-unproven-fail-closed]=scenario_promote_unproven_fail_closed
 )
 
 # Windows sort may emit CRLF even when its input uses LF.

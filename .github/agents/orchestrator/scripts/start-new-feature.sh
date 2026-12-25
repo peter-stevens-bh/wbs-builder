@@ -4,17 +4,29 @@ set -euo pipefail
 
 usage() {
     echo "Usage: $0 [--short-name <2-4-word-name>] <feature abstract>" >&2
+    echo "       $0 --draft <DNNN|DNNN-short-name.md>" >&2
     exit 1
 }
 
 SHORT_NAME=""
 ARGS=()
+DRAFT_REFERENCE=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --short-name)
             [ "$#" -ge 2 ] || usage
             SHORT_NAME="$2"
             shift 2
+            ;;
+        --draft)
+            [ "$#" -ge 2 ] || usage
+            DRAFT_REFERENCE="$2"
+            shift 2
+            ;;
+        D[0-9][0-9][0-9]|D[0-9][0-9][0-9]-*.md)
+            [ -z "$DRAFT_REFERENCE" ] || usage
+            DRAFT_REFERENCE="$1"
+            shift
             ;;
         --help|-h)
             usage
@@ -25,6 +37,10 @@ while [ "$#" -gt 0 ]; do
             ;;
     esac
 done
+
+if [ -n "$DRAFT_REFERENCE" ]; then
+    exec bash "$(dirname -- "$0")/draft-feature.sh" --promote "$DRAFT_REFERENCE"
+fi
 
 DESCRIPTION="${ARGS[*]}"
 [ -n "${DESCRIPTION//[[:space:]]/}" ] || usage

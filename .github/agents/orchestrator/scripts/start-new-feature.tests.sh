@@ -113,17 +113,50 @@ scenario_wrong_branch() {
     assert test ! -e "$fixture/featurespecs/001-wrong-branch.md"
 }
 
+scenario_draft_reference_routing() {
+    local fixture head status draft
+    fixture="$(new_fixture draft-reference)"
+    git -C "$fixture" switch -q -c working-branch
+    mkdir -p "$fixture/featurespecs"
+    draft="$fixture/featurespecs/D001-routing-draft.md"
+    printf 'Routing draft bytes\r\n' >"$draft"
+    head="$(git -C "$fixture" rev-parse HEAD)"
+    status="$(git -C "$fixture" status --porcelain=v1 --untracked-files=all)"
+
+    if (
+        cd "$fixture"
+        bash "$SCRIPT_DIR/start-new-feature.sh" --draft D001
+    ) >/dev/null 2>&1; then
+        echo "Draft promotion unexpectedly succeeded on unproven protection." >&2
+        exit 1
+    fi
+
+    assert test "$(git -C "$fixture" branch --show-current)" = "working-branch"
+    assert test "$(git -C "$fixture" rev-parse HEAD)" = "$head"
+    assert test "$(git -C "$fixture" status --porcelain=v1 --untracked-files=all)" = "$status"
+    assert test "$(cat "$draft")" = "Routing draft bytes"
+
+    if (
+        cd "$fixture"
+        bash "$SCRIPT_DIR/start-new-feature.sh" D001-routing-draft.md
+    ) >/dev/null 2>&1; then
+        echo "Filename draft promotion unexpectedly succeeded on unproven protection." >&2
+        exit 1
+    fi
+    assert test "$(git -C "$fixture" branch --show-current)" = "working-branch"
+}
+
 if [[ "$#" -gt 1 ]]; then
     echo "Usage: $0 [--list|scenario-name]" >&2
     exit 2
 fi
 if [[ "${1:-}" == "--list" ]]; then
-    printf '%s\n' clean-master sequential dirty wrong-branch
+    printf '%s\n' clean-master sequential dirty wrong-branch draft-reference-routing
     exit 0
 fi
 scenarios=("${1:-clean-master}")
 if [[ "$#" -eq 0 ]]; then
-    scenarios=(clean-master sequential dirty wrong-branch)
+    scenarios=(clean-master sequential dirty wrong-branch draft-reference-routing)
 fi
 for scenario in "${scenarios[@]}"; do
     case "$scenario" in
@@ -131,6 +164,7 @@ for scenario in "${scenarios[@]}"; do
         sequential) scenario_sequential ;;
         dirty) scenario_dirty ;;
         wrong-branch) scenario_wrong_branch ;;
+        draft-reference-routing) scenario_draft_reference_routing ;;
         *) echo "Unknown scenario: $scenario" >&2; exit 2 ;;
     esac
     printf 'PASS [%s]\n' "$scenario"

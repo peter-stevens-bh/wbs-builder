@@ -116,6 +116,19 @@ Before triage or ordinary new-feature initiation, handle the exact phrase
 
 For all other requests, first apply `workflow-triage`.
 
+To promote an existing draft, route the reference directly to the promotion
+entry point:
+
+```bash
+bash .github/agents/orchestrator/scripts/start-new-feature.sh --draft DNNN
+bash .github/agents/orchestrator/scripts/start-new-feature.sh DNNN-short-name.md
+```
+
+Promotion may start from the current branch and dirty worktree when Git permits
+it. The command must preserve the existing draft and existing work on every
+failure. A platform or filesystem for which concurrent replacement protection
+is unproven must fail closed before switching branches or removing the source.
+
 - For the lightweight route, confirm one bounded step, direct skill coverage,
   explicit acceptance criteria, and no material unresolved decision. Preserve
   TDD, review, integration, and applicable manual verification gates.

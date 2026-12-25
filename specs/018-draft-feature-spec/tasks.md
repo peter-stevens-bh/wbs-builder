@@ -56,14 +56,14 @@ separate repositories; verify branch parent, filename, and byte identity.
 
 ### Implementation
 
-- [ ] T012 [US2] Implement exact draft reference resolution and existing feature identity/collision preflight in `.github/agents/orchestrator/scripts/draft-feature.sh`; implement [data-model.md](./data-model.md) `Promoted feature.feature_number`, `Promoted feature.branch_name`, and `Promoted feature.feature_filename`.
+- [X] T012 [US2] Implement exact draft reference resolution and existing feature identity/collision preflight in `.github/agents/orchestrator/scripts/draft-feature.sh`; implement [data-model.md](./data-model.md) `Promoted feature.feature_number`, `Promoted feature.branch_name`, and `Promoted feature.feature_filename`.
 - [ ] T013 [US2] Implement safe Git branch creation, byte-preserving no-clobber promotion, and partial-failure recovery output in `.github/agents/orchestrator/scripts/draft-feature.sh`, without force, cleanup, rollback, or overwriting work.
-- [ ] T014 [US2] Route explicit draft references through `.github/agents/orchestrator/scripts/start-new-feature.sh` and `.github/agents/orchestrator.agent.md`, leaving the existing no-draft route and its safeguards intact.
+- [X] T014 [US2] Route explicit draft references through `.github/agents/orchestrator/scripts/start-new-feature.sh` and `.github/agents/orchestrator.agent.md`, leaving the existing no-draft route and its safeguards intact.
 - [ ] T015 [US2] Run promotion and no-draft regression fixtures in `.github/agents/orchestrator/scripts/draft-feature.tests.sh`, `.github/agents/orchestrator/scripts/start-new-feature.tests.sh`, and `.github/skills/speckit-specify/scripts/initialize-feature.tests.ps1`; record actual AC-4–AC-8 results in `specs/018-draft-feature-spec/abstract.md`.
 
 ## Phase 5: Polish and cross-cutting verification
 
-- [ ] T016 Document invocation, repository-local allocation limitations, failure recovery, and preserved non-draft safeguards in `.github/agents/orchestrator.agent.md` and `specs/018-draft-feature-spec/quickstart.md`.
+- [X] T016 Document invocation, repository-local allocation limitations, failure recovery, and preserved non-draft safeguards in `.github/agents/orchestrator.agent.md` and `specs/018-draft-feature-spec/quickstart.md`.
 - [ ] T017 Execute all applicable scenarios in `specs/018-draft-feature-spec/quickstart.md`, the prerequisite check, and `git diff --check`; record pass, fail, blocked, or not applicable with reasons in `specs/018-draft-feature-spec/abstract.md`.
 - [ ] T018 Obtain integration verification and record required manual scenarios and their actual outcomes in `specs/018-draft-feature-spec/abstract.md`; do not mark unperformed human or environment-dependent checks as passed.
 - [ ] T019 After required automation passes, prepare a changed-file and check summary for human review in `specs/018-draft-feature-spec/abstract.md`; leave human review pending until actually performed.

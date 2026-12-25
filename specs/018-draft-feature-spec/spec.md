@@ -8,9 +8,9 @@
 
 **Created**: 2026-12-25
 
-**Status**: Requirements agreed; clarification not yet completed
+**Status**: Requirements agreed; specification clarified
 
-**Input**: Approved scope provided in the user's resume request; the provisional
+**Input**: Scope approved by the user; the provisional
 [numbered feature input](../../featurespecs/018-draft-feature-spec.md) is empty.
 
 ## Outcome
@@ -65,11 +65,11 @@ renamed file, and preserved contents.
 
 - Previously issued draft numbers, including numbers of promoted drafts, must
   not be reused.
+- Numbers remain unique across unmerged branches in the same repository.
 - The three-digit range may be exhausted.
 - A draft promotion may be requested from any branch with a dirty worktree.
 - Git may be unable to switch safely without overwriting existing work.
-- The unanswered details listed under Open assumptions require clarification
-  rather than invented approval.
+- A promotion may fail after the feature branch has been created.
 
 ## Acceptance criteria
 
@@ -126,6 +126,13 @@ safely,
 any-branch and dirty-worktree decision does not change current initialization
 safeguards.
 
+### AC-8: Resolve draft references and preserve work on failure
+
+**Given** a draft identified by its `DNNN` number or filename,
+**When** promotion fails after the feature branch has been created,
+**Then** the draft is preserved and the failure reports recovery steps.
+Existing files and work must not be overwritten on a collision or failure.
+
 ## Requirements
 
 ### Functional Requirements
@@ -142,6 +149,13 @@ safeguards.
   without overwriting existing work if Git cannot switch safely (AC-5–AC-6).
 - **FR-005**: Preserve existing non-draft feature-start behavior and current
   initialization safeguards (AC-7).
+- **FR-006**: Include Abstract, User story, Acceptance criteria, and Open
+  questions sections in the draft; use placeholders for unspecified details.
+- **FR-007**: Keep issued draft numbers unique across unmerged branches within
+  the same repository (AC-2).
+- **FR-008**: Accept a draft number or filename as a reference. If promotion
+  fails after branch creation, preserve the draft and report recovery steps;
+  never overwrite existing work on a collision or failure (AC-8).
 
 ### Key Entities
 
@@ -154,22 +168,18 @@ safeguards.
 
 ### Measurable Outcomes
 
-- **SC-001**: All applicable AC-1–AC-7 scenarios pass when verified, including
+- **SC-001**: All applicable AC-1–AC-8 scenarios pass when verified, including
   number reuse, exhaustion, safe promotion, and unsafe-switch cases.
 - **SC-002**: Each successful draft promotion preserves the draft contents
   exactly in the renamed feature file.
 
 ## Open assumptions
 
-- No additional behavior is assumed approved.
-- **[NEEDS CLARIFICATION]** The starting draft number and treatment of gaps,
-  and the source of the short name, are not specified. The way issued numbers
-  remain recorded is also unspecified.
-- **[NEEDS CLARIFICATION]** The common user-story template's exact sections
-  and draft reference syntax are not specified.
-- **[NEEDS CLARIFICATION]** Collision and other failure handling, and recovery
-  after partial promotion, are not specified. Clarify material product
-  behavior before design.
+- Draft numbering starts at `D001` and advances sequentially without reusing
+  issued numbers. The short name is derived from the abstract using the
+  existing feature-start naming convention. One usable word becomes
+  `<word>-feature`; an abstract with no usable alphanumeric words uses
+  `draft-feature`.
 - The existing feature numbering and non-draft start workflow are dependencies;
   no change to them is approved except as stated for draft promotion.
 
@@ -180,7 +190,14 @@ safeguards.
 ## Approval
 
 - [x] The user agreed to the scope and acceptance criteria represented here.
-- **Evidence**: The user reported prior approval with “yup” and explicitly
-  instructed persistence in the resume request on 2026-12-25. The approved
-  scope was supplied verbatim in that request; no additional decisions above
-  are represented as approved.
+- **Evidence**: The user approved the proposed scope and criteria with “yup” on
+  2026-12-25.
+- **Clarifications approved**: On 2026-12-25 the user agreed to uniqueness
+  across unmerged branches in the same repository, preservation and recovery
+  guidance after partial promotion failure, the four template sections, and
+  draft references by `DNNN` or filename.
+- **Naming clarification**: On 2026-12-25 the user approved the one-word and
+  no-usable-word fallbacks above, and preserving direct `--help` behavior.
+- **Concurrency clarification**: On 2026-12-25 the user approved failing
+  closed on platforms or filesystems where protection against concurrent
+  draft replacement cannot be proven.
