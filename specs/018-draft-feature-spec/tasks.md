@@ -52,7 +52,7 @@ separate repositories; verify branch parent, filename, and byte identity.
 
 - [ ] T009 [US2] Add initially failing promotion contract tests in `.github/agents/orchestrator/scripts/draft-feature.tests.sh` for AC-4 and AC-8: number and filename resolution, missing/ambiguous references, exact bytes, output, and retained issued number.
 - [ ] T010 [US2] Add initially failing safety tests in `.github/agents/orchestrator/scripts/draft-feature.tests.sh` for AC-5–AC-6 and AC-8: non-master branch, safe dirty worktree, unsafe Git switch, branch and destination collisions, and injected post-switch rename failure with recovery instructions and unchanged work.
-- [ ] T011 [P] [US2] Add initially failing non-draft regression coverage in `.github/agents/orchestrator/scripts/start-new-feature.tests.sh` for AC-7: clean-master success, wrong-branch rejection, and dirty-worktree rejection.
+- [X] T011 [P] [US2] Add non-draft regression coverage in `.github/agents/orchestrator/scripts/start-new-feature.tests.sh` for AC-7: clean-master success, wrong-branch rejection, and dirty-worktree rejection. These existing behaviors passed before promotion changes; no red result is claimed.
 
 ### Implementation
 
