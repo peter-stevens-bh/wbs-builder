@@ -11,6 +11,7 @@ pub(crate) const CHOICES_INPUT_ID: &str = "choice-settings-choices";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Opened,
     Choices(String),
     Default(String),
     Blur(Field),
@@ -113,6 +114,7 @@ impl State {
     /// Updates the draft and returns a validated save or cancellation outcome.
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
+            Event::Opened => return Outcome::None,
             Event::Choices(value) => self.draft.choices = value,
             Event::Default(value) => self.draft.default_value = value,
             Event::Blur(field) => {
@@ -153,7 +155,10 @@ impl State {
         };
         let choice = stdwidget_choice::ChoiceView::new(&choices, &default_value)
             .view_valid_options_focusable(default_error.is_some())
-            .map(|stdwidget_choice::Event::Selected(value)| Event::Default(value));
+            .map(|event| match event {
+                stdwidget_choice::Event::Opened => Event::Opened,
+                stdwidget_choice::Event::Selected(value) => Event::Default(value),
+            });
         let mut default_field = column![stdwidget_dialog::observe_blur(
             choice,
             Event::Blur(Field::Default)

@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    Opened,
     Selected(String),
 }
 
@@ -61,6 +62,10 @@ impl<'a> ChoiceView<'a> {
         self.build(false)
     }
 
+    pub(crate) fn view_with_open(self) -> Element<'static, Event> {
+        self.build_with_open()
+    }
+
     pub(crate) fn view_focusable_with_invalid(self, invalid: bool) -> Element<'static, Event> {
         self.build_focusable(false, invalid)
     }
@@ -90,12 +95,20 @@ impl<'a> ChoiceView<'a> {
     }
 
     fn build(self, require_option: bool) -> Element<'static, Event> {
+        self.build_internal(require_option, false)
+    }
+
+    fn build_with_open(self) -> Element<'static, Event> {
+        self.build_internal(false, true)
+    }
+
+    fn build_internal(self, require_option: bool, notify_open: bool) -> Element<'static, Event> {
         let empty = OptionValue::empty(self.choices);
         let options: Vec<_> = std::iter::once(empty.clone())
             .chain(self.choices.iter().cloned().map(OptionValue::Value))
             .collect();
         let selected = selected_option(self.choices, self.value, empty, require_option);
-        pick_list(options, selected, |option| {
+        let mut control = pick_list(options, selected, |option| {
             Event::Selected(match option {
                 OptionValue::Empty(_) => String::new(),
                 OptionValue::Value(value) => value,
@@ -103,8 +116,11 @@ impl<'a> ChoiceView<'a> {
         })
         .placeholder("Choose a value")
         .width(Fill)
-        .padding([8, 8])
-        .into()
+        .padding([8, 8]);
+        if notify_open {
+            control = control.on_open(Event::Opened);
+        }
+        control.into()
     }
 }
 

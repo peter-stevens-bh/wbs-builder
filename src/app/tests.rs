@@ -2284,7 +2284,8 @@ fn hierarchy_and_read_only_click_select_row_and_focus_first_visible_attribute() 
 
     let focus = app.update(Message::View(ViewEvent::Table(TableEvent::SelectRow {
         package_id: package_id(&app, &code),
-        focus_first_attribute: true,
+        clicked_attribute_id: None,
+        focus_after: true,
     })));
 
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
@@ -2299,7 +2300,23 @@ fn control_click_selects_row_without_starting_another_editor() {
 
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SelectRow {
         package_id: package_id(&app, &code),
-        focus_first_attribute: false,
+        clicked_attribute_id: Some(attribute_id(&app, "Name")),
+        focus_after: false,
+    })));
+
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
+    assert!(app.workspace.value_editor.draft.is_none());
+}
+
+#[test]
+fn choice_open_coordinates_selection_before_option_commit() {
+    let mut app = row_insertion_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::SelectRow {
+        package_id: package_id(&app, &code),
+        clicked_attribute_id: Some(attribute_id(&app, "Name")),
+        focus_after: false,
     })));
 
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
@@ -2321,11 +2338,38 @@ fn invalid_draft_blocks_clicked_row_selection_and_remains_focused() {
 
     let focus = app.update(Message::View(ViewEvent::Table(TableEvent::SelectRow {
         package_id: package_id(&app, &target),
-        focus_first_attribute: false,
+        clicked_attribute_id: Some(attribute_id(&app, "Name")),
+        focus_after: false,
     })));
 
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&source));
     assert!(app.workspace.editing_attribute(&source, "Name"));
+    assert!(focus.units() >= 1);
+}
+
+#[test]
+fn invalid_draft_blocks_clicking_another_attribute_on_same_row() {
+    let mut app = attribute_app();
+    let mut definitions = app.workspace.project.definitions.clone();
+    definitions.set_text_settings(0, None, Some(160)).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Abstract"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("x".repeat(161)),
+    )));
+
+    let focus = app.update(Message::View(ViewEvent::Table(TableEvent::SelectRow {
+        package_id: package_id(&app, &code),
+        clicked_attribute_id: Some(attribute_id_at(&app, 1)),
+        focus_after: false,
+    })));
+
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
+    assert!(app.workspace.editing_attribute(&code, "Abstract"));
     assert!(focus.units() >= 1);
 }
 
@@ -2339,12 +2383,33 @@ fn read_only_row_click_with_no_visible_attributes_only_selects() {
 
     let task = app.update(Message::View(ViewEvent::Table(TableEvent::SelectRow {
         package_id: package_id(&app, &code),
-        focus_first_attribute: true,
+        clicked_attribute_id: None,
+        focus_after: true,
     })));
 
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
     assert!(app.workspace.value_editor.draft.is_none());
     assert_eq!(task.units(), 0);
+}
+
+#[test]
+fn active_import_blocks_click_selection_routes() {
+    use crate::app::workspace::import::ImportStatus;
+
+    let mut app = row_insertion_app();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let previous = app.workspace.table.selected.clone();
+    app.workspace.import.status = ImportStatus::Reading;
+
+    let task = app.update(Message::View(ViewEvent::Table(TableEvent::SelectRow {
+        package_id: package_id(&app, &code),
+        clicked_attribute_id: None,
+        focus_after: true,
+    })));
+
+    assert_eq!(task.units(), 0);
+    assert_eq!(app.workspace.table.selected, previous);
+    assert!(app.workspace.value_editor.draft.is_none());
 }
 
 fn package_id(app: &App, code: &HierarchyCode) -> crate::model::WorkPackageId {

@@ -117,10 +117,12 @@ impl WbsTable for State {
         match event {
             Event::SelectRow {
                 package_id,
-                focus_first_attribute,
+                clicked_attribute_id,
+                focus_after,
             } => Outcome::SelectRow {
                 package_id,
-                focus_first_attribute,
+                clicked_attribute_id,
+                focus_after,
             },
             Event::ContextMenu(ContextMenuEvent::Dismiss) => {
                 self.close_row_menu();
@@ -484,7 +486,8 @@ impl State {
 pub(crate) enum Event {
     SelectRow {
         package_id: WorkPackageId,
-        focus_first_attribute: bool,
+        clicked_attribute_id: Option<AttributeId>,
+        focus_after: bool,
     },
     StartColumnResize(usize),
     OpenRowMenu(WorkPackageId),
@@ -542,7 +545,8 @@ pub(crate) enum Outcome {
     Handled,
     SelectRow {
         package_id: WorkPackageId,
-        focus_first_attribute: bool,
+        clicked_attribute_id: Option<AttributeId>,
+        focus_after: bool,
     },
     InsertRow(RowMenuAction),
     StartColumnResize(usize),
@@ -770,7 +774,8 @@ fn hierarchy_code_cell(
     let mut target = mouse_area(cell)
         .on_press(Event::SelectRow {
             package_id,
-            focus_first_attribute: true,
+            clicked_attribute_id: None,
+            focus_after: true,
         })
         .on_right_press(Event::OpenRowMenu(package_id));
     if let Some(active) = active_drag {
@@ -1040,7 +1045,8 @@ fn attribute_cell(
         return mouse_area(cell)
             .on_press(Event::SelectRow {
                 package_id: package.id(),
-                focus_first_attribute: true,
+                clicked_attribute_id: Some(id),
+                focus_after: true,
             })
             .on_right_press(Event::OpenRowMenu(package.id()))
             .into();
@@ -1050,14 +1056,19 @@ fn attribute_cell(
         let package_id = package.id();
         let selected = selected == Some(&code);
         let input = stdwidget_choice::ChoiceView::new(choices, &package.attributes()[&id])
-            .view()
-            .map(
-                move |stdwidget_choice::Event::Selected(value)| Event::ChooseAttribute {
+            .view_with_open()
+            .map(move |event| match event {
+                stdwidget_choice::Event::Opened => Event::SelectRow {
+                    package_id,
+                    clicked_attribute_id: Some(id),
+                    focus_after: false,
+                },
+                stdwidget_choice::Event::Selected(value) => Event::ChooseAttribute {
                     package_id,
                     attribute_id: id,
                     value,
                 },
-            );
+            });
         return mouse_area(
             container(input)
                 .id(attribute_cell_scope_id(package_id, id))
@@ -1067,7 +1078,8 @@ fn attribute_cell(
         )
         .on_press(Event::SelectRow {
             package_id,
-            focus_first_attribute: false,
+            clicked_attribute_id: Some(id),
+            focus_after: false,
         })
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
@@ -1092,7 +1104,8 @@ fn attribute_cell(
         )
         .on_press(Event::SelectRow {
             package_id,
-            focus_first_attribute: false,
+            clicked_attribute_id: Some(id),
+            focus_after: false,
         })
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
