@@ -12,7 +12,11 @@ the target or after its complete subtree. Existing descendants remain attached.
    sibling-after, New parent, and Add child.
 2. Sibling before/after inserts one package, applies attribute defaults,
    preserves values/order/relationships, remaps hierarchy codes, and selects
-   the inserted package.
+   the inserted package. Focus moves to the first displayed attribute cell of
+   the inserted package without opening edit mode or changing its default
+   value. If no displayed attributes exist, the inserted row remains selected.
+
+Approval: focus-only refinement approved by user on 2026-12-25.
 3. Root sibling actions are unavailable; no second root can be created.
 4. Enter on a valid inline edit in the final displayed non-root row saves the
    edit and inserts an after-sibling. Invalid drafts remain open and block
@@ -42,6 +46,7 @@ Automated evidence completed on 2026-12-24:
 | --- | --- | --- |
 | AC-1/AC-6 existing row menu and keyboard routing | pass | The menu retains Add sibling before, Add sibling after, New parent, and Add child in that order; Shift+F10/Context Menu opens the selected row menu, arrows navigate, Enter activates, and Escape closes without mutation. |
 | AC-2/AC-3 before/after placement and root exclusion | pass | Domain and application routing place a sibling before the target or after its complete subtree, preserve existing identities/values/defaults/relationships, remap colliding codes, select the inserted row, reject a root sibling, and leave disabled root actions non-mutating. |
+| Sibling focus after insertion | pass | A successful sibling insertion focuses the first displayed attribute cell of the inserted row without opening edit mode or changing its value. When no displayed attribute exists, the inserted row remains selected. |
 | AC-4/AC-5 final-row Enter and atomic failure | pass | A valid final non-root inline draft saves and inserts an after-sibling in one transaction; invalid, root, and non-final behavior remains draft-preserving or save-only. Overflow failure preserves both hierarchy and draft and reports an actionable error. |
 | AC-7 remapped undo | pass | Structural insertion alone is not undoable. A pending committed cell edit remains undoable after hierarchy remapping while the inserted sibling remains. |
 | AC-8 dirty state and persistence | pass | Sibling routing marks the native document dirty; a new focused regression round-trips the inserted sibling through JSON, XML, and YAML snapshots. |

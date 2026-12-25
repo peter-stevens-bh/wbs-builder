@@ -472,6 +472,10 @@ fn hierarchy_code_cell(
         .into()
 }
 
+pub(crate) fn attribute_cell_scope_id(package_id: WorkPackageId, id: AttributeId) -> String {
+    format!("attribute-cell-{package_id}-{id}")
+}
+
 fn attribute_cell(
     package: &WorkPackageData,
     name: &str,
@@ -485,6 +489,7 @@ fn attribute_cell(
         let value = crate::ui::number_locale::display(kind, &package.attributes()[&id])
             .unwrap_or_else(|error| format!("Date display error: {error}"));
         let cell = container(text(value).size(14))
+            .id(attribute_cell_scope_id(package.id(), id))
             .padding([8, 12])
             .width(Fill)
             .style(move |_| row_style(selected));
@@ -511,6 +516,7 @@ fn attribute_cell(
             );
         return mouse_area(
             container(input)
+                .id(attribute_cell_scope_id(package_id, id))
                 .padding([8, 12])
                 .width(Fill)
                 .style(move |_| row_style(selected)),
@@ -531,6 +537,7 @@ fn attribute_cell(
         });
         return mouse_area(
             container(input)
+                .id(attribute_cell_scope_id(package_id, id))
                 .padding([8, 12])
                 .width(Fill)
                 .style(move |_| row_style(selected)),
@@ -577,6 +584,7 @@ fn attribute_cell(
     );
     let selected = selected == Some(&package.hierarchy_code);
     let cell = container(input)
+        .id(attribute_cell_scope_id(package_id, id))
         .width(Fill)
         .style(move |_| row_style(selected));
     mouse_area(cell)

@@ -95,10 +95,35 @@ impl WorkspaceState {
     pub(in crate::app) fn insert_row(&mut self, insertion: RowInsertion) -> Task<Message> {
         match Workspace::insert_row(self, insertion) {
             Ok(()) => {
+                let focus_sibling = matches!(
+                    insertion,
+                    RowInsertion::SiblingBefore | RowInsertion::SiblingAfter
+                );
                 if self.inline_editor_open() {
                     self.close_attribute_editor();
                 }
                 self.attribute_error = None;
+                if focus_sibling {
+                    let target = self.table.selected.as_ref().and_then(|code| {
+                        let package_id = self.project.wbs.as_ref()?.node(code)?.content.id();
+                        let attribute_id = self
+                            .project
+                            .definitions
+                            .as_slice()
+                            .iter()
+                            .find(|definition| definition.visible)?
+                            .id;
+                        Some((package_id, attribute_id))
+                    });
+                    if let Some((package_id, attribute_id)) = target {
+                        return crate::ui::components::stdwidget_dialog::focus_first_owned(
+                            crate::ui::components::stdwidget_wbs_table::attribute_cell_scope_id(
+                                package_id,
+                                attribute_id,
+                            ),
+                        );
+                    }
+                }
             }
             Err(error) => self.attribute_error = Some(error),
         }

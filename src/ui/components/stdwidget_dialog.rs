@@ -113,16 +113,13 @@ fn focus_backward(count: operation::focusable::Count) -> FocusAt {
     focus_at(count, true)
 }
 
-fn focus_operation<T: Send + 'static>(scope: &'static str, reverse: bool) -> impl Operation<T> {
+fn focus_operation<T: Send + 'static>(scope: widget::Id, reverse: bool) -> impl Operation<T> {
     let next = if reverse {
         focus_backward
     } else {
         focus_forward
     };
-    operation::scope(
-        widget::Id::new(scope),
-        operation::then(operation::focusable::count(), next),
-    )
+    operation::scope(scope, operation::then(operation::focusable::count(), next))
 }
 
 struct BlurState<Message> {
@@ -167,11 +164,16 @@ pub(crate) fn move_focus<Message: Clone + Send + 'static>(
     scope: &'static str,
     reverse: bool,
 ) -> Task<Message> {
-    widget::operate(focus_operation(scope, reverse)).chain(collect_blurs(scope))
+    widget::operate(focus_operation(widget::Id::new(scope), reverse)).chain(collect_blurs(scope))
 }
 
 pub(crate) fn focus_first<Message: Clone + Send + 'static>(scope: &'static str) -> Task<Message> {
     iced::widget::operation::focus(NO_ACTIVE_INPUT_ID).chain(move_focus(scope, false))
+}
+
+pub(crate) fn focus_first_owned<Message: Clone + Send + 'static>(scope: String) -> Task<Message> {
+    iced::widget::operation::focus(NO_ACTIVE_INPUT_ID)
+        .chain(widget::operate(focus_operation(scope.into(), false)))
 }
 
 struct ObserveBlur<'a, Message, Renderer: TextRenderer> {
@@ -807,7 +809,7 @@ mod tests {
         dialog
             .as_widget_mut()
             .operate(&mut tree, Layout::new(&node), &(), &mut focus);
-        let mut op: Box<dyn Operation> = Box::new(focus_operation(SCOPE, false));
+        let mut op: Box<dyn Operation> = Box::new(focus_operation(SCOPE.into(), false));
         loop {
             dialog
                 .as_widget_mut()
@@ -865,7 +867,7 @@ mod tests {
         dialog
             .as_widget_mut()
             .operate(&mut tree, Layout::new(&node), &(), &mut focus);
-        let mut op: Box<dyn Operation> = Box::new(focus_operation(SCOPE, false));
+        let mut op: Box<dyn Operation> = Box::new(focus_operation(SCOPE.into(), false));
         loop {
             dialog
                 .as_widget_mut()
@@ -997,7 +999,7 @@ mod tests {
             node: &layout::Node,
             reverse: bool,
         ) {
-            let mut op: Box<dyn Operation> = Box::new(focus_operation::<()>(SCOPE, reverse));
+            let mut op: Box<dyn Operation> = Box::new(focus_operation::<()>(SCOPE.into(), reverse));
             loop {
                 dialog
                     .as_widget_mut()
@@ -1168,7 +1170,7 @@ mod tests {
                 &mut dialogs,
                 &mut tree,
                 &node,
-                Box::new(focus_operation(CHILD, false)),
+                Box::new(focus_operation(CHILD.into(), false)),
             );
             assert_eq!(selected(&mut dialogs, &mut tree, &node, PARENT), None);
             assert_eq!(
@@ -1212,7 +1214,7 @@ mod tests {
                 &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
             );
             let mut op: Box<dyn Operation> =
-                Box::new(focus_operation("first-control-dialog", false));
+                Box::new(focus_operation("first-control-dialog".into(), false));
             loop {
                 dialog
                     .as_widget_mut()
