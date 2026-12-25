@@ -2,21 +2,31 @@
 
 set -euo pipefail
 
+# Create a draft: bash .github/agents/orchestrator/scripts/draft-feature.sh -- "Feature abstract"
+# Pass the abstract as one safely shell-quoted argument. Supply
+# --short-name <2-4-word-name> before -- only when explicitly requested.
 usage() {
-    echo "Usage: $0 [--short-name <2-4-word-name>] <feature abstract>" >&2
+    echo "Usage: $0 [--short-name <2-4-word-name>] [--] <feature abstract>" >&2
     exit 1
 }
 
 short_name=""
+short_name_supplied=false
 args=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --short-name)
             [ "$#" -ge 2 ] || usage
             short_name="$2"
+            short_name_supplied=true
             shift 2
             ;;
         --help|-h) usage ;;
+        --)
+            shift
+            args+=("$@")
+            break
+            ;;
         *)
             args+=("$1")
             shift
@@ -30,13 +40,19 @@ if [ -z "${abstract//[[:space:]]/}" ]; then
     exit 1
 fi
 
-if [ -z "$short_name" ]; then
+if [ "$short_name_supplied" = false ]; then
     short_name="$(
         printf '%s' "$abstract" |
             LC_ALL=C tr '[:upper:]' '[:lower:]' |
-            LC_ALL=C sed 's/[^[:alnum:]]\+/-/g; s/^-//; s/-$//' |
+            LC_ALL=C tr -cs '[:alnum:]' '-' |
+            sed 's/^-//; s/-$//' |
             awk -F- '{ limit = NF < 4 ? NF : 4; for (i = 1; i <= limit; i++) printf "%s%s", (i == 1 ? "" : "-"), $i; print "" }'
     )"
+    if [ -z "$short_name" ]; then
+        short_name="draft-feature"
+    elif [[ "$short_name" != *-* ]]; then
+        short_name="$short_name-feature"
+    fi
 fi
 if ! [[ "$short_name" =~ ^[a-z0-9]+(-[a-z0-9]+){1,3}$ ]]; then
     echo "Error: short name must contain 2-4 hyphenated words: '$short_name'." >&2

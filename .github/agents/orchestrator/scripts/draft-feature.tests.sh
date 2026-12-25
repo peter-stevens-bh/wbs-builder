@@ -97,13 +97,14 @@ assert_file_bytes() {
     fi
 }
 
-# CLI assumption for these fixtures: the future sibling command is
-# draft-feature.sh --short-name <2-4-hyphenated-words> <abstract>. This follows
+# CLI convention for these fixtures: the sibling command is
+# draft-feature.sh [--short-name <2-4-hyphenated-words>] <abstract>. This follows
 # start-new-feature.sh's existing argument convention; the contract does not
 # otherwise prescribe a shell CLI. Success output is checked against the
 # contract's required number, filename, and relative path.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 DRAFT_SCRIPT="$SCRIPT_DIR/draft-feature.sh"
+AGENT_INSTRUCTIONS="$SCRIPT_DIR/../../orchestrator.agent.md"
 SCENARIO=""
 CREATE_STATUS=0
 CREATE_OUTPUT=""
@@ -220,6 +221,195 @@ scenario_create_success() {
     run_create "$fixture" --short-name "$short_name" "$abstract"
     expect_create_success
     assert_new_draft "$fixture" D001 "$short_name" "$abstract"
+}
+
+# T007: Markdown is interpreted by an LLM, not a programmatic dispatcher.
+# This checks instruction/command presence in the same Markdown section only.
+# Manual verification remains required: ask the orchestrator to "create start
+# of new feature spec" with an abstract, inspect its actual command and draft,
+# and confirm it does not take the non-draft branch-first initiation path.
+scenario_create_phrase_instructions() {
+    local route
+    assert_file_exists "$AGENT_INSTRUCTIONS"
+    route="$(
+        awk '
+            function emit() {
+                if (index(section, "create start of new feature spec")) print section
+            }
+            { sub(/\r$/, "") }
+            /^#+ / { emit(); section = "" }
+            { section = section $0 "\n" }
+            END { emit() }
+        ' "$AGENT_INSTRUCTIONS"
+    )"
+    [[ -n "$route" ]] ||
+        fail "Missing route documentation for [create start of new feature spec] in orchestrator.agent.md."
+    # Accept an optional end-of-options marker, but not a short-name override.
+    route="${route//$'\\\n'/ }"
+    if ! grep -Eq 'bash[[:space:]]+\.github/agents/orchestrator/scripts/draft-feature\.sh[[:space:]]+(--[[:space:]]+)?"[^"]+"' <<<"$route"; then
+        fail "Create phrase section must document invoking draft-feature.sh with a quoted abstract without --short-name."
+    fi
+}
+
+# Use a dirty, non-default branch to detect accidental branch or work changes.
+new_preservation_fixture() {
+    local fixture
+    fixture="$(new_fixture "$1")" || return 1
+    git -C "$fixture" switch -q -c draft-notes || return 1
+    printf '%s\n' "existing unrelated work" >"$fixture/notes.txt" || return 1
+    printf '%s\n' "$fixture"
+}
+
+assert_preserved_fixture() {
+    local fixture="$1" head="$2" draft_path="${3:-}" expected_status expected_refs
+    assert_branch "$fixture" draft-notes || fail "Command changed the current branch."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] ||
+        fail "Command changed HEAD."
+    expected_status="?? notes.txt"
+    expected_refs=$'refs/heads/draft-notes\nrefs/heads/master'
+    if [[ -n "$draft_path" ]]; then
+        expected_status="$(printf '?? %s\n%s' "$draft_path" "$expected_status")"
+        expected_refs="$(printf 'refs/drafts/issued/D001\n%s' "$expected_refs")"
+        assert_issued_ref_target_unchanged "$fixture" D001 "$head"
+    fi
+    assert_worktree_status "$fixture" "$expected_status" ||
+        fail "Command changed work outside the expected draft."
+    [[ "$(git -C "$fixture" for-each-ref --format='%(refname)')" == "$expected_refs" ]] ||
+        fail "Command created or changed unexpected refs or branches."
+    printf '%s\n' "existing unrelated work" | cmp -s - "$fixture/notes.txt" ||
+        fail "Command changed existing unrelated work."
+}
+
+scenario_single_word_abstract() {
+    local fixture head abstract="Roadmap"
+    # A single usable word gains the required second slug word.
+    fixture="$(new_preservation_fixture single-word)" || fail "Could not create isolated Git fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)" || fail "Could not read fixture HEAD."
+    run_create "$fixture" "$abstract"
+    if [[ "$CREATE_STATUS" -ne 0 ]]; then
+        assert_preserved_fixture "$fixture" "$head"
+    fi
+    expect_create_success
+    assert_new_draft "$fixture" D001 "roadmap-feature" "$abstract"
+    assert_preserved_fixture "$fixture" "$head" "featurespecs/D001-roadmap-feature.md"
+}
+
+scenario_punctuation_only_abstract() {
+    local fixture head abstract="!?."
+    # Non-whitespace text without ASCII alphanumerics uses the fallback slug.
+    fixture="$(new_preservation_fixture punctuation-only)" || fail "Could not create isolated Git fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)" || fail "Could not read fixture HEAD."
+    run_create "$fixture" "$abstract"
+    if [[ "$CREATE_STATUS" -ne 0 ]]; then
+        assert_preserved_fixture "$fixture" "$head"
+    fi
+    expect_create_success
+    assert_new_draft "$fixture" D001 "draft-feature" "$abstract"
+    assert_preserved_fixture "$fixture" "$head" "featurespecs/D001-draft-feature.md"
+}
+
+scenario_option_shaped_abstract() {
+    local fixture head abstract="--help"
+    # After the standard marker, --help is data rather than a help request.
+    fixture="$(new_preservation_fixture option-shaped)" || fail "Could not create isolated Git fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)" || fail "Could not read fixture HEAD."
+    run_create "$fixture" -- "$abstract"
+    if [[ "$CREATE_STATUS" -ne 0 ]]; then
+        assert_preserved_fixture "$fixture" "$head"
+    fi
+    expect_create_success
+    assert_new_draft "$fixture" D001 "help-feature" "$abstract"
+    assert_preserved_fixture "$fixture" "$head" "featurespecs/D001-help-feature.md"
+}
+
+scenario_direct_help() {
+    local fixture head
+    # Without the marker, --help remains help and creates nothing.
+    fixture="$(new_preservation_fixture direct-help)" || fail "Could not create isolated Git fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)" || fail "Could not read fixture HEAD."
+    run_create "$fixture" --help
+    assert_output_contains "$CREATE_OUTPUT" "Usage:" ||
+        fail "Direct --help did not display usage; status $CREATE_STATUS; output: $CREATE_OUTPUT"
+    assert_preserved_fixture "$fixture" "$head"
+}
+
+scenario_explicit_short_name_validation() {
+    local fixture head short_name
+    # Explicit invalid names must not be repaired by derived-name fallback.
+    fixture="$(new_preservation_fixture explicit-validation)" || fail "Could not create isolated Git fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)" || fail "Could not read fixture HEAD."
+    for short_name in one one-two-three-four-five; do
+        run_create "$fixture" --short-name "$short_name" "A valid abstract"
+        expect_create_failure_with "short name"
+        assert_preserved_fixture "$fixture" "$head"
+    done
+}
+
+scenario_exact_abstract_payload() {
+    local fixture head abstract expected
+    # Compare complete bytes, including embedded and trailing newlines and shell syntax.
+    fixture="$(new_preservation_fixture exact-payload)" || fail "Could not create isolated Git fixture."
+    head="$(git -C "$fixture" rev-parse HEAD)" || fail "Could not read fixture HEAD."
+    abstract=$'  O\'Brien\'s $HOME $(touch injected) `touch injected-too` * [abc] ; | & \\\n--help\nlast line\n\n'
+    expected="$TEMP/expected-payload.md"
+    printf '# Abstract\n\n%s\n\n# User story\n' \
+        "$abstract" >"$expected" || fail "Could not prepare expected payload."
+    run_create "$fixture" --short-name exact-payload "$abstract"
+    if [[ "$CREATE_STATUS" -ne 0 ]]; then
+        assert_preserved_fixture "$fixture" "$head"
+    fi
+    expect_create_success
+    assert_file_exists "$fixture/featurespecs/D001-exact-payload.md"
+    head -c "$(wc -c <"$expected")" "$fixture/featurespecs/D001-exact-payload.md" | cmp -s "$expected" - ||
+        fail "Draft did not preserve the exact abstract payload."
+    assert_output_mentions_number_and_path "$CREATE_OUTPUT" D001 "featurespecs/D001-exact-payload.md"
+    assert_preserved_fixture "$fixture" "$head" "featurespecs/D001-exact-payload.md"
+}
+
+scenario_create_derived_short_name() {
+    local fixture abstract head
+    fixture="$(new_fixture derived-short-name)" || fail "Could not create isolated Git fixture."
+    git -C "$fixture" switch -q -c draft-notes || fail "Could not select the fixture branch."
+    head="$(git -C "$fixture" rev-parse HEAD)" || fail "Could not read fixture HEAD."
+    abstract="Capture Useful Draft Ideas for later"
+
+    run_create "$fixture" "$abstract"
+
+    expect_create_success
+    assert_new_draft "$fixture" D001 "capture-useful-draft-ideas" "$abstract"
+    assert_branch "$fixture" draft-notes || fail "Draft creation changed the current branch."
+    [[ "$(git -C "$fixture" rev-parse HEAD)" == "$head" ]] ||
+        fail "Draft creation changed HEAD."
+    [[ "$(git -C "$fixture" for-each-ref --format='%(refname:short)' refs/heads/)" == $'draft-notes\nmaster' ]] ||
+        fail "Draft creation changed the fixture branch list."
+    assert_worktree_status "$fixture" "?? featurespecs/D001-capture-useful-draft-ideas.md" ||
+        fail "Draft creation changed work outside its draft file."
+}
+
+scenario_non_draft_start_instructions() {
+    local route required
+    assert_file_exists "$AGENT_INSTRUCTIONS"
+    # Guard only the existing non-draft initiation instructions (AC-7).
+    # Actual clean-master/dirty/wrong-branch execution belongs to start tests;
+    # this static guard cannot prove how an LLM will apply the safeguards.
+    route="$(awk '
+        /When the user.s initiating message says/ { active = 1 }
+        active && /^For any other full-route/ { exit }
+        active { print }
+    ' "$AGENT_INSTRUCTIONS")"
+    for required in \
+        "let's start a new feature" \
+        'git branch --show-current' \
+        'If the branch is not exactly `master`' \
+        'stop immediately' \
+        'git status --porcelain --untracked-files=all' \
+        'A dirty' \
+        'worktree stops initialization' \
+        'bash .github/agents/orchestrator/scripts/start-new-feature.sh' \
+        '"Feature abstract"'; do
+        assert_output_contains "$route" "$required" ||
+            fail "Existing non-draft start instructions lost [$required]."
+    done
 }
 
 scenario_empty_abstract() {
@@ -498,6 +688,15 @@ scenario_post_claim_write_failure() {
 
 declare -A SCENARIOS=(
     [create-success]=scenario_create_success
+    [create-phrase-instructions]=scenario_create_phrase_instructions
+    [create-derived-short-name]=scenario_create_derived_short_name
+    [single-word-abstract]=scenario_single_word_abstract
+    [punctuation-only-abstract]=scenario_punctuation_only_abstract
+    [option-shaped-abstract]=scenario_option_shaped_abstract
+    [direct-help]=scenario_direct_help
+    [explicit-short-name-validation]=scenario_explicit_short_name_validation
+    [exact-abstract-payload]=scenario_exact_abstract_payload
+    [non-draft-start-instructions]=scenario_non_draft_start_instructions
     [empty-abstract]=scenario_empty_abstract
     [invalid-short-name]=scenario_invalid_short_name
     [deleted-number]=scenario_deleted_number

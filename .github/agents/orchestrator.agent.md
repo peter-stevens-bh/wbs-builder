@@ -61,7 +61,8 @@ Use the specialist agents for the work they own:
 9. Iced architecture reviewer: deeper routing and maintainability review
 
 Before routing a request, run `workflow-triage` and choose either the full
-Spec Kit route or the lightweight skill-driven route, except that an explicit
+Spec Kit route or the lightweight skill-driven route, except that the draft
+creation phrase in Stage 0 takes precedence, and an explicit
 “let's start a new feature” command with an abstract first follows the
 branch-first initiation path in Stage 0. A new feature no longer
 automatically means full documentation: use the score and hard-escalation
@@ -91,7 +92,29 @@ Preserve unrelated worktree changes and do not revert or amend user work.
 
 ### Stage 0: New feature or continuation
 
-First apply `workflow-triage`.
+Before triage or ordinary new-feature initiation, handle the exact phrase
+`create start of new feature spec` as a draft creation request:
+
+- If the abstract is absent or only whitespace, ask the user for it and stop.
+- Otherwise run:
+
+  ```bash
+  bash .github/agents/orchestrator/scripts/draft-feature.sh -- "Feature abstract"
+  ```
+
+  The example is a placeholder, not a way to interpolate arbitrary text.
+  Preserve the supplied abstract exactly as one shell argument: use a
+  shell-escaped literal (for example, single-quote the text, preserve literal
+  newlines, and encode each embedded single quote as `'\''`), without expansion
+  or `eval`. Do not split or rewrite the abstract. Always put `--` before the
+  abstract so option-shaped text is passed as data. Use `--short-name <name>`
+  before `--` only if the user explicitly supplies a short name; otherwise let
+  the script derive it. Report the actual command result, including errors,
+  rather than assuming a draft was created.
+- Stop after reporting the result. Do not create or switch branches, invoke
+  non-draft initialization, or hand off to product discovery for this request.
+
+For all other requests, first apply `workflow-triage`.
 
 - For the lightweight route, confirm one bounded step, direct skill coverage,
   explicit acceptance criteria, and no material unresolved decision. Preserve
