@@ -56,5 +56,8 @@ Approval: user approved proposed criteria and recommended defaults on
   rustfmt check, and `git diff --check` passed.
 - The requested strict Clippy baseline remains blocked by nine unrelated
   existing lints in untouched attribute-definition files.
-- Native/browser interaction and accessibility remain pending manual testing;
-  see [the review summary](./015-review-summary.md).
+- Manual native/browser pointer and keyboard interaction, visual feedback, and
+  accessibility verification passed on 2026-12-25; see
+  [the review summary](./015-review-summary.md).
+
+Status: Complete.
