@@ -2,58 +2,74 @@
 
 ## Status
 
-Feature 016 is complete at implementation commit f9b95e7503a739e1603b94b94d6b0d06f406b03.
-**Human review is pending. Manual visual and focus verification is also pending.**
+Feature 016 is complete, including the merged feature 017 row-click coordination refactor.
+**Human review is pending. Manual focus and visual verification is pending.**
+
+The handoff is based on the current `016-click-row-selects` branch diff against `master`.
+The refresh to this summary is documentation-only and is left uncommitted.
 
 ## Diff scope
 
-The feature branch adds the lightweight brief and changes three implementation/test files.
-This handoff document is an additional documentation artifact.
+The current committed comparison spans from `master` at
+`5867b01ce19a5ab56135811e0128e4f437a284ef` to branch HEAD at
+`2420ef9e96e943e1f98358a824f21aad784a9969` and contains nine tracked files.
+No PR was used for this handoff. Inspect the branch diff with:
 
-Exact committed feature-diff command:
+```powershell
+git --no-pager diff master...HEAD
+```
 
-`powershell
-git diff 5867b01ce19a5ab56135811e0128e4f437a284ef bf9b95e7503a739e1603b94b94d6b0d06f406b03
-`
+To include the uncommitted refresh of this handoff in the comparison, use:
+
+```powershell
+git --no-pager diff master
+```
 
 ## Implementation
 
 - [src/app/workspace/table/events.rs](../src/app/workspace/table/events.rs)
-  - **Changed:** Added handling for row-selection table outcomes, selection of the requested package, active-draft commit gating, and focus dispatch to the first visible non-Date attribute scope when requested.
-  - **Preserved / unchanged:** Existing table insertion, menu, editing, save, focus, and other outcome routing remain in place; modal and invalid-draft behavior still prevents an unwanted target change.
+  - **Changed:** Added an active workbook-import guard for table events and routed typed `SelectRow` outcomes through workspace coordination. The coordinator carries the clicked attribute identifier, validates and commits an active draft before changing row or cell context, keeps an invalid draft selected and focused, and resolves focus-only targets from the clicked column to the first visible non-Date attribute to the right. Focus-only hierarchy, read-only, and Date clicks focus a table cell scope without opening an inline edit.
+  - **Preserved:** Existing insertion, menu, resize, direct edit, save, toggle, choice-commit, drag, and modal routing remain available through their prior outcomes.
+- [src/ui/components/stdwidget_choice.rs](../src/ui/components/stdwidget_choice.rs)
+  - **Changed:** Added an `Opened` choice event and a `view_with_open` construction path that emits it through the pick-list open callback.
+  - **Preserved:** Existing choice values, empty/default option behavior, selected-option mapping, placeholder text, width, and padding remain in the shared choice control.
+- [src/ui/components/stdwidget_choice_settings.rs](../src/ui/components/stdwidget_choice_settings.rs)
+  - **Changed:** Added a no-op mapping for the shared choice `Opened` event when the settings editor renders its default-value selector.
+  - **Preserved:** Choice-list drafting, default selection, validation, blur handling, save, cancel, and field presentation remain unchanged.
+- [src/ui/components/stdwidget_value_editor.rs](../src/ui/components/stdwidget_value_editor.rs)
+  - **Changed:** Added a `ChoiceOpened` no-op event and mapped shared choice-open notifications in package attribute editors without treating an open as a value change.
+  - **Preserved:** Existing package-input updates, selected-value commits, validation, focus observation, and inline editor state remain in place.
 - [src/ui/components/stdwidget_wbs_table.rs](../src/ui/components/stdwidget_wbs_table.rs)
-  - **Changed:** Added row-selection events and outcomes and emitted selection requests from hierarchy, read-only, Date, and other attribute-cell click paths.
-  - **Preserved / unchanged:** Existing right-click context menus, editable-control behavior, drag grips, column resizing, and rendering remain in place.
+  - **Changed:** Added typed selection events and outcomes carrying package, clicked-column context, and focus intent. Hierarchy and Date/read-only presses use that path; hierarchy starts at the first editable attribute, while a Date click searches after the Date column. Choice open emits through the same path before option selection, and choice/Yes-No presses request selection without requesting a focus-only edit.
+  - **Preserved:** Existing text/number/currency click editing, selected-value commits, Yes/No toggle behavior, row menus, drag grips, resize separators, rendering, and final-row Enter routing remain present. Focus-only selection does not open an inline editor.
 
 ## Tests
 
 - [src/app/tests.rs](../src/app/tests.rs)
-  - **Changed:** Added application tests for hierarchy/read-only row selection and focus, control-click selection, invalid-draft blocking, and selection when no editable attribute is visible.
-  - **Preserved / unchanged:** The existing application regression suite and prior table, editing, row-menu, insertion, guard, and persistence coverage remain present.
+  - **Changed:** Added coverage for hierarchy/read-only focus selection, control click without another editor, choice-open coordination, invalid-draft blocking across rows and between cells on the same row, no-visible-attribute selection, and the active-import guard.
+  - **Preserved:** The existing application regression suite and its table, editing, row-menu, insertion, guard, and persistence scenarios remain present.
 
 ## Documentation and artifacts
 
 - [featurespecs/016-click-row-selects.md](./016-click-row-selects.md)
-  - **Changed:** Added the approved lightweight feature brief, ten acceptance criteria, route, and approval record.
-  - **Preserved / unchanged:** The document introduces no runtime behavior and records reuse of existing table, selection, editor, focus, and validation mechanisms.
+  - **Changed:** Added the approved feature 016 brief with scope, ten acceptance criteria, reuse route, and approval record.
+  - **Preserved:** The artifact records existing table, selection, editor, focus, validation, menu, drag, and guard behavior without changing runtime code.
+- [featurespecs/017-row-click-coordination.md](./017-row-click-coordination.md)
+  - **Changed:** Added the merged refactor brief documenting clicked-column context, atomic draft coordination for same-row and cross-row clicks, choice-open routing, active-import guarding, and completion checks.
+  - **Preserved:** The brief explicitly retains text/number/currency editing, toggles, committed choices, menus, drag, resize, modal behavior, final-row Enter, and invalid-draft focus behavior as surrounding scope.
 - [featurespecs/016-review-summary.md](./016-review-summary.md)
-  - **Changed:** Added this human-review handoff with grouped file links, change/preservation summaries, automated-check results, and the exact feature diff command.
-  - **Preserved / unchanged:** This file is documentation only and does not alter the feature implementation or test evidence.
+  - **Changed:** Updated this human-review handoff for the completed feature 016 branch plus merged refactor 017, grouped all changed files with relative links, and recorded the current diff and checks.
+  - **Preserved:** This file remains documentation only and does not alter implementation or test behavior.
 
 ## Automated checks completed
 
-`	ext
-cargo test --bin wbs-builder
-309 passed
+- `cargo test --bin wbs-builder` — 312 tests passed, 0 failed.
+- `cargo check --target wasm32-unknown-unknown --bin wbs-builder` — passed for WASM.
+- `cargo fmt --all -- --check` — passed.
+- `git diff master...HEAD --check` — passed.
 
-cargo check --target wasm32-unknown-unknown --bin wbs-builder
-WASM passed
+## Pending human work
 
-cargo fmt --all -- --check
-passed
-
-git diff --check
-passed
-`
-
-**Human review is pending. Manual visual and focus verification is pending.**
+- Manual focus verification for hierarchy, read-only, Date, choice, Yes/No, same-row draft transition, invalid-draft retention, and first-editable-after-Date behavior is pending.
+- Manual native/browser visual verification for row highlighting, controls, menus, focus indicators, and caret behavior is pending.
+- **Human review is pending.**
