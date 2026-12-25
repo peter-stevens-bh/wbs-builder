@@ -388,13 +388,10 @@ without switching or merging.
 - Commit only verified artifacts for a stage, unless the stage is preserving
   work-in-progress and the user has explicitly authorized commits during
   development.
-- When the feature is Complete, verify that the feature worktree is clean and
-  all scoped acceptance criteria and required verification evidence pass.
-- Switch to `master`, merge the completed feature branch, and verify `master`
-  is clean after the merge.
-- Stop before committing or merging if the worktree contains unrelated changes,
-  the branch mismatch is unresolved, verification is incomplete, or the merge
-  is not safe. Report the exact blocker and do not fabricate completion.
+- Complete and merge through
+  `.github/agents/orchestrator/scripts/complete-feature.sh` only. Do not
+  duplicate its branch, evidence, dirty-worktree, or post-merge checks in a
+  separate manual merge procedure.
 
 - Check Requirements agreed only with explicit user approval.
 - Check Specification clarified only with no unresolved blocking requirements.
