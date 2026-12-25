@@ -15,6 +15,7 @@ const PACKAGE_INPUT_ID_PREFIX: &str = "package-attribute-";
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    ChoiceOpened,
     AttributeInput(String),
     PackageInput {
         attribute_id: AttributeId,
@@ -174,6 +175,7 @@ pub(crate) trait ValueEditor {
 impl ValueEditor for State {
     fn update(&mut self, event: Event, definitions: &AttributeDefinitions) -> Outcome {
         match event {
+            Event::ChoiceOpened => Outcome::Unchanged,
             Event::AttributeInput(value) => {
                 let Some(editor) = &mut self.draft else {
                     return Outcome::Error("No attribute editor is open.");
@@ -434,12 +436,13 @@ fn package_editor_fields(
             } else if let AttributeType::Choice { choices } = &definition.kind {
                 let choice = stdwidget_choice::ChoiceView::new(choices, value)
                     .view_focusable_with_invalid(error.is_some())
-                    .map(
-                        move |stdwidget_choice::Event::Selected(value)| Event::PackageInput {
+                    .map(move |event| match event {
+                        stdwidget_choice::Event::Opened => Event::ChoiceOpened,
+                        stdwidget_choice::Event::Selected(value) => Event::PackageInput {
                             attribute_id,
                             value,
                         },
-                    );
+                    });
                 let mut field = column![
                     text(definition.name.clone()).size(14).color_ink(),
                     stdwidget_dialog::observe_blur(

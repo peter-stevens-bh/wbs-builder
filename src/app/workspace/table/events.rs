@@ -11,15 +11,18 @@ use iced::Task;
 impl WorkspaceState {
     /// Delegates a table event and coordinates its outcome with other workspace features.
     pub(in crate::app) fn update_table_view(&mut self, event: TableEvent) -> Task<Message> {
-        if self.table.is_dragging() && !event.is_drag_event() {
+        if self.import.status == crate::app::workspace::import::ImportStatus::Reading
+            || self.table.is_dragging() && !event.is_drag_event()
+        {
             return Task::none();
         }
         match self.table.update(event) {
             TableOutcome::Handled => Task::none(),
             TableOutcome::SelectRow {
                 package_id,
-                focus_first_attribute,
-            } => self.select_table_row(package_id, focus_first_attribute),
+                clicked_attribute_id,
+                focus_after,
+            } => self.select_table_row(package_id, clicked_attribute_id, focus_after),
             TableOutcome::InsertRow(action) => {
                 if self.table.selected.is_none() {
                     self.table.close_row_menu();
@@ -104,7 +107,8 @@ impl WorkspaceState {
     fn select_table_row(
         &mut self,
         package_id: WorkPackageId,
-        focus_first_attribute: bool,
+        clicked_attribute_id: Option<AttributeId>,
+        focus_after: bool,
     ) -> Task<Message> {
         if self.modal_editor_open() {
             return Task::none();
@@ -112,26 +116,46 @@ impl WorkspaceState {
         let Some(code) = self.package_code(package_id) else {
             return Task::none();
         };
-        let current_code =
-            self.value_editor
-                .draft
-                .as_ref()
-                .and_then(|editor| match &editor.target {
-                    AttributeTarget::Existing { code, .. } => Some(code),
-                    AttributeTarget::Package { .. } => None,
-                });
-        if current_code.is_some_and(|current| current != &code) && !self.commit_attribute() {
+        let clicked_name = clicked_attribute_id.and_then(|id| {
+            self.project
+                .definitions
+                .as_slice()
+                .iter()
+                .find(|definition| definition.id == id)
+                .map(|definition| definition.name.as_str())
+        });
+        let current = self
+            .value_editor
+            .draft
+            .as_ref()
+            .and_then(|editor| match &editor.target {
+                AttributeTarget::Existing { code, name } => Some((code, name)),
+                AttributeTarget::Package { .. } => None,
+            });
+        let changes_cell = current.is_some_and(|(current_code, current_name)| {
+            current_code != &code || clicked_name.is_some_and(|name| current_name != name)
+        });
+        if current.is_some() && changes_cell && !self.commit_attribute() {
             return iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID);
         }
         self.table.selected = Some(code.clone());
-        if !focus_first_attribute {
+        if !focus_after {
             return Task::none();
         }
+        let definitions = self.project.definitions.as_slice();
+        let start = clicked_attribute_id
+            .and_then(|id| {
+                definitions
+                    .iter()
+                    .position(|definition| definition.id == id)
+            })
+            .map_or(0, |index| index + 1);
         let Some(attribute_id) = self
             .project
             .definitions
             .as_slice()
             .iter()
+            .skip(start)
             .find(|definition| {
                 definition.visible
                     && !matches!(definition.kind, crate::model::AttributeType::Date { .. })
