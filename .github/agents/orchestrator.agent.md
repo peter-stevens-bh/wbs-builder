@@ -116,7 +116,15 @@ the branch-first initiation path:
    ask the product owner to continue from that branch.
 3. On `master`, run `git status --porcelain --untracked-files=all`. A dirty
    worktree stops initialization; preserve all pending paths and report them.
-4. Derive a short name and run the tracked initializer with `-Provisional`.
+4. Run the orchestrator entry point:
+
+   ```bash
+   bash .github/agents/orchestrator/scripts/start-new-feature.sh \
+       "Feature abstract"
+   ```
+
+   It derives the short name automatically; use `--short-name <name>` only
+   when an explicit adjustment is needed.
 5. Use the returned `FEATURE_NUM`, `BRANCH_NAME`, and `FEATURESPECS_FILE`.
    The initializer creates only:
    - the sequential `NNN-short-name` branch;
