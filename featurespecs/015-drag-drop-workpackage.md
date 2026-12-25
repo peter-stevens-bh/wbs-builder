@@ -32,6 +32,11 @@ last child. The moved package’s complete descendant subtree moves with it.
 - Escape cancels.
 - Existing row selection, menus, resizing, modal isolation, and keyboard
   behavior remain available outside active drag.
+- Pointer drag and keyboard grip pickup/drop are both supported.
+
+## Approval
+
+- User approved pointer and keyboard move interactions on 2026-12-25.
 
 Route: full Spec Kit because the feature adds hierarchy mutation, drag state,
 cycle prevention, native/browser interaction, and undo/persistence semantics.
