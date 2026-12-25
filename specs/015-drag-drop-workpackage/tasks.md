@@ -12,16 +12,16 @@ description: "Task list for drag/drop workpackage reparenting"
 
 **Purpose**: Provide an atomic stable-ID reparent operation and validation.
 
-- [ ] T001 [US1] Add failing model tests for valid root/non-root append,
+- [X] T001 [US1] Add failing model tests for valid root/non-root append,
   subtree movement, code mapping, stable IDs/values, sparse old-parent codes,
   self/current-parent/descendant/root-source/unknown/overflow failures in
   `src/model/work_breakdown_structure.rs`
-- [ ] T002 [US1] Add `ReparentResult`, `ReparentError`, and
+- [X] T002 [US1] Add `ReparentResult`, `ReparentError`, and
   `validate_reparent` in `src/model/work_breakdown_structure.rs`
-- [ ] T003 [US1] Implement clone-atomic `reparent` that appends the complete
+- [X] T003 [US1] Implement clone-atomic `reparent` that appends the complete
   source subtree to the target and returns old-to-new hierarchy mappings in
   `src/model/work_breakdown_structure.rs`
-- [ ] T004 [US1] Export the reparenting contract from `src/model/mod.rs`
+- [X] T004 [US1] Export the reparenting contract from `src/model/mod.rs`
 
 **Checkpoint**: Stable-ID reparent is valid and atomic without UI.
 
@@ -29,10 +29,10 @@ description: "Task list for drag/drop workpackage reparenting"
 
 **Purpose**: Commit a pending cell edit and structural move atomically.
 
-- [ ] T005 [US1] Add failing project tests for valid pending edit plus move,
+- [X] T005 [US1] Add failing project tests for valid pending edit plus move,
   invalid edit rollback, remapped prior undo, no structural undo entry, and
   unchanged history on failure in `src/app/project.rs`
-- [ ] T006 [US1] Add `Project::reparent` with cloned-WBS draft commit, move,
+- [X] T006 [US1] Add `Project::reparent` with cloned-WBS draft commit, move,
   history record, and code remap in `src/app/project.rs`
 
 ## Phase 3: Table Drag State

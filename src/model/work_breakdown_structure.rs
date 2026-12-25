@@ -95,6 +95,47 @@ impl fmt::Display for InsertionError {
 
 impl std::error::Error for InsertionError {}
 
+/// Identifies why a stable-ID work-package move cannot be completed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReparentError {
+    UnknownPackage(WorkPackageId),
+    RootSource,
+    SelfTarget,
+    CurrentParent,
+    DescendantTarget,
+    InvalidHierarchy(HierarchyCode),
+    CodeOverflow(HierarchyCode),
+}
+
+impl fmt::Display for ReparentError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownPackage(id) => {
+                write!(formatter, "Work package ID '{id}' does not exist.")
+            }
+            Self::RootSource => formatter.write_str("The root work package cannot be moved."),
+            Self::SelfTarget => {
+                formatter.write_str("A work package cannot be moved beneath itself.")
+            }
+            Self::CurrentParent => {
+                formatter.write_str("The target is already the source's current parent.")
+            }
+            Self::DescendantTarget => {
+                formatter.write_str("A work package cannot be moved beneath a descendant.")
+            }
+            Self::InvalidHierarchy(code) => write!(formatter, "Invalid hierarchy at '{code}'."),
+            Self::CodeOverflow(code) => {
+                write!(
+                    formatter,
+                    "Cannot assign another child code under '{code}'."
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for ReparentError {}
+
 /// The inserted package's position relative to a sibling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SiblingPosition {
@@ -109,6 +150,13 @@ pub enum SiblingPosition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InsertionResult {
     pub inserted_code: HierarchyCode,
+    pub changed_codes: HashMap<HierarchyCode, HierarchyCode>,
+}
+
+/// The moved package's new code and the complete hierarchy-code remapping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReparentResult {
+    pub moved_code: HierarchyCode,
     pub changed_codes: HashMap<HierarchyCode, HierarchyCode>,
 }
 
@@ -560,6 +608,73 @@ impl WorkBreakdownStructure {
         Ok(result)
     }
 
+    /// Validates whether `source` can become the final child of `target`.
+    pub fn validate_reparent(
+        &self,
+        source: WorkPackageId,
+        target: WorkPackageId,
+    ) -> Result<(), ReparentError> {
+        validate_hierarchy(self.root()).map_err(map_reparent_hierarchy_error)?;
+        let source_node = self
+            .iter()
+            .find(|node| node.content.id() == source)
+            .ok_or(ReparentError::UnknownPackage(source))?;
+        let target_node = self
+            .iter()
+            .find(|node| node.content.id() == target)
+            .ok_or(ReparentError::UnknownPackage(target))?;
+        if source_node.parent().is_none() {
+            return Err(ReparentError::RootSource);
+        }
+        if source == target {
+            return Err(ReparentError::SelfTarget);
+        }
+        if source_node
+            .parent()
+            .is_some_and(|parent| parent.content.id() == target)
+        {
+            return Err(ReparentError::CurrentParent);
+        }
+        if node_contains_id(source_node, target) {
+            return Err(ReparentError::DescendantTarget);
+        }
+        next_reparent_segment(target_node)
+            .map_err(|_| ReparentError::CodeOverflow(target_node.content.hierarchy_code.clone()))?;
+        Ok(())
+    }
+
+    /// Atomically moves a complete package subtree beneath `target`.
+    pub fn reparent(
+        &mut self,
+        source: WorkPackageId,
+        target: WorkPackageId,
+    ) -> Result<ReparentResult, ReparentError> {
+        self.validate_reparent(source, target)?;
+        let target_node = self
+            .iter()
+            .find(|node| node.content.id() == target)
+            .expect("validated target must exist");
+        let target_code = target_node.content.hierarchy_code.clone();
+        let moved_code = target_code.child(
+            next_reparent_segment(target_node)
+                .map_err(|_| ReparentError::CodeOverflow(target_code.clone()))?,
+        );
+        let mut candidate = copy_builder(self.root());
+        let mut moved = take_builder(&mut candidate, source)
+            .expect("validated non-root source must exist in copied tree");
+        let mut changed_codes = HashMap::new();
+        rebase_subtree(&mut moved, moved_code.clone(), &mut changed_codes);
+        let new_parent = find_builder_by_id(&mut candidate, target)
+            .expect("validated non-descendant target must remain in copied tree");
+        new_parent.children.push(moved);
+        self.tree = candidate.build();
+        debug_assert!(validate_hierarchy(self.root()).is_ok());
+        Ok(ReparentResult {
+            moved_code,
+            changed_codes,
+        })
+    }
+
     /// Validates and updates a package attribute identified by name.
     pub fn set_attribute(
         &mut self,
@@ -818,6 +933,39 @@ fn validate_hierarchy(node: &Node<WorkPackageData>) -> Result<(), InsertionError
     Ok(())
 }
 
+fn map_reparent_hierarchy_error(error: InsertionError) -> ReparentError {
+    match error {
+        InsertionError::InvalidHierarchy(code) => ReparentError::InvalidHierarchy(code),
+        InsertionError::CodeOverflow(code) => ReparentError::CodeOverflow(code),
+        InsertionError::UnknownCode(_) => unreachable!("hierarchy validation does not look up IDs"),
+    }
+}
+
+fn node_contains_id(node: &Node<WorkPackageData>, id: WorkPackageId) -> bool {
+    node.content.id() == id
+        || node
+            .children()
+            .iter()
+            .any(|child| node_contains_id(child, id))
+}
+
+fn next_reparent_segment(node: &Node<WorkPackageData>) -> Result<u32, ()> {
+    node.children()
+        .last()
+        .map(|child| {
+            child
+                .content
+                .hierarchy_code
+                .segments()
+                .last()
+                .copied()
+                .expect("validated child code is not empty")
+                .checked_add(1)
+                .ok_or(())
+        })
+        .unwrap_or(Ok(1))
+}
+
 fn copy_builder(node: &Node<WorkPackageData>) -> NodeBuilder<WorkPackageData> {
     NodeBuilder {
         content: node.content.clone(),
@@ -839,6 +987,34 @@ fn find_builder<'a>(
     node.children
         .iter_mut()
         .find_map(|child| find_builder(child, code))
+}
+
+fn find_builder_by_id(
+    node: &mut NodeBuilder<WorkPackageData>,
+    id: WorkPackageId,
+) -> Option<&mut NodeBuilder<WorkPackageData>> {
+    if node.content.id() == id {
+        return Some(node);
+    }
+    node.children
+        .iter_mut()
+        .find_map(|child| find_builder_by_id(child, id))
+}
+
+fn take_builder(
+    node: &mut NodeBuilder<WorkPackageData>,
+    id: WorkPackageId,
+) -> Option<NodeBuilder<WorkPackageData>> {
+    if let Some(index) = node
+        .children
+        .iter()
+        .position(|child| child.content.id() == id)
+    {
+        return Some(node.children.remove(index));
+    }
+    node.children
+        .iter_mut()
+        .find_map(|child| take_builder(child, id))
 }
 
 fn empty_package(code: HierarchyCode, defaults: &HashMap<AttributeId, String>) -> WorkPackageData {
@@ -1016,6 +1192,167 @@ mod tests {
             .child(NodeBuilder::new(package("1.4")))
             .build();
         WorkBreakdownStructure::new(tree, vec!["Name".to_owned(), "Details".to_owned()]).unwrap()
+    }
+
+    fn package_id(wbs: &WorkBreakdownStructure, value: &str) -> WorkPackageId {
+        wbs.node(&code(value)).unwrap().content.id()
+    }
+
+    #[test]
+    fn reparent_appends_complete_subtree_to_root_and_preserves_ids_and_values() {
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.2")).child(
+                    NodeBuilder::new(package("1.2.3")).child(NodeBuilder::new(package("1.2.3.7"))),
+                ))
+                .child(NodeBuilder::new(package("1.4")))
+                .build(),
+            vec!["Name".into(), "Details".into()],
+        )
+        .unwrap();
+        let original: HashMap<_, _> = wbs
+            .iter()
+            .map(|node| {
+                (
+                    node.content.id(),
+                    (
+                        node.content.hierarchy_code.clone(),
+                        node.content.attributes().clone(),
+                    ),
+                )
+            })
+            .collect();
+        let source = package_id(&wbs, "1.2.3");
+        let target = package_id(&wbs, "1");
+
+        let result = wbs.reparent(source, target).unwrap();
+
+        assert_eq!(result.moved_code, code("1.5"));
+        assert_eq!(
+            result.changed_codes,
+            HashMap::from([
+                (code("1.2.3"), code("1.5")),
+                (code("1.2.3.7"), code("1.5.7")),
+            ])
+        );
+        assert_eq!(codes(&wbs), ["1", "1.2", "1.4", "1.5", "1.5.7"]);
+        assert_eq!(wbs.parent_code(&code("1.5")), Some(&code("1")));
+        assert_eq!(wbs.parent_code(&code("1.5.7")), Some(&code("1.5")));
+        for (id, (old_code, values)) in original {
+            let mapped_code = result
+                .changed_codes
+                .get(&old_code)
+                .cloned()
+                .unwrap_or(old_code);
+            let node = wbs.node(&mapped_code).unwrap();
+            assert_eq!(node.content.id(), id);
+            assert_eq!(node.content.attributes(), &values);
+        }
+    }
+
+    #[test]
+    fn reparent_appends_to_non_root_last_child_without_compacting_old_parent() {
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.2")))
+                .child(NodeBuilder::new(package("1.5")).child(NodeBuilder::new(package("1.5.8"))))
+                .child(NodeBuilder::new(package("1.9")))
+                .build(),
+            vec!["Name".into(), "Details".into()],
+        )
+        .unwrap();
+        let source = package_id(&wbs, "1.5");
+        let target = package_id(&wbs, "1.2");
+
+        let result = wbs.reparent(source, target).unwrap();
+
+        assert_eq!(result.moved_code, code("1.2.1"));
+        assert_eq!(
+            result.changed_codes,
+            HashMap::from([
+                (code("1.5"), code("1.2.1")),
+                (code("1.5.8"), code("1.2.1.8")),
+            ])
+        );
+        assert_eq!(codes(&wbs), ["1", "1.2", "1.2.1", "1.2.1.8", "1.9"]);
+        assert_eq!(wbs.child_codes(&code("1")).unwrap().len(), 2);
+        assert_eq!(wbs.child_codes(&code("1")).unwrap()[1], &code("1.9"));
+    }
+
+    #[test]
+    fn reparent_validation_rejects_invalid_relationships_atomically() {
+        let mut wbs = sample_wbs();
+        let before = wbs.clone();
+        let root = package_id(&wbs, "1");
+        let first = package_id(&wbs, "1.1");
+        let source = package_id(&wbs, "1.2");
+        let descendant = package_id(&wbs, "1.2.3");
+        let unknown =
+            WorkPackageId::from_persisted("00000000-0000-4000-8000-000000000999").unwrap();
+
+        for (source, target, expected) in [
+            (root, first, ReparentError::RootSource),
+            (source, source, ReparentError::SelfTarget),
+            (source, root, ReparentError::CurrentParent),
+            (source, descendant, ReparentError::DescendantTarget),
+            (unknown, root, ReparentError::UnknownPackage(unknown)),
+            (first, unknown, ReparentError::UnknownPackage(unknown)),
+        ] {
+            assert_eq!(wbs.validate_reparent(source, target), Err(expected.clone()));
+            assert_eq!(wbs.reparent(source, target), Err(expected));
+            assert_eq!(wbs, before);
+        }
+    }
+
+    #[test]
+    fn reparent_rejects_invalid_hierarchy_atomically() {
+        let invalid = NodeBuilder::new(package("1"))
+            .child(NodeBuilder::new(package("1.1")))
+            .child(NodeBuilder::new(package("1.1")))
+            .build();
+        let mut wbs =
+            WorkBreakdownStructure::new(invalid, vec!["Name".into(), "Details".into()]).unwrap();
+        let before = wbs.clone();
+        let source = wbs.root().children()[0].content.id();
+        let target = wbs.root().content.id();
+
+        assert_eq!(
+            wbs.validate_reparent(source, target),
+            Err(ReparentError::InvalidHierarchy(code("1.1")))
+        );
+        assert_eq!(
+            wbs.reparent(source, target),
+            Err(ReparentError::InvalidHierarchy(code("1.1")))
+        );
+        assert_eq!(wbs, before);
+    }
+
+    #[test]
+    fn reparent_rejects_target_child_code_overflow_atomically() {
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.1")))
+                .child(
+                    NodeBuilder::new(package("1.2"))
+                        .child(NodeBuilder::new(package("1.2.4294967295"))),
+                )
+                .build(),
+            vec!["Name".into(), "Details".into()],
+        )
+        .unwrap();
+        let before = wbs.clone();
+        let source = package_id(&wbs, "1.1");
+        let target = package_id(&wbs, "1.2");
+
+        assert_eq!(
+            wbs.validate_reparent(source, target),
+            Err(ReparentError::CodeOverflow(code("1.2")))
+        );
+        assert_eq!(
+            wbs.reparent(source, target),
+            Err(ReparentError::CodeOverflow(code("1.2")))
+        );
+        assert_eq!(wbs, before);
     }
 
     fn persisted_definitions() -> (AttributeDefinitions, AttributeId) {
