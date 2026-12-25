@@ -30,13 +30,13 @@ abstract content, filenames, four sections, and issued-number records.
 
 ### Tests first
 
-- [ ] T003 [US1] Add initially failing creation contract tests in `.github/agents/orchestrator/scripts/draft-feature.tests.sh` for AC-1, nonempty abstract, short-name validation, output, and the four required sections.
-- [ ] T004 [US1] Add initially failing allocation tests in `.github/agents/orchestrator/scripts/draft-feature.tests.sh` for AC-2–AC-3: promoted/deleted drafts, unmerged local and remote branch evidence, working-tree drafts, concurrent claims, D999 exhaustion, ref/filename collisions, and a post-claim write failure without recycling.
+- [X] T003 [US1] Add initially failing creation contract tests in `.github/agents/orchestrator/scripts/draft-feature.tests.sh` for AC-1, nonempty abstract, short-name validation, output, and the four required sections.
+- [X] T004 [US1] Add initially failing allocation tests in `.github/agents/orchestrator/scripts/draft-feature.tests.sh` for AC-2–AC-3: promoted/deleted drafts, unmerged local and remote branch evidence, working-tree drafts, concurrent claims, D999 exhaustion, ref/filename collisions, and a post-claim write failure without recycling.
 
 ### Implementation
 
-- [ ] T005 [US1] Implement atomic, durable sequential issued-number allocation in `.github/agents/orchestrator/scripts/draft-feature.sh`, including evidence scans and failure handling; implement [data-model.md](./data-model.md) `Issued draft record.number` and `Issued draft record.target_commit`, and `Draft.number`.
-- [ ] T006 [US1] Implement no-clobber draft creation and contract output in `.github/agents/orchestrator/scripts/draft-feature.sh`; implement [data-model.md](./data-model.md) `Draft.short_name`, `Draft.filename`, `Draft.abstract`, and `Draft.template_sections`.
+- [X] T005 [US1] Implement atomic, durable sequential issued-number allocation in `.github/agents/orchestrator/scripts/draft-feature.sh`, including evidence scans and failure handling; implement [data-model.md](./data-model.md) `Issued draft record.number` and `Issued draft record.target_commit`, and `Draft.number`.
+- [X] T006 [US1] Implement no-clobber draft creation and contract output in `.github/agents/orchestrator/scripts/draft-feature.sh`; implement [data-model.md](./data-model.md) `Draft.short_name`, `Draft.filename`, `Draft.abstract`, and `Draft.template_sections`.
 - [ ] T007 [US1] Connect the specified create phrase and abstract to the draft command in `.github/agents/orchestrator.agent.md`, documenting the command in `.github/agents/orchestrator/scripts/draft-feature.sh` without changing non-draft initiation.
 - [ ] T008 [US1] Run the creation fixtures in `.github/agents/orchestrator/scripts/draft-feature.tests.sh`; record red/green commands and results against AC-1–AC-3 in `specs/018-draft-feature-spec/abstract.md`.
 
