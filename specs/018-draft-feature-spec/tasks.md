@@ -15,11 +15,11 @@ read-only checklist gate in `speckit-implement`.
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify the existing Bash fixture conventions and baseline behavior in `.github/agents/orchestrator/scripts/start-new-feature.tests.sh` and `.github/skills/speckit-specify/scripts/initialize-feature.tests.ps1`; record actual results in `specs/018-draft-feature-spec/abstract.md`.
+- [X] T001 Verify the existing Bash fixture conventions and baseline behavior in `.github/agents/orchestrator/scripts/start-new-feature.tests.sh` and `.github/skills/speckit-specify/scripts/initialize-feature.tests.ps1`; record actual results in `specs/018-draft-feature-spec/abstract.md`.
 
 ## Phase 2: Foundational
 
-- [ ] T002 Create isolated temporary Git fixture helpers in `.github/agents/orchestrator/scripts/draft-feature.tests.sh`, preserving the real repository and supporting branch, worktree, output, and file-byte assertions.
+- [X] T002 Create isolated temporary Git fixture helpers in `.github/agents/orchestrator/scripts/draft-feature.tests.sh`, preserving the real repository and supporting branch, worktree, output, and file-byte assertions.
 
 ## Phase 3: User Story 1 — Capture a draft (MVP)
 
