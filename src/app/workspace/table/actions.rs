@@ -1,6 +1,6 @@
 //! Coordinates WBS table selection, context menus, resizing, and row insertion.
 
-use super::super::{Message, Workspace, WorkspaceState};
+use super::super::{Message, RowInsertion, Workspace, WorkspaceState};
 use crate::model::HierarchyCode;
 use crate::ui::ViewMode;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
@@ -34,20 +34,24 @@ impl WorkspaceState {
 
     /// Opens a row context menu after checking modal state and package availability.
     pub(in crate::app) fn open_row_menu(&mut self, code: HierarchyCode) -> Task<Message> {
-        if self.modal_editor_open() || self.shell.about_open || self.shell.attributes_open {
+        if self.shell.view_mode != ViewMode::Grid
+            || self.modal_editor_open()
+            || self.shell.about_open
+            || self.shell.attributes_open
+        {
             return Task::none();
         }
-        if self
+        let Some(root) = self
             .project
             .wbs
             .as_ref()
             .and_then(|wbs| wbs.node(&code))
-            .is_none()
-        {
+            .map(|node| node.parent().is_none())
+        else {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
-        }
-        if let Err(error) = self.table.open_row_menu(code) {
+        };
+        if let Err(error) = self.table.open_row_menu(code, root) {
             self.attribute_error = Some(error.to_owned());
             return Task::none();
         }
@@ -56,17 +60,75 @@ impl WorkspaceState {
         Task::none()
     }
 
-    /// Inserts a parent or child row and coordinates the editor and error state.
-    pub(in crate::app) fn insert_row(&mut self, parent: bool) -> Task<Message> {
-        match Workspace::insert_row(self, parent) {
+    /// Opens the row menu for the current selection without requiring a pointer.
+    pub(in crate::app) fn open_selected_row_menu(&mut self) -> Task<Message> {
+        if self.shell.view_mode != ViewMode::Grid
+            || self.modal_editor_open()
+            || self.shell.about_open
+            || self.shell.attributes_open
+        {
+            return Task::none();
+        }
+        let Some(code) = self.table.selected.as_ref() else {
+            return Task::none();
+        };
+        let Some(root) = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.node(code))
+            .map(|node| node.parent().is_none())
+        else {
+            self.attribute_error = Some(format!("Work package '{code}' does not exist."));
+            return Task::none();
+        };
+        if let Err(error) = self.table.open_selected_row_menu(root) {
+            self.attribute_error = Some(error.to_owned());
+            return Task::none();
+        }
+        self.shell.menu.open_menu = None;
+        self.attribute_error = None;
+        Task::none()
+    }
+
+    /// Inserts a row and coordinates the editor and error state.
+    pub(in crate::app) fn insert_row(&mut self, insertion: RowInsertion) -> Task<Message> {
+        match Workspace::insert_row(self, insertion) {
             Ok(()) => {
                 if self.inline_editor_open() {
                     self.close_attribute_editor();
                 }
                 self.attribute_error = None;
+                if let Some(task) = self.focus_first_sibling_attribute(insertion) {
+                    return task;
+                }
             }
             Err(error) => self.attribute_error = Some(error),
         }
         Task::none()
+    }
+
+    fn focus_first_sibling_attribute(&self, insertion: RowInsertion) -> Option<Task<Message>> {
+        if !matches!(
+            insertion,
+            RowInsertion::SiblingBefore | RowInsertion::SiblingAfter
+        ) {
+            return None;
+        }
+        let code = self.table.selected.as_ref()?;
+        let package_id = self.project.wbs.as_ref()?.node(code)?.content.id();
+        let attribute_id = self
+            .project
+            .definitions
+            .as_slice()
+            .iter()
+            .find(|definition| definition.visible)?
+            .id;
+        Some(crate::ui::components::stdwidget_dialog::focus_first_owned(
+            crate::ui::components::stdwidget_wbs_table::attribute_cell_scope_id(
+                package_id,
+                attribute_id,
+            ),
+        ))
     }
 }

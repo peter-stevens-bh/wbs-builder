@@ -95,6 +95,13 @@ impl fmt::Display for InsertionError {
 
 impl std::error::Error for InsertionError {}
 
+/// The inserted package's position relative to a sibling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SiblingPosition {
+    Before,
+    After,
+}
+
 /// The inserted node's code and mappings for existing nodes whose codes changed.
 ///
 /// Apply each mapping once to a pre-insertion code; an absent code is unchanged.
@@ -505,6 +512,15 @@ impl WorkBreakdownStructure {
         self.insert(code, InsertionKind::FirstChild)
     }
 
+    /// Insert a new sibling immediately before or after the selected package.
+    pub fn insert_sibling(
+        &mut self,
+        code: &HierarchyCode,
+        position: SiblingPosition,
+    ) -> Result<InsertionResult, InsertionError> {
+        self.insert(code, InsertionKind::Sibling(position))
+    }
+
     fn insert(
         &mut self,
         code: &HierarchyCode,
@@ -515,8 +531,6 @@ impl WorkBreakdownStructure {
             return Err(InsertionError::UnknownCode(code.clone()));
         }
         let mut candidate = copy_builder(self.root());
-        let target = find_builder(&mut candidate, code)
-            .expect("validated target must be present in copied tree");
         let mut result = InsertionResult {
             inserted_code: code.clone(),
             changed_codes: HashMap::new(),
@@ -528,8 +542,19 @@ impl WorkBreakdownStructure {
             .map(|definition| (definition.id, definition.default_value.clone()))
             .collect();
         match kind {
-            InsertionKind::Parent => insert_parent(target, &defaults, &mut result),
-            InsertionKind::FirstChild => insert_first_child(target, &defaults, &mut result)?,
+            InsertionKind::Parent => {
+                let target = find_builder(&mut candidate, code)
+                    .expect("validated target must be present in copied tree");
+                insert_parent(target, &defaults, &mut result);
+            }
+            InsertionKind::FirstChild => {
+                let target = find_builder(&mut candidate, code)
+                    .expect("validated target must be present in copied tree");
+                insert_first_child(target, &defaults, &mut result)?;
+            }
+            InsertionKind::Sibling(position) => {
+                insert_sibling(&mut candidate, code, position, &defaults, &mut result)?;
+            }
         }
         self.tree = candidate.build();
         Ok(result)
@@ -711,6 +736,7 @@ impl WorkBreakdownStructure {
 enum InsertionKind {
     Parent,
     FirstChild,
+    Sibling(SiblingPosition),
 }
 
 fn validate_persisted_preorder(packages: &[WorkPackageData]) -> Result<(), TreeRestorationError> {
@@ -855,6 +881,77 @@ fn insert_first_child(
     result.inserted_code = parent_code.child(1);
     target.children.insert(
         0,
+        NodeBuilder::new(empty_package(result.inserted_code.clone(), ids)),
+    );
+    Ok(())
+}
+
+fn insert_sibling(
+    root: &mut NodeBuilder<WorkPackageData>,
+    target_code: &HierarchyCode,
+    position: SiblingPosition,
+    ids: &HashMap<AttributeId, String>,
+    result: &mut InsertionResult,
+) -> Result<(), InsertionError> {
+    if &root.content.hierarchy_code == target_code {
+        return Err(InsertionError::InvalidHierarchy(target_code.clone()));
+    }
+    let parent_code = target_code
+        .parent()
+        .expect("a non-root hierarchy code has a parent");
+    let parent = find_builder(root, &parent_code)
+        .expect("validated target must have a parent in copied tree");
+    let parent_code = parent.content.hierarchy_code.clone();
+    let target_index = parent
+        .children
+        .iter()
+        .position(|child| &child.content.hierarchy_code == target_code)
+        .expect("validated target must be a child of its parent");
+    let insertion_index = match position {
+        SiblingPosition::Before => target_index,
+        SiblingPosition::After => target_index + 1,
+    };
+    let preceding_segment = if position == SiblingPosition::Before {
+        insertion_index
+            .checked_sub(1)
+            .map(|index| {
+                *parent.children[index]
+                    .content
+                    .hierarchy_code
+                    .segments()
+                    .last()
+                    .expect("validated child code is not empty")
+            })
+            .unwrap_or(0)
+    } else {
+        *parent.children[target_index]
+            .content
+            .hierarchy_code
+            .segments()
+            .last()
+            .expect("validated child code is not empty")
+    };
+    let inserted_segment = preceding_segment
+        .checked_add(1)
+        .ok_or_else(|| InsertionError::CodeOverflow(parent_code.clone()))?;
+    let mut previous = inserted_segment;
+    for child in &mut parent.children[insertion_index..] {
+        let segment = *child
+            .content
+            .hierarchy_code
+            .segments()
+            .last()
+            .expect("validated child code is not empty");
+        previous = next_segment(segment, previous, &parent_code)?;
+        rebase_subtree(
+            child,
+            parent_code.child(previous),
+            &mut result.changed_codes,
+        );
+    }
+    result.inserted_code = parent_code.child(inserted_segment);
+    parent.children.insert(
+        insertion_index,
         NodeBuilder::new(empty_package(result.inserted_code.clone(), ids)),
     );
     Ok(())
@@ -1596,6 +1693,188 @@ mod tests {
         let result = wbs.insert_first_child(&code("1.4294967295")).unwrap();
         assert_eq!(result.inserted_code, code("1.4294967295.1"));
         assert!(result.changed_codes.is_empty());
+    }
+
+    #[test]
+    fn inserting_sibling_before_places_package_immediately_before_target() {
+        let mut wbs = sample_wbs();
+
+        let result = wbs
+            .insert_sibling(&code("1.2"), SiblingPosition::Before)
+            .unwrap();
+
+        assert_eq!(result.inserted_code, code("1.2"));
+        assert_eq!(
+            result.changed_codes,
+            HashMap::from([(code("1.2"), code("1.3")), (code("1.2.3"), code("1.3.3")),])
+        );
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.3", "1.3.3", "1.4"]);
+        assert_eq!(wbs.parent_code(&code("1.2")), Some(&code("1")));
+        assert_eq!(wbs.parent_code(&code("1.3")), Some(&code("1")));
+        assert_eq!(wbs.parent_code(&code("1.3.3")), Some(&code("1.3")));
+    }
+
+    #[test]
+    fn inserting_sibling_after_places_package_after_entire_target_subtree() {
+        let mut wbs = sample_wbs();
+
+        let result = wbs
+            .insert_sibling(&code("1.2"), SiblingPosition::After)
+            .unwrap();
+
+        assert_eq!(result.inserted_code, code("1.3"));
+        assert!(result.changed_codes.is_empty());
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.2.3", "1.3", "1.4"]);
+        assert_eq!(
+            wbs.child_codes(&code("1"))
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            ["1.1", "1.2", "1.3", "1.4"]
+        );
+        assert_eq!(wbs.parent_code(&code("1.2.3")), Some(&code("1.2")));
+        assert_eq!(wbs.parent_code(&code("1.3")), Some(&code("1")));
+    }
+
+    #[test]
+    fn inserting_sibling_uses_defaults_and_preserves_existing_ids_and_values() {
+        let mut wbs = sample_wbs();
+        let mut definitions = wbs.definitions().clone();
+        definitions.set_yes_no_settings(1, "Yes".into()).unwrap();
+        wbs.apply_definitions(definitions).unwrap();
+        let original: HashMap<_, _> = wbs
+            .iter()
+            .map(|node| {
+                (
+                    node.content.hierarchy_code.clone(),
+                    (node.content.id(), node.content.attributes().clone()),
+                )
+            })
+            .collect();
+
+        let result = wbs
+            .insert_sibling(&code("1.1"), SiblingPosition::After)
+            .unwrap();
+
+        assert_eq!(
+            wbs.ordered_values(&wbs.node(&result.inserted_code).unwrap().content),
+            ["", "Yes"]
+        );
+        for (old_code, (id, values)) in &original {
+            let current = result.changed_codes.get(old_code).unwrap_or(old_code);
+            let node = wbs.node(current).unwrap();
+            assert_eq!(node.content.id(), *id);
+            assert_eq!(node.content.attributes(), values);
+        }
+        assert!(
+            !original
+                .values()
+                .any(|(id, _)| *id == wbs.node(&result.inserted_code).unwrap().content.id())
+        );
+    }
+
+    #[test]
+    fn inserting_sibling_uses_sparse_gaps_without_remapping() {
+        let sparse = || {
+            WorkBreakdownStructure::new(
+                NodeBuilder::new(package("1"))
+                    .child(NodeBuilder::new(package("1.2")))
+                    .child(NodeBuilder::new(package("1.5")))
+                    .child(NodeBuilder::new(package("1.9")))
+                    .build(),
+                vec!["Name".into(), "Details".into()],
+            )
+            .unwrap()
+        };
+
+        let mut before = sparse();
+        let result = before
+            .insert_sibling(&code("1.5"), SiblingPosition::Before)
+            .unwrap();
+        assert_eq!(result.inserted_code, code("1.3"));
+        assert!(result.changed_codes.is_empty());
+        assert_eq!(codes(&before), ["1", "1.2", "1.3", "1.5", "1.9"]);
+
+        let mut after = sparse();
+        let result = after
+            .insert_sibling(&code("1.5"), SiblingPosition::After)
+            .unwrap();
+        assert_eq!(result.inserted_code, code("1.6"));
+        assert!(result.changed_codes.is_empty());
+        assert_eq!(codes(&after), ["1", "1.2", "1.5", "1.6", "1.9"]);
+    }
+
+    #[test]
+    fn inserting_sibling_remaps_colliding_successor_and_its_descendants() {
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.1")))
+                .child(NodeBuilder::new(package("1.2")).child(NodeBuilder::new(package("1.2.3"))))
+                .child(NodeBuilder::new(package("1.4")))
+                .build(),
+            vec!["Name".into(), "Details".into()],
+        )
+        .unwrap();
+
+        let result = wbs
+            .insert_sibling(&code("1.1"), SiblingPosition::After)
+            .unwrap();
+
+        assert_eq!(result.inserted_code, code("1.2"));
+        assert_eq!(
+            result.changed_codes,
+            HashMap::from([(code("1.2"), code("1.3")), (code("1.2.3"), code("1.3.3")),])
+        );
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.3", "1.3.3", "1.4"]);
+        assert_eq!(wbs.attribute(&code("1.3"), "Name"), Some("Package 1.2"));
+        assert_eq!(wbs.attribute(&code("1.3.3"), "Name"), Some("Package 1.2.3"));
+    }
+
+    #[test]
+    fn sibling_root_and_unknown_code_errors_are_atomic() {
+        let mut wbs = sample_wbs();
+        let before = wbs.clone();
+
+        for position in [SiblingPosition::Before, SiblingPosition::After] {
+            assert_eq!(
+                wbs.insert_sibling(&code("1"), position),
+                Err(InsertionError::InvalidHierarchy(code("1")))
+            );
+            assert_eq!(wbs, before);
+            assert_eq!(
+                wbs.insert_sibling(&code("9"), position),
+                Err(InsertionError::UnknownCode(code("9")))
+            );
+            assert_eq!(wbs, before);
+        }
+    }
+
+    #[test]
+    fn sibling_segment_overflow_is_atomic() {
+        let tree = NodeBuilder::new(package("1"))
+            .child(NodeBuilder::new(package("1.4294967294")))
+            .child(NodeBuilder::new(package("1.4294967295")))
+            .build();
+        let mut wbs =
+            WorkBreakdownStructure::new(tree, vec!["Name".into(), "Details".into()]).unwrap();
+        let before = wbs.clone();
+
+        assert_eq!(
+            wbs.insert_sibling(&code("1.4294967294"), SiblingPosition::After),
+            Err(InsertionError::CodeOverflow(code("1")))
+        );
+        assert_eq!(wbs, before);
+        assert_eq!(
+            wbs.insert_sibling(&code("1.4294967295"), SiblingPosition::After),
+            Err(InsertionError::CodeOverflow(code("1")))
+        );
+        assert_eq!(wbs, before);
+        assert_eq!(
+            wbs.insert_sibling(&code("1.4294967295"), SiblingPosition::Before),
+            Err(InsertionError::CodeOverflow(code("1")))
+        );
+        assert_eq!(wbs, before);
     }
 
     #[test]

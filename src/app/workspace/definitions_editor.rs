@@ -31,7 +31,7 @@ impl WorkspaceState {
         self.dialog_feedback = None;
         self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
         self.table.stop_resize();
-        self.table.context_menu = None;
+        self.table.close_row_menu();
         crate::startup::sync_attribute_editor(true);
         match self
             .definitions_draft

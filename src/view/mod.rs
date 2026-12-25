@@ -193,6 +193,8 @@ fn shell(
             stdwidget_wbs_table::WbsContextMenu::new(
                 iced::Point::new(position.x, position.y),
                 size,
+                workspace.table.row_menu_target_is_root(),
+                workspace.table.row_menu_action(),
             )
             .view()
             .map(stdwidget_wbs_table::Event::ContextMenu)

@@ -67,7 +67,24 @@ try {
         throw 'Spec Kit returned an invalid sequential feature identity.'
     }
 
-    $name = [string] $identity.BRANCH_NAME
+    $featureNumber = [int] $identity.FEATURE_NUM
+    $existingNumbers = @()
+    if (Test-Path -LiteralPath (Join-Path $root 'specs')) {
+        $existingNumbers += Get-ChildItem -LiteralPath (Join-Path $root 'specs') -Directory |
+            Where-Object Name -Match '^\d{3,}' |
+            ForEach-Object { [int] ([regex]::Match($_.Name, '^\d{3,}').Value) }
+    }
+    $featurespecDirectory = Join-Path $root 'featurespecs'
+    if (Test-Path -LiteralPath $featurespecDirectory) {
+        $existingNumbers += Get-ChildItem -LiteralPath $featurespecDirectory -File |
+            Where-Object Name -Match '^\d{3,}' |
+            ForEach-Object { [int] ([regex]::Match($_.Name, '^\d{3,}').Value) }
+    }
+    if ($existingNumbers.Count -gt 0) {
+        $featureNumber = [Math]::Max($featureNumber, ($existingNumbers | Measure-Object -Maximum).Maximum + 1)
+    }
+    $number = $featureNumber.ToString('000')
+    $name = "$number-$ShortName"
     $directory = Join-Path $root "specs\$name"
     $legacyDirectory = Join-Path $root 'featurespecs'
     $legacyInput = Join-Path $legacyDirectory "$name.md"
@@ -94,9 +111,9 @@ try {
         }
         $spec = ([string] $specTemplate.TEMPLATE_CONTENT).Replace('[FEATURE NAME]', $ShortName).
             Replace('[DATE]', (Get-Date -Format 'yyyy-MM-dd')).Replace('[###-feature-name]', $name).
-            Replace('[###]', [string] $identity.FEATURE_NUM).Replace('$ARGUMENTS', $Description)
+            Replace('[###]', $number).Replace('$ARGUMENTS', $Description)
         $abstract = ([string] $abstractTemplate.TEMPLATE_CONTENT).Replace('[FEATURE NAME]', $ShortName).
-            Replace('[NNN or timestamp]', [string] $identity.FEATURE_NUM).
+            Replace('[NNN or timestamp]', $number).
             Replace('[short-name]', $ShortName).Replace('[resolved-feature-name]', $name).
             Replace('[One concise paragraph describing the user outcome and scope.]', $Description)
     }
@@ -113,7 +130,7 @@ try {
             $legacyContent = @"
 # $name
 
-**Feature Number**: ``$($identity.FEATURE_NUM)``
+**Feature Number**: ``$number``
 
 **Abstract**: $Description
 "@
@@ -133,7 +150,7 @@ try {
 
     @{
         BRANCH_NAME = $name
-        FEATURE_NUM = [string] $identity.FEATURE_NUM
+        FEATURE_NUM = $number
         SPECIFY_FEATURE_DIRECTORY = if ($RequirementsApproved) { $directory } else { $null }
         SPEC_FILE = if ($RequirementsApproved) { Join-Path $directory 'spec.md' } else { $null }
         ABSTRACT_FILE = if ($RequirementsApproved) { Join-Path $directory 'abstract.md' } else { $null }
