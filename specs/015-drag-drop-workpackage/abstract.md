@@ -21,7 +21,7 @@ and persistence behavior.
 - [x] Requirements agreed
 - [x] Specification clarified
 - [x] Plan created
-- [ ] Tasks created
+- [x] Tasks created
 - [ ] Implementation completed
 - [ ] Integration verified
 - [ ] Manual verification completed
@@ -49,5 +49,9 @@ and persistence behavior.
 | UX behavior | Pointer grip drag and keyboard pickup/drop are approved; valid/invalid target, cancellation, atomic edit, and focus behavior are explicit. | pass |
 | Architecture | Stable package IDs, table-owned drag session, atomic domain reparent, project transaction, code-remap history, and existing persistence are defined. | pass |
 | Plan created | [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md), [drag-move.md](./contracts/drag-move.md), and [quickstart.md](./quickstart.md) are complete. | pass |
+| Tasks created | [tasks.md](./tasks.md) defines 27 dependency-ordered test-first tasks for one P1 drag/reparent story. | pass |
 
-**Next Gate**: Generate dependency-ordered test-first tasks.
+**Next Gate**: Implement T001-T006 as the first domain/project transaction
+checkpoint.
+
+**Status**: Ready for Implementation
