@@ -9,6 +9,3 @@ dist/
 /.specify/templates/*
 !/.specify/templates/abstract-template.md
 !/.specify/templates/spec-template.md
-/.github/*
-!/.github/skills/
-!/.github/agents/
