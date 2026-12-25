@@ -115,6 +115,15 @@ pub(crate) trait WbsTable {
 impl WbsTable for State {
     fn update(&mut self, event: Event) -> Outcome {
         match event {
+            Event::SelectRow {
+                package_id,
+                clicked_attribute_id,
+                focus_after,
+            } => Outcome::SelectRow {
+                package_id,
+                clicked_attribute_id,
+                focus_after,
+            },
             Event::ContextMenu(ContextMenuEvent::Dismiss) => {
                 self.close_row_menu();
                 Outcome::Handled
@@ -475,6 +484,11 @@ impl State {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    SelectRow {
+        package_id: WorkPackageId,
+        clicked_attribute_id: Option<AttributeId>,
+        focus_after: bool,
+    },
     StartColumnResize(usize),
     OpenRowMenu(WorkPackageId),
     OpenSelectedRowMenu,
@@ -529,6 +543,11 @@ pub(crate) enum Event {
 
 pub(crate) enum Outcome {
     Handled,
+    SelectRow {
+        package_id: WorkPackageId,
+        clicked_attribute_id: Option<AttributeId>,
+        focus_after: bool,
+    },
     InsertRow(RowMenuAction),
     StartColumnResize(usize),
     OpenRowMenu(WorkPackageId),
@@ -751,7 +770,14 @@ fn hierarchy_code_cell(
         .clip(true)
         .padding([8, 12])
         .style(move |_| row_style(selected, drag));
-    let mut target = mouse_area(cell).on_right_press(Event::OpenRowMenu(package.id()));
+    let package_id = package.id();
+    let mut target = mouse_area(cell)
+        .on_press(Event::SelectRow {
+            package_id,
+            clicked_attribute_id: None,
+            focus_after: true,
+        })
+        .on_right_press(Event::OpenRowMenu(package_id));
     if let Some(active) = active_drag {
         let id = package.id();
         target = target
@@ -1017,9 +1043,10 @@ fn attribute_cell(
             .width(Fill)
             .style(move |_| row_style(selected, drag));
         return mouse_area(cell)
-            .on_press(Event::EditAttribute {
+            .on_press(Event::SelectRow {
                 package_id: package.id(),
-                attribute_id: id,
+                clicked_attribute_id: Some(id),
+                focus_after: true,
             })
             .on_right_press(Event::OpenRowMenu(package.id()))
             .into();
@@ -1029,14 +1056,19 @@ fn attribute_cell(
         let package_id = package.id();
         let selected = selected == Some(&code);
         let input = stdwidget_choice::ChoiceView::new(choices, &package.attributes()[&id])
-            .view()
-            .map(
-                move |stdwidget_choice::Event::Selected(value)| Event::ChooseAttribute {
+            .view_with_open()
+            .map(move |event| match event {
+                stdwidget_choice::Event::Opened => Event::SelectRow {
+                    package_id,
+                    clicked_attribute_id: Some(id),
+                    focus_after: false,
+                },
+                stdwidget_choice::Event::Selected(value) => Event::ChooseAttribute {
                     package_id,
                     attribute_id: id,
                     value,
                 },
-            );
+            });
         return mouse_area(
             container(input)
                 .id(attribute_cell_scope_id(package_id, id))
@@ -1044,6 +1076,11 @@ fn attribute_cell(
                 .width(Fill)
                 .style(move |_| row_style(selected, drag)),
         )
+        .on_press(Event::SelectRow {
+            package_id,
+            clicked_attribute_id: Some(id),
+            focus_after: false,
+        })
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
     }
@@ -1065,6 +1102,11 @@ fn attribute_cell(
                 .width(Fill)
                 .style(move |_| row_style(selected, drag)),
         )
+        .on_press(Event::SelectRow {
+            package_id,
+            clicked_attribute_id: Some(id),
+            focus_after: false,
+        })
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
     }

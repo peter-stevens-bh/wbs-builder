@@ -2,7 +2,7 @@
 
 use super::super::{Message, RowInsertion, WorkspaceState};
 use crate::model::{AttributeId, WorkPackageId};
-use crate::ui::components::stdwidget_value_editor::Event as EditorEvent;
+use crate::ui::components::stdwidget_value_editor::{AttributeTarget, Event as EditorEvent};
 use crate::ui::components::stdwidget_wbs_table::{
     Event as TableEvent, Outcome as TableOutcome, RowMenuAction, WbsTable,
 };
@@ -11,11 +11,18 @@ use iced::Task;
 impl WorkspaceState {
     /// Delegates a table event and coordinates its outcome with other workspace features.
     pub(in crate::app) fn update_table_view(&mut self, event: TableEvent) -> Task<Message> {
-        if self.table.is_dragging() && !event.is_drag_event() {
+        if self.import.status == crate::app::workspace::import::ImportStatus::Reading
+            || self.table.is_dragging() && !event.is_drag_event()
+        {
             return Task::none();
         }
         match self.table.update(event) {
             TableOutcome::Handled => Task::none(),
+            TableOutcome::SelectRow {
+                package_id,
+                clicked_attribute_id,
+                focus_after,
+            } => self.select_table_row(package_id, clicked_attribute_id, focus_after),
             TableOutcome::InsertRow(action) => {
                 if self.table.selected.is_none() {
                     self.table.close_row_menu();
@@ -88,11 +95,88 @@ impl WorkspaceState {
         if !self.editing_attribute(&code, &name) {
             return focus;
         }
+
         let update = focus.chain(self.update_value_editor(EditorEvent::AttributeInput(value)));
         if save {
             update.chain(self.save_attribute())
         } else {
             update
         }
+    }
+
+    fn select_table_row(
+        &mut self,
+        package_id: WorkPackageId,
+        clicked_attribute_id: Option<AttributeId>,
+        focus_after: bool,
+    ) -> Task<Message> {
+        if self.modal_editor_open() {
+            return Task::none();
+        }
+        let Some(code) = self.package_code(package_id) else {
+            return Task::none();
+        };
+        let clicked_name = clicked_attribute_id.and_then(|id| {
+            self.project
+                .definitions
+                .as_slice()
+                .iter()
+                .find(|definition| definition.id == id)
+                .map(|definition| definition.name.as_str())
+        });
+        let current = self
+            .value_editor
+            .draft
+            .as_ref()
+            .and_then(|editor| match &editor.target {
+                AttributeTarget::Existing { code, name } => Some((code, name)),
+                AttributeTarget::Package { .. } => None,
+            });
+        let changes_cell = current.is_some_and(|(current_code, current_name)| {
+            current_code != &code || clicked_name.is_some_and(|name| current_name != name)
+        });
+        if current.is_some() && changes_cell && !self.commit_attribute() {
+            return iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID);
+        }
+        self.table.selected = Some(code.clone());
+        if !focus_after {
+            return Task::none();
+        }
+        let definitions = self.project.definitions.as_slice();
+        let start = clicked_attribute_id
+            .and_then(|id| {
+                definitions
+                    .iter()
+                    .position(|definition| definition.id == id)
+            })
+            .map_or(0, |index| index + 1);
+        let Some(attribute_id) = self
+            .project
+            .definitions
+            .as_slice()
+            .iter()
+            .skip(start)
+            .find(|definition| {
+                definition.visible
+                    && !matches!(definition.kind, crate::model::AttributeType::Date { .. })
+            })
+            .map(|definition| definition.id)
+        else {
+            return Task::none();
+        };
+        let package_id = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.node(&code))
+            .expect("selected package exists")
+            .content
+            .id();
+        crate::ui::components::stdwidget_dialog::focus_first_owned(
+            crate::ui::components::stdwidget_wbs_table::attribute_cell_scope_id(
+                package_id,
+                attribute_id,
+            ),
+        )
     }
 }
