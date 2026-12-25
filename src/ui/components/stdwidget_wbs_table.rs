@@ -10,8 +10,9 @@ use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
 use crate::ui::style::{Style, TextStyleExt, attribute_input_style, control_style, panel_style};
+use iced::advanced::Renderer as _;
 use iced::advanced::Widget;
-use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::widget::{self, Operation, Tree, operation, tree};
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer};
 use iced::widget::{
     Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
@@ -24,7 +25,10 @@ mod model;
 
 pub(crate) use model::RowMenuAction;
 pub(crate) use model::TableModel;
-use model::{TableEditor, TableRow, hierarchy_depth, hierarchy_indentation};
+use model::{
+    DragRowState, TableEditor, TableRow, adjacent_drag_target, drag_grip_label, hierarchy_depth,
+    hierarchy_indentation,
+};
 
 const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
 const ROW_MENU_WIDTH: f32 = 180.0;
@@ -33,6 +37,7 @@ const ROW_MENU_PADDING: f32 = 8.0;
 const ROW_MENU_HEIGHT: f32 =
     RowMenuAction::ALL.len() as f32 * ROW_MENU_ITEM_HEIGHT + ROW_MENU_PADDING * 2.0;
 const KEYBOARD_MENU_POSITION: Position = Position { x: 0.0, y: 0.0 };
+const DRAG_GRIP_WIDTH: f32 = 24.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Position {
@@ -49,6 +54,38 @@ pub(crate) struct State {
     column_drag: Option<(usize, f32, f32)>,
     context_menu_root: bool,
     context_menu_action: Option<RowMenuAction>,
+    next_drag_session: u64,
+    drag: Option<DragState>,
+}
+
+struct DragState {
+    session: u64,
+    source: WorkPackageId,
+    target: Option<WorkPackageId>,
+    selection_before: Option<HierarchyCode>,
+    mode: DragMode,
+    visible: Vec<WorkPackageId>,
+    drop_pending: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DragMode {
+    Pointer,
+    Keyboard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DragPresentation {
+    pub(crate) session: u64,
+    pub(crate) source: WorkPackageId,
+    pub(crate) target: Option<WorkPackageId>,
+    pub(crate) mode: DragMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DragCancellation {
+    pub(crate) source: WorkPackageId,
+    pub(crate) mode: DragMode,
 }
 
 /// Defines WBS table event handling, selection, and resize state.
@@ -136,6 +173,77 @@ impl WbsTable for State {
                 value,
             },
             Event::SaveAttribute => Outcome::SaveAttribute,
+            Event::DragHandlePressed { source, mode }
+            | Event::KeyboardGripPressed { source, mode } => {
+                if self.drag.is_some() {
+                    Outcome::Handled
+                } else {
+                    Outcome::BeginDrag { source, mode }
+                }
+            }
+            Event::DragTargetEntered { session, target }
+            | Event::KeyboardTargetMoved { session, target } => {
+                if let Some(drag) = self
+                    .drag
+                    .as_mut()
+                    .filter(|drag| drag.session == session && !drag.drop_pending)
+                {
+                    drag.target = Some(target);
+                }
+                Outcome::Handled
+            }
+            Event::DragTargetExited { session, target } => {
+                if let Some(drag) = self.drag.as_mut().filter(|drag| {
+                    drag.session == session && drag.target == Some(target) && !drag.drop_pending
+                }) {
+                    drag.target = None;
+                }
+                Outcome::Handled
+            }
+            Event::DropDrag { session } => {
+                let Some(drag) = self
+                    .drag
+                    .as_mut()
+                    .filter(|drag| drag.session == session && !drag.drop_pending)
+                else {
+                    return Outcome::Handled;
+                };
+                let Some(target) = drag.target else {
+                    let cancellation = DragCancellation {
+                        source: drag.source,
+                        mode: drag.mode,
+                    };
+                    self.cancel_drag();
+                    return Outcome::DragCancelled {
+                        source: cancellation.source,
+                        mode: cancellation.mode,
+                    };
+                };
+                drag.drop_pending = true;
+                Outcome::CommitDrag {
+                    session,
+                    source: drag.source,
+                    target,
+                }
+            }
+            Event::CancelDrag { session } => {
+                let Some(cancellation) = self
+                    .drag
+                    .as_ref()
+                    .filter(|drag| drag.session == session)
+                    .map(|drag| DragCancellation {
+                        source: drag.source,
+                        mode: drag.mode,
+                    })
+                else {
+                    return Outcome::Handled;
+                };
+                self.cancel_drag();
+                Outcome::DragCancelled {
+                    source: cancellation.source,
+                    mode: cancellation.mode,
+                }
+            }
         }
     }
 
@@ -145,6 +253,28 @@ impl WbsTable for State {
         if self.context_menu.is_some() {
             return row_menu_key_event(key, modifiers, self.context_menu_action)
                 .map(Event::ContextMenu);
+        }
+        if let Some(drag) = self.drag.as_ref() {
+            let plain =
+                !modifiers.control() && !modifiers.alt() && !modifiers.logo() && !modifiers.shift();
+            let current = drag.target.unwrap_or(drag.source);
+            return match key.as_ref() {
+                keyboard::Key::Named(Named::ArrowUp | Named::ArrowDown) if plain => {
+                    let forward = matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowDown));
+                    Some(Event::KeyboardTargetMoved {
+                        session: drag.session,
+                        target: adjacent_drag_target(&drag.visible, current, forward)
+                            .unwrap_or(current),
+                    })
+                }
+                keyboard::Key::Named(Named::Enter) if plain => Some(Event::DropDrag {
+                    session: drag.session,
+                }),
+                keyboard::Key::Named(Named::Escape | Named::Tab) => Some(Event::CancelDrag {
+                    session: drag.session,
+                }),
+                _ => None,
+            };
         }
         let open_shortcut = (matches!(key, keyboard::Key::Named(Named::F10))
             && modifiers.shift()
@@ -175,6 +305,7 @@ impl WbsTable for State {
             .collect();
         self.column_drag = None;
         self.selected = None;
+        self.drag = None;
         self.close_row_menu();
     }
 
@@ -240,6 +371,84 @@ impl WbsTable for State {
 }
 
 impl State {
+    pub(crate) fn start_drag(
+        &mut self,
+        source: WorkPackageId,
+        mode: DragMode,
+        wbs: &WorkBreakdownStructure,
+    ) -> Result<u64, String> {
+        if self.drag.is_some() {
+            return Err("A work-package move is already active.".to_owned());
+        }
+        let source_node = wbs
+            .iter()
+            .find(|node| node.content.id() == source)
+            .ok_or("The source work package is no longer available.")?;
+        if source_node.parent().is_none() {
+            return Err("The root work package cannot be moved.".to_owned());
+        }
+        let session = self
+            .next_drag_session
+            .checked_add(1)
+            .ok_or("No more work-package move sessions are available.")?;
+        self.next_drag_session = session;
+        self.stop_resize();
+        self.close_row_menu();
+        self.drag = Some(DragState {
+            session,
+            source,
+            target: None,
+            selection_before: self.selected.clone(),
+            mode,
+            visible: wbs.iter().map(|node| node.content.id()).collect(),
+            drop_pending: false,
+        });
+        self.selected = Some(source_node.content.hierarchy_code.clone());
+        Ok(session)
+    }
+
+    pub(crate) fn cancel_drag(&mut self) -> Option<DragCancellation> {
+        let drag = self.drag.take()?;
+        self.selected = drag.selection_before;
+        Some(DragCancellation {
+            source: drag.source,
+            mode: drag.mode,
+        })
+    }
+
+    pub(crate) fn complete_drag(&mut self, moved_code: HierarchyCode) {
+        if self.drag.take().is_some() {
+            self.selected = Some(moved_code);
+        }
+    }
+
+    pub(crate) fn clear_project(&mut self) {
+        self.column_widths.clear();
+        self.column_drag = None;
+        self.context_menu = None;
+        self.cursor_position = None;
+        self.selected = None;
+        self.drag = None;
+        self.close_row_menu();
+    }
+
+    pub(crate) fn drag_presentation(&self) -> Option<DragPresentation> {
+        self.drag.as_ref().map(|drag| DragPresentation {
+            session: drag.session,
+            source: drag.source,
+            target: drag.target,
+            mode: drag.mode,
+        })
+    }
+
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    pub(crate) fn is_resizing(&self) -> bool {
+        self.column_drag.is_some()
+    }
+
     pub(crate) fn row_menu_target_is_root(&self) -> bool {
         self.context_menu_root
     }
@@ -290,6 +499,32 @@ pub(crate) enum Event {
         value: String,
     },
     SaveAttribute,
+    DragHandlePressed {
+        source: WorkPackageId,
+        mode: DragMode,
+    },
+    KeyboardGripPressed {
+        source: WorkPackageId,
+        mode: DragMode,
+    },
+    DragTargetEntered {
+        session: u64,
+        target: WorkPackageId,
+    },
+    DragTargetExited {
+        session: u64,
+        target: WorkPackageId,
+    },
+    KeyboardTargetMoved {
+        session: u64,
+        target: WorkPackageId,
+    },
+    DropDrag {
+        session: u64,
+    },
+    CancelDrag {
+        session: u64,
+    },
 }
 
 pub(crate) enum Outcome {
@@ -318,6 +553,34 @@ pub(crate) enum Outcome {
         value: String,
     },
     SaveAttribute,
+    BeginDrag {
+        source: WorkPackageId,
+        mode: DragMode,
+    },
+    CommitDrag {
+        session: u64,
+        source: WorkPackageId,
+        target: WorkPackageId,
+    },
+    DragCancelled {
+        source: WorkPackageId,
+        mode: DragMode,
+    },
+}
+
+impl Event {
+    pub(crate) fn is_drag_event(&self) -> bool {
+        matches!(
+            self,
+            Self::DragHandlePressed { .. }
+                | Self::KeyboardGripPressed { .. }
+                | Self::DragTargetEntered { .. }
+                | Self::DragTargetExited { .. }
+                | Self::KeyboardTargetMoved { .. }
+                | Self::DropDrag { .. }
+                | Self::CancelDrag { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -396,12 +659,20 @@ impl WbsContextMenu {
 
 fn table(model: TableModel<'_>) -> Element<'static, Event> {
     let hierarchy_selection = model.selected.cloned();
+    let drag = model.drag;
     let hierarchy = &model.columns[0];
     let mut columns = vec![TableColumn::new(
         column_header(&hierarchy.name, hierarchy.width),
         hierarchy.width,
         move |row: TableRow| {
-            hierarchy_code_cell(&row.package, row.depth, hierarchy_selection.as_ref())
+            hierarchy_code_cell(
+                &row.package,
+                row.depth,
+                hierarchy_selection.as_ref(),
+                row.movable,
+                row.drag,
+                drag,
+            )
         },
     )];
     for column in model.columns.iter().skip(1) {
@@ -425,6 +696,7 @@ fn table(model: TableModel<'_>) -> Element<'static, Event> {
                     &kind,
                     editor.as_ref(),
                     selected.as_ref(),
+                    row.drag,
                 )
             },
         ));
@@ -438,9 +710,10 @@ fn table(model: TableModel<'_>) -> Element<'static, Event> {
         columns,
         model.rows,
         TableOptions::new(
-            model
-                .editor
-                .is_none_or(|editor| matches!(editor, TableEditor::Inline { .. })),
+            drag.is_none()
+                && model
+                    .editor
+                    .is_none_or(|editor| matches!(editor, TableEditor::Inline { .. })),
             move |index| Event::StartColumnResize(width_indices[index]),
         ),
     )
@@ -450,26 +723,275 @@ fn hierarchy_code_cell(
     package: &WorkPackageData,
     depth: usize,
     selected: Option<&HierarchyCode>,
+    movable: bool,
+    drag: DragRowState,
+    active_drag: Option<DragPresentation>,
 ) -> Element<'static, Event> {
     let selected = selected == Some(&package.hierarchy_code);
-    let cell = container(
-        row![
-            Space::new().width(hierarchy_indentation(depth)),
-            hierarchy_connector(depth),
-            text(package.hierarchy_code.to_string())
-                .size(14)
-                .color_accent(),
-        ]
+    let mut content = row![]
         .align_y(iced::Center)
-        .spacing(8),
+        .spacing(8)
+        .push(Space::new().width(hierarchy_indentation(depth)));
+    content = content.push(hierarchy_connector(depth));
+    if movable {
+        content = content.push(hierarchy_grip(package.id(), active_drag.is_some()));
+    } else {
+        content = content.push(Space::new().width(DRAG_GRIP_WIDTH));
+    }
+    content = content.push(
+        text(package.hierarchy_code.to_string())
+            .size(14)
+            .color_accent(),
+    );
+    if let Some(feedback) = drag.feedback() {
+        content = content.push(text(feedback).size(12).color_muted());
+    }
+    let cell = container(content)
+        .width(Fill)
+        .clip(true)
+        .padding([8, 12])
+        .style(move |_| row_style(selected, drag));
+    let mut target = mouse_area(cell).on_right_press(Event::OpenRowMenu(package.id()));
+    if let Some(active) = active_drag {
+        let id = package.id();
+        target = target
+            .on_enter(Event::DragTargetEntered {
+                session: active.session,
+                target: id,
+            })
+            .on_exit(Event::DragTargetExited {
+                session: active.session,
+                target: id,
+            })
+            .on_release(Event::DropDrag {
+                session: active.session,
+            });
+    }
+    target.into()
+}
+
+pub(crate) fn drag_grip_id(package_id: WorkPackageId) -> String {
+    format!("wbs-drag-grip-{package_id}")
+}
+
+fn hierarchy_grip(package_id: WorkPackageId, drag_active: bool) -> Element<'static, Event> {
+    let content = mouse_area(
+        container(text(drag_grip_label()).size(14).color_muted())
+            .width(DRAG_GRIP_WIDTH)
+            .height(24.0)
+            .center_x(DRAG_GRIP_WIDTH)
+            .center_y(24.0),
     )
-    .width(Fill)
-    .clip(true)
-    .padding([8, 12])
-    .style(move |_| row_style(selected));
-    mouse_area(cell)
-        .on_right_press(Event::OpenRowMenu(package.id()))
-        .into()
+    .on_press(Event::DragHandlePressed {
+        source: package_id,
+        mode: DragMode::Pointer,
+    })
+    .into();
+    Element::new(HierarchyDragGrip {
+        content,
+        on_pickup: Event::KeyboardGripPressed {
+            source: package_id,
+            mode: DragMode::Keyboard,
+        },
+        id: drag_grip_id(package_id).into(),
+        drag_active,
+    })
+}
+
+#[derive(Default)]
+struct DragGripFocus {
+    focused: bool,
+}
+
+impl operation::Focusable for DragGripFocus {
+    fn is_focused(&self) -> bool {
+        self.focused
+    }
+
+    fn focus(&mut self) {
+        self.focused = true;
+    }
+
+    fn unfocus(&mut self) {
+        self.focused = false;
+    }
+}
+
+struct HierarchyDragGrip {
+    content: Element<'static, Event>,
+    on_pickup: Event,
+    id: widget::Id,
+    drag_active: bool,
+}
+
+impl Widget<Event, Theme, iced::Renderer> for HierarchyDragGrip {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<DragGripFocus>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(DragGripFocus::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.focusable(
+            Some(&self.id),
+            layout.bounds(),
+            tree.state.downcast_mut::<DragGripFocus>(),
+        );
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &IcedEvent,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Event>,
+        viewport: &Rectangle,
+    ) {
+        if matches!(
+            event,
+            IcedEvent::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        ) {
+            let focused = cursor
+                .position()
+                .is_some_and(|point| viewport.contains(point) && layout.bounds().contains(point));
+            tree.state.downcast_mut::<DragGripFocus>().focused = focused;
+            shell.request_redraw();
+        }
+        if let IcedEvent::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            repeat: false,
+            ..
+        }) = event
+            && !self.drag_active
+            && tree.state.downcast_ref::<DragGripFocus>().focused
+            && !modifiers.control()
+            && !modifiers.alt()
+            && !modifiers.logo()
+            && matches!(
+                key.as_ref(),
+                keyboard::Key::Named(keyboard::key::Named::Enter | keyboard::key::Named::Space)
+                    | keyboard::Key::Character(" ")
+            )
+        {
+            shell.publish(self.on_pickup.clone());
+            shell.capture_event();
+            return;
+        }
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+        if tree.state.downcast_ref::<DragGripFocus>().focused {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: layout.bounds(),
+                    border: iced::Border {
+                        color: Style::ACCENT_FOCUS,
+                        width: 1.0,
+                        radius: 2.0.into(),
+                    },
+                    ..renderer::Quad::default()
+                },
+                iced::Color::TRANSPARENT,
+            );
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Event, Theme, iced::Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
 }
 
 pub(crate) fn attribute_cell_scope_id(package_id: WorkPackageId, id: AttributeId) -> String {
@@ -483,6 +1005,7 @@ fn attribute_cell(
     kind: &AttributeType,
     editor: Option<&TableEditor>,
     selected: Option<&HierarchyCode>,
+    drag: DragRowState,
 ) -> Element<'static, Event> {
     if matches!(kind, AttributeType::Date { .. }) {
         let selected = selected == Some(&package.hierarchy_code);
@@ -492,7 +1015,7 @@ fn attribute_cell(
             .id(attribute_cell_scope_id(package.id(), id))
             .padding([8, 12])
             .width(Fill)
-            .style(move |_| row_style(selected));
+            .style(move |_| row_style(selected, drag));
         return mouse_area(cell)
             .on_press(Event::EditAttribute {
                 package_id: package.id(),
@@ -519,7 +1042,7 @@ fn attribute_cell(
                 .id(attribute_cell_scope_id(package_id, id))
                 .padding([8, 12])
                 .width(Fill)
-                .style(move |_| row_style(selected)),
+                .style(move |_| row_style(selected, drag)),
         )
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
@@ -540,7 +1063,7 @@ fn attribute_cell(
                 .id(attribute_cell_scope_id(package_id, id))
                 .padding([8, 12])
                 .width(Fill)
-                .style(move |_| row_style(selected)),
+                .style(move |_| row_style(selected, drag)),
         )
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into();
@@ -586,18 +1109,53 @@ fn attribute_cell(
     let cell = container(input)
         .id(attribute_cell_scope_id(package_id, id))
         .width(Fill)
-        .style(move |_| row_style(selected));
+        .style(move |_| row_style(selected, drag));
     mouse_area(cell)
         .on_right_press(Event::OpenRowMenu(package.id()))
         .into()
 }
 
-fn row_style(selected: bool) -> container::Style {
-    if selected {
-        container::Style::default().background(Style::ACCENT_HOVER)
-    } else {
-        container::Style::default()
+fn row_style(selected: bool, drag: DragRowState) -> container::Style {
+    let mut style = container::Style::default();
+    match drag {
+        DragRowState::None if selected => {
+            style.background = Some(Style::ACCENT_HOVER.into());
+        }
+        DragRowState::Source => {
+            style.background = Some(Style::ACCENT_HOVER.into());
+            style.border = iced::Border {
+                color: Style::ACCENT_FOCUS,
+                width: 2.0,
+                ..iced::Border::default()
+            };
+        }
+        DragRowState::SourceInvalidTarget => {
+            style.background = Some(Style::PANEL.into());
+            style.border = iced::Border {
+                color: Style::ERROR,
+                width: 2.0,
+                ..iced::Border::default()
+            };
+        }
+        DragRowState::ValidTarget => {
+            style.background = Some(Style::ACCENT_HOVER.into());
+            style.border = iced::Border {
+                color: Style::ACCENT_FOCUS,
+                width: 2.0,
+                ..iced::Border::default()
+            };
+        }
+        DragRowState::InvalidTarget => {
+            style.background = Some(Style::PANEL.into());
+            style.border = iced::Border {
+                color: Style::ERROR,
+                width: 2.0,
+                ..iced::Border::default()
+            };
+        }
+        DragRowState::None => {}
     }
+    style
 }
 
 fn context_menu(
@@ -818,6 +1376,30 @@ mod tests {
     use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
 
+    fn drag_test_wbs() -> WorkBreakdownStructure {
+        let package = |code: &str, value: &str| {
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+        };
+        WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Root"))
+                .child(NodeBuilder::new(package("1.1", "First")))
+                .child(
+                    NodeBuilder::new(package("1.2", "Second"))
+                        .child(NodeBuilder::new(package("1.2.1", "Detail"))),
+                )
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap()
+    }
+
+    fn drag_id(wbs: &WorkBreakdownStructure, code: &str) -> WorkPackageId {
+        wbs.node(&HierarchyCode::parse(code).unwrap())
+            .unwrap()
+            .content
+            .id()
+    }
+
     #[test]
     fn escape_dismisses_only_an_open_context_menu() {
         let mut state = State::default();
@@ -954,5 +1536,161 @@ mod tests {
         let table = table(model);
 
         assert_eq!(table.as_widget().children()[0].children.len(), 2);
+    }
+
+    #[test]
+    fn drag_state_begin_cancel_and_complete_restore_or_replace_selection() {
+        let wbs = drag_test_wbs();
+        let source = drag_id(&wbs, "1.1");
+        let mut state = State::default();
+        state.selected = Some(HierarchyCode::parse("1.2").unwrap());
+
+        let first = state
+            .start_drag(source, DragMode::Pointer, &wbs)
+            .expect("movable source starts drag");
+        assert_eq!(state.selected, Some(HierarchyCode::parse("1.1").unwrap()));
+        assert!(matches!(
+            state.drag_presentation(),
+            Some(DragPresentation {
+                session,
+                source: actual,
+                target: None,
+                mode: DragMode::Pointer
+            }) if session == first && actual == source
+        ));
+        let cancellation = state.cancel_drag().expect("active drag cancels");
+        assert_eq!(cancellation.source, source);
+        assert_eq!(state.selected, Some(HierarchyCode::parse("1.2").unwrap()));
+
+        let second = state
+            .start_drag(source, DragMode::Keyboard, &wbs)
+            .expect("new drag starts");
+        assert!(second > first);
+        state.complete_drag(HierarchyCode::parse("1.2.2").unwrap());
+        assert_eq!(state.selected, Some(HierarchyCode::parse("1.2.2").unwrap()));
+        assert!(state.drag_presentation().is_none());
+    }
+
+    #[test]
+    fn drag_state_rejects_stale_tokens_and_duplicate_releases() {
+        let wbs = drag_test_wbs();
+        let source = drag_id(&wbs, "1.1");
+        let target = drag_id(&wbs, "1.2");
+        let mut state = State::default();
+        let session = state.start_drag(source, DragMode::Pointer, &wbs).unwrap();
+
+        assert!(matches!(
+            state.update(Event::DragTargetEntered {
+                session: session.wrapping_add(1),
+                target,
+            }),
+            Outcome::Handled
+        ));
+        assert_eq!(state.drag_presentation().unwrap().target, None);
+        assert!(matches!(
+            state.update(Event::DragTargetEntered { session, target }),
+            Outcome::Handled
+        ));
+        assert!(matches!(
+            state.update(Event::DropDrag { session }),
+            Outcome::CommitDrag {
+                session: actual,
+                source: actual_source,
+                target: actual_target,
+            } if actual == session && actual_source == source && actual_target == target
+        ));
+        assert!(matches!(
+            state.update(Event::DropDrag { session }),
+            Outcome::Handled
+        ));
+    }
+
+    #[test]
+    fn drag_target_exit_only_clears_the_matching_target() {
+        let wbs = drag_test_wbs();
+        let source = drag_id(&wbs, "1.1");
+        let first = drag_id(&wbs, "1.2");
+        let second = drag_id(&wbs, "1");
+        let mut state = State::default();
+        let session = state.start_drag(source, DragMode::Pointer, &wbs).unwrap();
+
+        let _ = state.update(Event::DragTargetEntered {
+            session,
+            target: first,
+        });
+        let _ = state.update(Event::DragTargetEntered {
+            session,
+            target: second,
+        });
+        let _ = state.update(Event::DragTargetExited {
+            session,
+            target: first,
+        });
+        assert_eq!(state.drag_presentation().unwrap().target, Some(second));
+        let _ = state.update(Event::DragTargetExited {
+            session,
+            target: second,
+        });
+        assert_eq!(state.drag_presentation().unwrap().target, None);
+    }
+
+    #[test]
+    fn project_reset_invalidates_drag_but_preserves_monotonic_sessions() {
+        let wbs = drag_test_wbs();
+        let source = drag_id(&wbs, "1.1");
+        let mut state = State::default();
+        let first = state.start_drag(source, DragMode::Keyboard, &wbs).unwrap();
+
+        state.reset(&wbs);
+
+        assert!(state.drag_presentation().is_none());
+        let second = state.start_drag(source, DragMode::Keyboard, &wbs).unwrap();
+        assert!(second > first);
+        assert!(matches!(
+            state.update(Event::DropDrag { session: first }),
+            Outcome::Handled
+        ));
+    }
+
+    #[test]
+    fn keyboard_drag_traverses_targets_drops_and_cancels() {
+        let wbs = drag_test_wbs();
+        let source = drag_id(&wbs, "1.1");
+        let target = drag_id(&wbs, "1.2");
+        let mut state = State::default();
+        let session = state.start_drag(source, DragMode::Keyboard, &wbs).unwrap();
+
+        let down = state
+            .key_event(
+                &keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+                keyboard::Modifiers::empty(),
+            )
+            .unwrap();
+        assert!(matches!(state.update(down), Outcome::Handled));
+        assert_eq!(state.drag_presentation().unwrap().target, Some(target));
+        let enter = state
+            .key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Enter),
+                keyboard::Modifiers::empty(),
+            )
+            .unwrap();
+        assert!(matches!(
+            state.update(enter),
+            Outcome::CommitDrag { session: current, .. } if current == session
+        ));
+        state.cancel_drag();
+
+        let new_session = state.start_drag(source, DragMode::Keyboard, &wbs).unwrap();
+        let escape = state
+            .key_event(
+                &keyboard::Key::Named(keyboard::key::Named::Escape),
+                keyboard::Modifiers::empty(),
+            )
+            .unwrap();
+        assert!(matches!(
+            state.update(escape),
+            Outcome::DragCancelled { source: current, .. } if current == source
+        ));
+        assert!(new_session > session);
     }
 }

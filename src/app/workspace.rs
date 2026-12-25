@@ -32,6 +32,7 @@ pub(crate) enum Message {
     Undo,
     PointerMoved(iced::Point),
     PointerReleased,
+    CursorLeft,
     OpenImport,
     Import(import::Event),
     PollImport,
@@ -305,6 +306,14 @@ impl WorkspaceState {
 
     /// Coordinates shell actions with editors, import, focus, and window outcomes.
     pub(super) fn handle_action(&mut self, action: Action) -> ActionOutcome {
+        if action == Action::FocusLeft && self.table.is_dragging() {
+            let task = self.cancel_workpackage_drag();
+            self.table.stop_resize();
+            return ActionOutcome::Handled(task);
+        }
+        if self.table.is_dragging() {
+            return ActionOutcome::Handled(Task::none());
+        }
         if self.native_file.is_active() {
             return ActionOutcome::Handled(Task::none());
         }
@@ -492,6 +501,7 @@ impl WorkspaceState {
 
     fn can_open_native_file(&self) -> bool {
         self.import.status != ImportStatus::Reading
+            && !self.table.is_dragging()
             && !self.shell.attributes_open
             && !self.shell.about_open
             && self.value_editor.draft.is_none()
@@ -502,6 +512,7 @@ impl WorkspaceState {
 
     fn can_start_close(&self) -> bool {
         self.import.status != ImportStatus::Reading
+            && !self.table.is_dragging()
             && !self.shell.attributes_open
             && !self.shell.about_open
             && !self.modal_editor_open()
@@ -512,6 +523,7 @@ impl WorkspaceState {
 
     fn can_start_new(&self) -> bool {
         self.import.status != ImportStatus::Reading
+            && !self.table.is_dragging()
             && !self.shell.attributes_open
             && !self.shell.about_open
             && !self.modal_editor_open()
@@ -606,7 +618,7 @@ impl WorkspaceState {
         self.value_editor = stdwidget_value_editor::State::default();
         self.attribute_error = None;
         self.dialog_feedback = None;
-        self.table = wbs_table::State::default();
+        self.table.clear_project();
         self.shell = ShellState::default();
         self.shell.view_mode = view_mode;
         #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -817,7 +829,7 @@ impl WorkspaceState {
         if let Some(wbs) = self.project.wbs.as_ref() {
             self.table.reset(wbs);
         } else {
-            self.table = wbs_table::State::default();
+            self.table.clear_project();
         }
         crate::startup::sync_attribute_editor(false);
         (self.sync_focus)(self.shell);
@@ -865,6 +877,18 @@ impl Workspace for WorkspaceState {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        if self.table.is_dragging()
+            && !matches!(
+                &message,
+                Message::Table(event) if event.is_drag_event()
+            )
+            && !matches!(
+                &message,
+                Message::PointerMoved(_) | Message::PointerReleased | Message::CursorLeft
+            )
+        {
+            return Task::none();
+        }
         if self.native_file.is_active()
             && !matches!(
                 &message,
@@ -872,6 +896,7 @@ impl Workspace for WorkspaceState {
                     | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
+                    | Message::CursorLeft
             )
         {
             return Task::none();
@@ -884,6 +909,7 @@ impl Workspace for WorkspaceState {
                     | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
+                    | Message::CursorLeft
             )
         {
             return Task::none();
@@ -898,6 +924,7 @@ impl Workspace for WorkspaceState {
                     | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
+                    | Message::CursorLeft
             )
         {
             return Task::none();
@@ -911,6 +938,7 @@ impl Workspace for WorkspaceState {
                     | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
+                    | Message::CursorLeft
             )
         {
             return Task::none();
@@ -925,6 +953,7 @@ impl Workspace for WorkspaceState {
                     | Message::PollNativeFile
                     | Message::PointerMoved(_)
                     | Message::PointerReleased
+                    | Message::CursorLeft
             )
         {
             return Task::none();
@@ -946,7 +975,26 @@ impl Workspace for WorkspaceState {
             }
             Message::PointerReleased => {
                 self.table.stop_resize();
+                if let Some(drag) = self.table.drag_presentation() {
+                    return self.update(Message::Table(
+                        crate::ui::components::stdwidget_wbs_table::Event::DropDrag {
+                            session: drag.session,
+                        },
+                    ));
+                }
                 if self.shell.attributes_open {
+                    Task::done(Message::Definition(
+                        stdwidget_attribute_editor::Event::CancelDrag,
+                    ))
+                } else {
+                    Task::none()
+                }
+            }
+            Message::CursorLeft => {
+                self.table.stop_resize();
+                if self.table.is_dragging() {
+                    self.cancel_workpackage_drag()
+                } else if self.shell.attributes_open {
                     Task::done(Message::Definition(
                         stdwidget_attribute_editor::Event::CancelDrag,
                     ))
@@ -1154,7 +1202,8 @@ impl Workspace for WorkspaceState {
 
     #[cfg(target_os = "windows")]
     fn permits_window_message(&self) -> bool {
-        !self.native_file.is_active()
+        !self.table.is_dragging()
+            && !self.native_file.is_active()
             && self.native_file.error().is_none()
             && !self.shell.attributes_open
             && !self.shell.about_open

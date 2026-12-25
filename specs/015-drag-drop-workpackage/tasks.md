@@ -40,14 +40,14 @@ description: "Task list for drag/drop workpackage reparenting"
 **Purpose**: Own transient drag identity, target, token, selection restoration,
 and keyboard state in the WBS table.
 
-- [ ] T007 [P] [US1] Add failing table-state tests for begin/cancel/complete,
+- [X] T007 [P] [US1] Add failing table-state tests for begin/cancel/complete,
   stale token, duplicate release, target enter/exit ordering, selection
   snapshot, and project-reset invalidation in
   `src/ui/components/stdwidget_wbs_table.rs`
-- [ ] T008 [US1] Add private `DragState`, session token, source, target,
+- [X] T008 [US1] Add private `DragState`, session token, source, target,
   selection snapshot, and lifecycle methods in
   `src/ui/components/stdwidget_wbs_table.rs`
-- [ ] T009 [US1] Add typed drag events and outcomes for grip press, target
+- [X] T009 [US1] Add typed drag events and outcomes for grip press, target
   enter/exit, drop, cancel, and keyboard move in
   `src/ui/components/stdwidget_wbs_table.rs`
 
@@ -56,16 +56,16 @@ and keyboard state in the WBS table.
 **Purpose**: Render the grip and target feedback and emit layout-safe pointer
 events.
 
-- [ ] T010 [P] [US1] Add failing view/model tests for root grip absence,
+- [X] T010 [P] [US1] Add failing view/model tests for root grip absence,
   `::` affordance, source/target feedback, and keyboard move target navigation
   in `src/ui/components/stdwidget_wbs_table.rs` and `model.rs`
-- [ ] T011 [US1] Add the hierarchy grip and per-row enter/exit/release drop
+- [X] T011 [US1] Add the hierarchy grip and per-row enter/exit/release drop
   events using stable package IDs in
   `src/ui/components/stdwidget_wbs_table.rs`
-- [ ] T012 [US1] Add keyboard grip pickup, Up/Down target navigation, Enter drop,
+- [X] T012 [US1] Add keyboard grip pickup, Up/Down target navigation, Enter drop,
   Escape/Tab cancel, and visible/status feedback in
   `src/ui/components/stdwidget_wbs_table.rs`
-- [ ] T013 [US1] Add valid/invalid root/self/current-parent/descendant visual
+- [X] T013 [US1] Add valid/invalid root/self/current-parent/descendant visual
   presentation using text/symbol plus non-color feedback in
   `src/ui/components/stdwidget_wbs_table.rs`
 
@@ -74,20 +74,20 @@ events.
 **Purpose**: Connect table outcomes to the project transaction and preserve
 draft, focus, dirty, and modal guarantees.
 
-- [ ] T014 [P] [US1] Add failing workspace tests for start guards, valid drop,
+- [X] T014 [P] [US1] Add failing workspace tests for start guards, valid drop,
   invalid draft, failed move, stale/missing target, selection restoration,
   dirty state, focus, and modal suppression in `src/app/tests.rs`
-- [ ] T015 [US1] Route drag events/outcomes through
+- [X] T015 [US1] Route drag events/outcomes through
   `src/app/workspace/table/events.rs` and `actions.rs`
-- [ ] T016 [US1] Add workspace begin-drag and commit-cancel helpers in
+- [X] T016 [US1] Add workspace begin-drag and commit-cancel helpers in
   `src/app/workspace.rs`
-- [ ] T017 [US1] Split button release from cursor leave/focus loss cancellation
+- [X] T017 [US1] Split button release from cursor leave/focus loss cancellation
   and map drag lifecycle events in `src/app.rs` and
   `src/app/workspace.rs`
-- [ ] T018 [US1] Atomically commit the pending editor edit and reparent, close
+- [X] T018 [US1] Atomically commit the pending editor edit and reparent, close
   the editor on success, mark dirty, select the moved row, and restore draft
   focus on failure in `src/app/workspace.rs`
-- [ ] T019 [US1] Suppress unrelated menus, resize, editor, undo, view-change,
+- [X] T019 [US1] Suppress unrelated menus, resize, editor, undo, view-change,
   and file commands while drag is active in
   `src/app/workspace.rs`
 

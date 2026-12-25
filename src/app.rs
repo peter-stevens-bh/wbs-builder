@@ -109,11 +109,13 @@ impl App {
                 .workspace
                 .update(workspace::Message::PointerMoved(position))
                 .map(Message::Workspace),
-            Event::Mouse(
-                mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft,
-            ) => self
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => self
                 .workspace
                 .update(workspace::Message::PointerReleased)
+                .map(Message::Workspace),
+            Event::Mouse(mouse::Event::CursorLeft) => self
+                .workspace
+                .update(workspace::Message::CursorLeft)
                 .map(Message::Workspace),
             Event::Window(window::Event::Resized(_)) => {
                 #[cfg(target_os = "windows")]
