@@ -177,12 +177,26 @@ fn shell(
                     !editing && !dragging,
                 )
             }
-            ViewMode::Tree => workspace_content(
-                org_chart::OrgChartView::new(wbs).view().map(Event::Tree),
-                import_error,
-                "",
-                true,
-            ),
+            ViewMode::Tree => {
+                let hint = if let Some(drag) = drag {
+                    match drag.mode {
+                        stdwidget_wbs_table::DragMode::Keyboard => {
+                            "Up/Down choose target · Enter drops · Esc/Tab cancels"
+                        }
+                        stdwidget_wbs_table::DragMode::Pointer => {
+                            "Drag to a package · release to drop · leave window to cancel"
+                        }
+                    }
+                } else {
+                    "Open a package or use [move] for drag/drop"
+                };
+                workspace_content(
+                    org_chart::OrgChartView::new(wbs, drag).view().map(Event::Tree),
+                    import_error,
+                    hint,
+                    !dragging,
+                )
+            }
         },
         None => welcome_content(import_error),
     };

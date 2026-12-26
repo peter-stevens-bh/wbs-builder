@@ -2,7 +2,7 @@
 
 use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
 use crate::ui::style::{Style, control_style};
-use iced::widget::{Space, button, container, stack, text};
+use iced::widget::{Space, button, column, container, mouse_area, row, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
 use tree_struct::Node;
@@ -16,21 +16,60 @@ const MARGIN: f32 = 16.0;
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     EditPackage(WorkPackageId),
+    BeginDrag {
+        source: WorkPackageId,
+        mode: crate::ui::components::stdwidget_wbs_table::DragMode,
+    },
+    DragTargetEntered {
+        session: u64,
+        target: WorkPackageId,
+    },
+    DragTargetExited {
+        session: u64,
+        target: WorkPackageId,
+    },
+    DropDrag {
+        session: u64,
+    },
+    CancelDrag {
+        session: u64,
+    },
+}
+
+impl Event {
+    pub(crate) fn is_drag_event(&self) -> bool {
+        matches!(
+            self,
+            Self::BeginDrag { .. }
+                | Self::DragTargetEntered { .. }
+                | Self::DragTargetExited { .. }
+                | Self::DropDrag { .. }
+                | Self::CancelDrag { .. }
+        )
+    }
+
+    pub(crate) fn drag_grip_id(package_id: WorkPackageId) -> String {
+        format!("org-chart-drag-grip-{package_id}")
+    }
 }
 
 pub(super) struct OrgChartView<'a> {
     wbs: &'a WorkBreakdownStructure,
+    drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
 }
 
 impl<'a> OrgChartView<'a> {
     /// Creates a chart view for the given work breakdown.
-    pub(super) fn new(wbs: &'a WorkBreakdownStructure) -> Self {
-        Self { wbs }
+    pub(super) fn new(
+        wbs: &'a WorkBreakdownStructure,
+        drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
+    ) -> Self {
+        Self { wbs, drag }
     }
 
     /// Lays out the work-package chart and emits chart events.
     pub(super) fn view(self) -> Element<'static, Event> {
-        content(self.wbs)
+        content(self.wbs, self.drag)
     }
 }
 
@@ -115,7 +154,10 @@ fn layout(wbs: &WorkBreakdownStructure) -> ChartLayout {
     layout
 }
 
-fn content(wbs: &WorkBreakdownStructure) -> Element<'static, Event> {
+fn content(
+    wbs: &WorkBreakdownStructure,
+    drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
+) -> Element<'static, Event> {
     let chart = layout(wbs);
     let mut drawing = stack![
         Space::new()
@@ -135,7 +177,7 @@ fn content(wbs: &WorkBreakdownStructure) -> Element<'static, Event> {
         .find(|definition| Some(definition.id) == first)
         .map(|definition| &definition.kind);
     for node in chart.nodes {
-        drawing = drawing.push(chart_node(node, first, first_kind));
+        drawing = drawing.push(chart_node(wbs, node, first, first_kind, drag));
     }
     drawing.into()
 }
@@ -159,9 +201,11 @@ fn connector(from: Point, to: Point) -> Element<'static, Event> {
 }
 
 fn chart_node(
+    wbs: &WorkBreakdownStructure,
     node: ChartNode,
     first: Option<AttributeId>,
     kind: Option<&crate::model::AttributeType>,
+    drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
 ) -> Element<'static, Event> {
     let label = package_label(&node.package, first, kind);
     let code = container(
@@ -171,7 +215,55 @@ fn chart_node(
     )
     .align_bottom(Fill)
     .width(Fill);
-    let body = container(stack![label, code,])
+    let feedback = drag.and_then(|active| {
+        let id = node.package.id();
+        if id == active.source {
+            if active.target == Some(id) {
+                Some("[MOVE] [NO]")
+            } else {
+                Some("[MOVE]")
+            }
+        } else if active.target == Some(id) {
+            if wbs.validate_reparent(active.source, id).is_ok() {
+                Some("[DROP]")
+            } else {
+                Some("[NO]")
+            }
+        } else {
+            None
+        }
+    });
+    let feedback = feedback
+        .map(|text_value| text(text_value).size(12).color_muted())
+        .into_iter()
+        .collect::<Vec<_>>();
+    let grips = if wbs
+        .node(&node.package.hierarchy_code)
+        .is_some_and(|package| package.parent().is_some())
+    {
+        row![
+            mouse_area(text("[::]").size(14).color_muted())
+                .on_press(Event::BeginDrag {
+                    source: node.package.id(),
+                    mode: crate::ui::components::stdwidget_wbs_table::DragMode::Pointer,
+                }),
+            button(text("[move]").size(12).color_muted())
+                .padding([2, 6])
+                .id(drag_grip_id(node.package.id()).into())
+                .on_press(Event::BeginDrag {
+                    source: node.package.id(),
+                    mode: crate::ui::components::stdwidget_wbs_table::DragMode::Keyboard,
+                }),
+        ]
+        .spacing(4)
+    } else {
+        row![]
+    };
+    let mut body_parts = column![grips, label, code].spacing(4);
+    for feedback_text in feedback {
+        body_parts = body_parts.push(feedback_text);
+    }
+    let body = container(body_parts)
         .padding(12)
         .width(BOX_WIDTH)
         .height(BOX_HEIGHT)
@@ -181,7 +273,23 @@ fn chart_node(
         .padding(0)
         .style(|_, status| control_style(status, false, false))
         .on_press(Event::EditPackage(node.package.id()));
-    positioned(body, node.bounds.position())
+    let mut target = mouse_area(body);
+    if let Some(active) = drag {
+        let id = node.package.id();
+        target = target
+            .on_enter(Event::DragTargetEntered {
+                session: active.session,
+                target: id,
+            })
+            .on_exit(Event::DragTargetExited {
+                session: active.session,
+                target: id,
+            })
+            .on_release(Event::DropDrag {
+                session: active.session,
+            });
+    }
+    positioned(target, node.bounds.position())
 }
 
 fn package_label(

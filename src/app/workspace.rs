@@ -884,6 +884,10 @@ impl Workspace for WorkspaceState {
             )
             && !matches!(
                 &message,
+                Message::Tree(event) if event.is_drag_event()
+            )
+            && !matches!(
+                &message,
                 Message::PointerMoved(_) | Message::PointerReleased | Message::CursorLeft
             )
         {
@@ -964,6 +968,35 @@ impl Workspace for WorkspaceState {
             Message::Definition(event) => self.update_definitions(event),
             Message::Table(event) => self.update_table_view(event),
             Message::Tree(org_chart::Event::EditPackage(id)) => self.edit_package_by_id(id),
+            Message::Tree(org_chart::Event::BeginDrag { source, mode }) => {
+                self.begin_workpackage_drag(source, mode)
+            }
+            Message::Tree(org_chart::Event::DragTargetEntered { session, target }) => {
+                self.update_table_view(
+                    crate::ui::components::stdwidget_wbs_table::Event::DragTargetEntered {
+                        session,
+                        target,
+                    },
+                )
+            }
+            Message::Tree(org_chart::Event::DragTargetExited { session, target }) => {
+                self.update_table_view(
+                    crate::ui::components::stdwidget_wbs_table::Event::DragTargetExited {
+                        session,
+                        target,
+                    },
+                )
+            }
+            Message::Tree(org_chart::Event::DropDrag { session }) => {
+                self.update_table_view(
+                    crate::ui::components::stdwidget_wbs_table::Event::DropDrag { session },
+                )
+            }
+            Message::Tree(org_chart::Event::CancelDrag { session }) => {
+                self.update_table_view(
+                    crate::ui::components::stdwidget_wbs_table::Event::CancelDrag { session },
+                )
+            }
             Message::ValueEditor(event) => self.update_value_editor(event),
             Message::Undo => self.undo(),
             Message::PointerMoved(position) => {

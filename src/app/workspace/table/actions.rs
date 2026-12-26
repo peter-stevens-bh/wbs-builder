@@ -82,9 +82,14 @@ impl WorkspaceState {
                 (self.sync_focus)(self.shell);
                 self.attribute_error = None;
                 self.native_file.mark_dirty();
-                iced::widget::operation::focus(
-                    crate::ui::components::stdwidget_wbs_table::drag_grip_id(source),
-                )
+                match self.shell.view_mode {
+                    ViewMode::Tree => iced::widget::operation::focus(
+                        crate::view::org_chart::drag_grip_id(source),
+                    ),
+                    ViewMode::Grid => iced::widget::operation::focus(
+                        crate::ui::components::stdwidget_wbs_table::drag_grip_id(source),
+                    ),
+                }
             }
             Err(error) => {
                 self.fail_workpackage_drag(error);
@@ -122,14 +127,19 @@ impl WorkspaceState {
         if self.inline_editor_open() {
             iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID)
         } else {
-            iced::widget::operation::focus(
-                crate::ui::components::stdwidget_wbs_table::drag_grip_id(source),
-            )
+            match self.shell.view_mode {
+                ViewMode::Tree => iced::widget::operation::focus(
+                    crate::view::org_chart::drag_grip_id(source),
+                ),
+                ViewMode::Grid => iced::widget::operation::focus(
+                    crate::ui::components::stdwidget_wbs_table::drag_grip_id(source),
+                ),
+            }
         }
     }
 
     fn can_begin_workpackage_drag(&self) -> bool {
-        self.shell.view_mode == ViewMode::Grid
+        matches!(self.shell.view_mode, ViewMode::Grid | ViewMode::Tree)
             && self.project.wbs.is_some()
             && !self.shell.attributes_open
             && !self.shell.about_open

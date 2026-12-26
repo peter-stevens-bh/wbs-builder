@@ -2454,6 +2454,47 @@ fn start_workspace_drag(app: &mut App, source: crate::model::WorkPackageId, mode
 }
 
 #[test]
+fn org_chart_drag_reparents_source_under_target() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let target_code = HierarchyCode::parse("1.2").unwrap();
+    let source = package_id(&app, &source_code);
+    let target = package_id(&app, &target_code);
+
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::BeginDrag {
+        source,
+        mode: DragMode::Pointer,
+    })));
+    let session = app
+        .workspace
+        .table
+        .drag_presentation()
+        .expect("Tree drag starts")
+        .session;
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::DragTargetEntered { session, target },
+    )));
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::DropDrag {
+        session,
+    })));
+
+    let moved = HierarchyCode::parse("1.2.1").unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(
+        wbs.iter()
+            .find(|node| node.content.id() == source)
+            .unwrap()
+            .content
+            .hierarchy_code,
+        moved
+    );
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved));
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.table.drag_presentation().is_none());
+}
+
+#[test]
 fn workpackage_drag_atomically_commits_draft_and_selects_the_moved_row() {
     let mut app = row_insertion_app();
     let source_code = HierarchyCode::parse("1.1").unwrap();
