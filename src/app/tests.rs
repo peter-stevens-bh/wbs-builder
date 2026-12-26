@@ -2529,6 +2529,40 @@ fn org_chart_drag_reparents_source_under_target() {
 }
 
 #[test]
+fn org_chart_drop_on_root_moves_source_beneath_root() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let source = package_id(&app, &source_code);
+    let root = package_id(&app, &HierarchyCode::parse("1").unwrap());
+
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
+        source,
+        mode: DragMode::Pointer,
+    })));
+    let session = app
+        .workspace
+        .table
+        .drag_presentation()
+        .expect("Tree move starts")
+        .session;
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::MoveTargetEntered {
+            session,
+            target: root,
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::CommitMove { session },
+    )));
+
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    let moved = wbs.iter().find(|node| node.content.id() == source).unwrap();
+    assert_eq!(moved.parent().unwrap().content.id(), root);
+    assert!(app.workspace.native_file.dirty());
+}
+
+#[test]
 fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
     let mut app = row_insertion_app();
     app.workspace.shell.view_mode = ViewMode::Tree;
@@ -2566,7 +2600,7 @@ fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
     let mut app = row_insertion_app();
     app.workspace.shell.view_mode = ViewMode::Tree;
     let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
-    let invalid_target = package_id(&app, &HierarchyCode::parse("1").unwrap());
+    let invalid_target = source;
     let before = app.workspace.project.wbs.clone();
     let dirty = app.workspace.native_file.dirty();
 

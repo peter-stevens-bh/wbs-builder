@@ -37,10 +37,10 @@ view just like in the Grid table, by dropping it beneath another work package.
    visibly identified as moving.
 2. **Given** a valid source and target, **when** the user drops, **then** the
    source is appended beneath the target and the complete descendant subtree
-   moves with it.
+   moves with it. The root is a valid target, but cannot be moved as the source.
 3. **Given** an active valid inline edit and a valid move, **when** drop
    succeeds, **then** the edit and move commit atomically.
-4. **Given** the root, source itself, a descendant, or any invalid/stale
+4. **Given** the source itself, a descendant, or any invalid/stale
    target, **when** drop is attempted, **then** no hierarchy or draft state
    changes.
 5. **Given** cancellation, invalid drop, or move failure, **when** it occurs,

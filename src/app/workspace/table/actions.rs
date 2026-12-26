@@ -50,16 +50,6 @@ impl WorkspaceState {
         if active.session != session || active.source != source {
             return Task::none();
         }
-        if self.shell.view_mode == ViewMode::Tree
-            && self.project.wbs.as_ref().is_some_and(|wbs| {
-                wbs.iter()
-                    .find(|node| node.content.id() == target)
-                    .is_some_and(|node| node.parent().is_none())
-            })
-        {
-            self.fail_workpackage_drag("The root work package cannot receive a moved package.".into());
-            return self.drag_focus_after_cancel(source);
-        }
         let pending = match self
             .value_editor
             .draft

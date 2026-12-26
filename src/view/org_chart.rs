@@ -244,11 +244,7 @@ fn chart_node(
                 Some("[MOVE]")
             }
         } else if active.target == Some(id) {
-            let is_root = wbs
-                .iter()
-                .find(|node| node.content.id() == id)
-                .is_some_and(|node| node.parent().is_none());
-            if !is_root && wbs.validate_reparent(active.source, id).is_ok() {
+            if wbs.validate_reparent(active.source, id).is_ok() {
                 Some("[DROP]")
             } else {
                 Some("[NO]")
@@ -276,11 +272,7 @@ fn chart_node(
                 Some(NodeState::Moving)
             }
         } else if active.target == Some(id) {
-            let is_root = wbs
-                .iter()
-                .find(|node| node.content.id() == id)
-                .is_some_and(|node| node.parent().is_none());
-            if !is_root && wbs.validate_reparent(active.source, id).is_ok() {
+            if wbs.validate_reparent(active.source, id).is_ok() {
                 Some(NodeState::ValidTarget)
             } else {
                 Some(NodeState::Invalid)
