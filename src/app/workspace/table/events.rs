@@ -104,7 +104,7 @@ impl WorkspaceState {
         }
     }
 
-    fn select_table_row(
+    pub fn select_table_row(
         &mut self,
         package_id: WorkPackageId,
         clicked_attribute_id: Option<AttributeId>,

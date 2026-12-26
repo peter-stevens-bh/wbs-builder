@@ -1018,9 +1018,6 @@ impl Workspace for WorkspaceState {
             Message::Definition(event) => self.update_definitions(event),
             Message::Table(event) => self.update_table_view(event),
             Message::Tree(org_chart::Event::EditPackage(id)) => self.edit_package_by_id(id),
-            Message::Tree(org_chart::Event::SelectPackage(id)) => {
-                self.select_table_row(id, None, false)
-            }
             Message::Tree(org_chart::Event::CardPressed(id)) => {
                 self.org_chart_pressed = Some((id, Instant::now()));
                 self.select_table_row(id, None, false)

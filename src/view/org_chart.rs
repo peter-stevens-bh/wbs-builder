@@ -19,7 +19,6 @@ const MARGIN: f32 = 16.0;
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     EditPackage(WorkPackageId),
-    SelectPackage(WorkPackageId),
     CardPressed(WorkPackageId),
     CardReleased(WorkPackageId),
     HoverEntered(WorkPackageId),
@@ -45,7 +44,6 @@ impl Event {
             Self::StartMove { .. }
                 | Self::MoveTargetEntered { .. }
                 | Self::MoveTargetExited { .. }
-                | Self::SelectPackage(_)
                 | Self::CardPressed(_)
                 | Self::CardReleased(_)
                 | Self::HoverEntered(_)

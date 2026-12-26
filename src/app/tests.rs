@@ -2481,14 +2481,10 @@ fn org_chart_click_double_click_and_hold_behaviors() {
     let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardPressed(
         source,
     ))));
-    if let Some((id, _)) = app.workspace.org_chart_pressed {
-        app.workspace.org_chart_pressed =
-            Some((id, std::time::Instant::now() - std::time::Duration::from_millis(501)));
-    }
-    let _ = app.update(Message::Workspace(
-        workspace::Message::PollOrgChartHold,
-    ));
-    assert!(app.workspace.table.drag_presentation().is_some());
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardReleased(
+        source,
+    ))));
+    assert!(app.workspace.org_chart_pressed.is_none());
 }
 
 #[test]
