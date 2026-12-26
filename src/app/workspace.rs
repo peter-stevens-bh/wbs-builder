@@ -21,6 +21,7 @@ use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
 use crate::view::org_chart;
 use iced::{Task, keyboard};
 use import::{ImportState, ImportStatus};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
@@ -33,6 +34,7 @@ pub(crate) enum Message {
     PointerMoved(iced::Point),
     PointerReleased,
     CursorLeft,
+    PollOrgChartHold,
     OpenImport,
     Import(import::Event),
     PollImport,
@@ -68,6 +70,8 @@ pub(crate) struct WorkspaceState {
     pub(crate) attribute_error: Option<String>,
     pub(crate) dialog_feedback: Option<&'static str>,
     pub(crate) table: wbs_table::State,
+    pub(crate) org_chart_hovered: Option<crate::model::WorkPackageId>,
+    pub(crate) org_chart_pressed: Option<(crate::model::WorkPackageId, Instant)>,
 }
 
 /// Defines workspace routing, project coordination, and undo behavior.
@@ -116,6 +120,8 @@ impl WorkspaceState {
             attribute_error: None,
             dialog_feedback: None,
             table: wbs_table::State::default(),
+            org_chart_hovered: None,
+            org_chart_pressed: None,
         }
     }
 
@@ -276,6 +282,50 @@ impl WorkspaceState {
         }
         if self.modal_editor_open() {
             return ActionOutcome::Handled(self.editor_key(key, modifiers));
+        }
+        if self.shell.view_mode == ViewMode::Tree
+            && self.table.drag_presentation().is_none()
+        {
+            use keyboard::key::Named;
+            let plain = !modifiers.control() && !modifiers.alt() && !modifiers.logo();
+            if plain
+                && matches!(
+                    key.as_ref(),
+                    keyboard::Key::Named(Named::Enter | Named::F2)
+                )
+            {
+                if let Some(code) = self.table.selected.clone() {
+                    if let Some(id) = self
+                        .project
+                        .wbs
+                        .as_ref()
+                        .and_then(|wbs| wbs.node(&code))
+                        .map(|node| node.content.id())
+                    {
+                        return ActionOutcome::Handled(self.edit_package_by_id(id));
+                    }
+                }
+            }
+            if plain
+                && matches!(key.as_ref(), keyboard::Key::Named(Named::Space))
+            {
+                if let Some(code) = self.table.selected.clone() {
+                    if let Some(id) = self
+                        .project
+                        .wbs
+                        .as_ref()
+                        .and_then(|wbs| wbs.node(&code))
+                        .map(|node| node.content.id())
+                    {
+                        return ActionOutcome::Handled(
+                            self.begin_workpackage_drag(
+                                id,
+                                crate::ui::components::stdwidget_wbs_table::DragMode::Keyboard,
+                            ),
+                        );
+                    }
+                }
+            }
         }
         if let Some(event) = self.table.key_event(&key, modifiers) {
             return ActionOutcome::Handled(self.update(Message::Table(event)));
@@ -880,11 +930,11 @@ impl Workspace for WorkspaceState {
         if self.table.is_dragging()
             && !matches!(
                 &message,
-                Message::Table(event) if event.is_drag_event()
+                Message::Table(event) if event.is_move_event()
             )
             && !matches!(
                 &message,
-                Message::Tree(event) if event.is_drag_event()
+                Message::Tree(event) if event.is_move_event()
             )
             && !matches!(
                 &message,
@@ -968,33 +1018,57 @@ impl Workspace for WorkspaceState {
             Message::Definition(event) => self.update_definitions(event),
             Message::Table(event) => self.update_table_view(event),
             Message::Tree(org_chart::Event::EditPackage(id)) => self.edit_package_by_id(id),
-            Message::Tree(org_chart::Event::BeginDrag { source, mode }) => {
+            Message::Tree(org_chart::Event::SelectPackage(id)) => {
+                self.select_table_row(id, None, false)
+            }
+            Message::Tree(org_chart::Event::CardPressed(id)) => {
+                self.org_chart_pressed = Some((id, Instant::now()));
+                self.select_table_row(id, None, false)
+            }
+            Message::Tree(org_chart::Event::CardReleased(_id)) => {
+                self.org_chart_pressed = None;
+                if let Some(drag) = self.table.drag_presentation() {
+                    if drag.mode == crate::ui::components::stdwidget_wbs_table::DragMode::Pointer {
+                        return self.update(Message::Table(
+                            crate::ui::components::stdwidget_wbs_table::Event::CommitMove {
+                                session: drag.session,
+                            },
+                        ));
+                    }
+                }
+                Task::none()
+            }
+            Message::Tree(org_chart::Event::HoverEntered(id)) => {
+                self.org_chart_hovered = Some(id);
+                Task::none()
+            }
+            Message::Tree(org_chart::Event::HoverExited(id)) => {
+                if self.org_chart_hovered == Some(id) {
+                    self.org_chart_hovered = None;
+                }
+                Task::none()
+            }
+            Message::Tree(org_chart::Event::StartMove { source, mode }) => {
                 self.begin_workpackage_drag(source, mode)
             }
-            Message::Tree(org_chart::Event::DragTargetEntered { session, target }) => {
+            Message::Tree(org_chart::Event::MoveTargetEntered { session, target }) => {
+                self.org_chart_hovered = Some(target);
                 self.update_table_view(
-                    crate::ui::components::stdwidget_wbs_table::Event::DragTargetEntered {
+                    crate::ui::components::stdwidget_wbs_table::Event::MoveTargetEntered {
                         session,
                         target,
                     },
                 )
             }
-            Message::Tree(org_chart::Event::DragTargetExited { session, target }) => {
+            Message::Tree(org_chart::Event::MoveTargetExited { session, target }) => {
+                if self.org_chart_hovered == Some(target) {
+                    self.org_chart_hovered = None;
+                }
                 self.update_table_view(
-                    crate::ui::components::stdwidget_wbs_table::Event::DragTargetExited {
+                    crate::ui::components::stdwidget_wbs_table::Event::MoveTargetExited {
                         session,
                         target,
                     },
-                )
-            }
-            Message::Tree(org_chart::Event::DropDrag { session }) => {
-                self.update_table_view(
-                    crate::ui::components::stdwidget_wbs_table::Event::DropDrag { session },
-                )
-            }
-            Message::Tree(org_chart::Event::CancelDrag { session }) => {
-                self.update_table_view(
-                    crate::ui::components::stdwidget_wbs_table::Event::CancelDrag { session },
                 )
             }
             Message::ValueEditor(event) => self.update_value_editor(event),
@@ -1010,7 +1084,7 @@ impl Workspace for WorkspaceState {
                 self.table.stop_resize();
                 if let Some(drag) = self.table.drag_presentation() {
                     return self.update(Message::Table(
-                        crate::ui::components::stdwidget_wbs_table::Event::DropDrag {
+                        crate::ui::components::stdwidget_wbs_table::Event::CommitMove {
                             session: drag.session,
                         },
                     ));
@@ -1022,6 +1096,22 @@ impl Workspace for WorkspaceState {
                 } else {
                     Task::none()
                 }
+            }
+            Message::PollOrgChartHold => {
+                let held = self.org_chart_pressed;
+                if let Some((source, started)) = held {
+                    if started.elapsed() >= Duration::from_millis(500)
+                        && !self.table.is_dragging()
+                        && self.shell.view_mode == ViewMode::Tree
+                    {
+                        self.org_chart_pressed = None;
+                        return self.begin_workpackage_drag(
+                            source,
+                            crate::ui::components::stdwidget_wbs_table::DragMode::Pointer,
+                        );
+                    }
+                }
+                Task::none()
             }
             Message::CursorLeft => {
                 self.table.stop_resize();

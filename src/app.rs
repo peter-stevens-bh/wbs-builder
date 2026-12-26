@@ -234,12 +234,19 @@ impl App {
             .map(|_| Message::Workspace(workspace::Message::PollImport));
         let native_file_poll = iced::time::every(Duration::from_millis(100))
             .map(|_| Message::Workspace(workspace::Message::PollNativeFile));
+        let org_chart_hold_poll = if self.workspace.org_chart_pressed.is_some() {
+            iced::time::every(Duration::from_millis(50))
+                .map(|_| Message::Workspace(workspace::Message::PollOrgChartHold))
+        } else {
+            Subscription::none()
+        };
         let browser_undo = crate::startup::undo_subscription().map(|_| Message::Undo);
         if self.frame_seen {
             Subscription::batch([
                 events,
                 import_poll,
                 native_file_poll,
+                org_chart_hold_poll,
                 editor_escape,
                 definitions_keys,
                 browser_undo,
@@ -249,6 +256,7 @@ impl App {
                 events,
                 import_poll,
                 native_file_poll,
+                org_chart_hold_poll,
                 editor_escape,
                 definitions_keys,
                 browser_undo,

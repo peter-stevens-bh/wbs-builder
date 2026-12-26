@@ -188,10 +188,17 @@ fn shell(
                         }
                     }
                 } else {
-                    "Open a package or use [move] for drag/drop"
+                    "Click to select · double-click to edit · hold to move"
                 };
                 workspace_content(
-                    org_chart::OrgChartView::new(wbs, drag).view().map(Event::Tree),
+                    org_chart::OrgChartView::new(
+                        wbs,
+                        drag,
+                        workspace.table.selected.clone(),
+                        workspace.org_chart_hovered,
+                    )
+                    .view()
+                    .map(Event::Tree),
                     import_error,
                     hint,
                     !dragging,

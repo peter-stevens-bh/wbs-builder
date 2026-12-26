@@ -2441,9 +2441,9 @@ fn attribute_id_at(app: &App, index: usize) -> crate::model::AttributeId {
 
 fn start_workspace_drag(app: &mut App, source: crate::model::WorkPackageId, mode: DragMode) -> u64 {
     let event = if mode == DragMode::Keyboard {
-        TableEvent::KeyboardGripPressed { source, mode }
+        TableEvent::KeyboardMoveGripPressed { source, mode }
     } else {
-        TableEvent::DragHandlePressed { source, mode }
+        TableEvent::MoveGripPressed { source, mode }
     };
     let _ = app.update(Message::View(ViewEvent::Table(event)));
     app.workspace
@@ -2451,6 +2451,44 @@ fn start_workspace_drag(app: &mut App, source: crate::model::WorkPackageId, mode
         .drag_presentation()
         .expect("approved drag starts")
         .session
+}
+
+#[test]
+fn org_chart_click_double_click_and_hold_behaviors() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let source = package_id(&app, &source_code);
+
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardPressed(
+        source,
+    ))));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&source_code));
+    assert!(app.workspace.org_chart_pressed.is_some());
+
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardReleased(
+        source,
+    ))));
+    assert!(app.workspace.org_chart_pressed.is_none());
+    assert!(app.workspace.table.drag_presentation().is_none());
+
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::EditPackage(
+        source,
+    ))));
+    assert!(app.workspace.value_editor.draft.is_some());
+
+    app.workspace.value_editor.draft = None;
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardPressed(
+        source,
+    ))));
+    if let Some((id, _)) = app.workspace.org_chart_pressed {
+        app.workspace.org_chart_pressed =
+            Some((id, std::time::Instant::now() - std::time::Duration::from_millis(501)));
+    }
+    let _ = app.update(Message::Workspace(
+        workspace::Message::PollOrgChartHold,
+    ));
+    assert!(app.workspace.table.drag_presentation().is_some());
 }
 
 #[test]
@@ -2462,7 +2500,7 @@ fn org_chart_drag_reparents_source_under_target() {
     let source = package_id(&app, &source_code);
     let target = package_id(&app, &target_code);
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::BeginDrag {
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
         source,
         mode: DragMode::Pointer,
     })));
@@ -2473,11 +2511,11 @@ fn org_chart_drag_reparents_source_under_target() {
         .expect("Tree drag starts")
         .session;
     let _ = app.update(Message::View(ViewEvent::Tree(
-        org_chart::Event::DragTargetEntered { session, target },
+        org_chart::Event::MoveTargetEntered { session, target },
     )));
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::DropDrag {
-        session,
-    })));
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::CommitMove { session },
+    )));
 
     let moved = HierarchyCode::parse("1.2.1").unwrap();
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
@@ -2492,6 +2530,74 @@ fn org_chart_drag_reparents_source_under_target() {
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved));
     assert!(app.workspace.native_file.dirty());
     assert!(app.workspace.table.drag_presentation().is_none());
+}
+
+#[test]
+fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let target_code = HierarchyCode::parse("1.2").unwrap();
+    let source = package_id(&app, &source_code);
+    let target = package_id(&app, &target_code);
+
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
+        source,
+        mode: DragMode::Keyboard,
+    })));
+    let session = app
+        .workspace
+        .table
+        .drag_presentation()
+        .expect("Tree keyboard move starts")
+        .session;
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::MoveTargetEntered { session, target },
+    )));
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::CommitMove { session },
+    )));
+
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(
+        wbs.node(&HierarchyCode::parse("1.2.1").unwrap())
+            .unwrap()
+            .content
+            .id(),
+        source
+    );
+
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+    let invalid_target = package_id(&app, &HierarchyCode::parse("1").unwrap());
+    let before = app.workspace.project.wbs.clone();
+    let dirty = app.workspace.native_file.dirty();
+
+    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
+        source,
+        mode: DragMode::Pointer,
+    })));
+    let session = app
+        .workspace
+        .table
+        .drag_presentation()
+        .expect("invalid Tree move starts")
+        .session;
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::MoveTargetEntered {
+            session,
+            target: invalid_target,
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::Table(
+        TableEvent::CommitMove { session },
+    )));
+
+    assert_eq!(app.workspace.project.wbs, before);
+    assert_eq!(app.workspace.native_file.dirty(), dirty);
+    assert!(app.workspace.table.drag_presentation().is_none());
+    assert!(app.workspace.attribute_error.is_some());
 }
 
 #[test]
@@ -2510,7 +2616,7 @@ fn workpackage_drag_atomically_commits_draft_and_selects_the_moved_row() {
 
     let session = start_workspace_drag(&mut app, source, DragMode::Pointer);
     let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::DragTargetEntered { session, target },
+        TableEvent::MoveTargetEntered { session, target },
     )));
     let task = app.handle_event(
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
@@ -2561,9 +2667,9 @@ fn failed_workpackage_drag_preserves_draft_project_dirty_and_prior_selection() {
 
         let session = start_workspace_drag(&mut app, source, DragMode::Keyboard);
         let _ = app.update(Message::View(ViewEvent::Table(
-            TableEvent::DragTargetEntered { session, target },
+            TableEvent::MoveTargetEntered { session, target },
         )));
-        let _ = app.update(Message::View(ViewEvent::Table(TableEvent::DropDrag {
+        let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CommitMove {
             session,
         })));
 
@@ -2601,9 +2707,9 @@ fn invalid_inline_draft_rolls_back_move_and_is_not_closed() {
 
     let session = start_workspace_drag(&mut app, source, DragMode::Keyboard);
     let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::DragTargetEntered { session, target },
+        TableEvent::MoveTargetEntered { session, target },
     )));
-    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::DropDrag {
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CommitMove {
         session,
     })));
 
@@ -2622,7 +2728,7 @@ fn drag_start_guards_modals_import_menus_and_active_drag_suppresses_commands() {
     let source = package_id(&guarded, &HierarchyCode::parse("1.1").unwrap());
     guarded.workspace.shell.about_open = true;
     let _ = guarded.update(Message::View(ViewEvent::Table(
-        TableEvent::DragHandlePressed {
+        TableEvent::MoveGripPressed {
             source,
             mode: DragMode::Pointer,
         },
@@ -2646,7 +2752,7 @@ fn drag_start_guards_modals_import_menus_and_active_drag_suppresses_commands() {
             _ => unreachable!(),
         }
         let _ = blocked.update(Message::View(ViewEvent::Table(
-            TableEvent::DragHandlePressed {
+            TableEvent::MoveGripPressed {
                 source,
                 mode: DragMode::Pointer,
             },
@@ -2664,7 +2770,7 @@ fn drag_start_guards_modals_import_menus_and_active_drag_suppresses_commands() {
     )));
     assert!(file_blocked.workspace.native_file.is_active());
     let _ = file_blocked.update(Message::View(ViewEvent::Table(
-        TableEvent::DragHandlePressed {
+        TableEvent::MoveGripPressed {
             source,
             mode: DragMode::Pointer,
         },
@@ -2677,7 +2783,7 @@ fn drag_start_guards_modals_import_menus_and_active_drag_suppresses_commands() {
     let target = package_id(&app, &target_code);
     let session = start_workspace_drag(&mut app, source, DragMode::Pointer);
     let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::DragTargetEntered { session, target },
+        TableEvent::MoveTargetEntered { session, target },
     )));
     let before = app.workspace.project.wbs.clone();
 
@@ -2999,7 +3105,7 @@ fn moved_hierarchy_round_trips_through_native_persistence() {
 
     let session = start_workspace_drag(&mut app, source, DragMode::Pointer);
     let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::DragTargetEntered { session, target },
+        TableEvent::MoveTargetEntered { session, target },
     )));
     let task = app.handle_event(
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),

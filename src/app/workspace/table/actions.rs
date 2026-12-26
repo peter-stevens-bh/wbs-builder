@@ -50,6 +50,16 @@ impl WorkspaceState {
         if active.session != session || active.source != source {
             return Task::none();
         }
+        if self.shell.view_mode == ViewMode::Tree
+            && self.project.wbs.as_ref().is_some_and(|wbs| {
+                wbs.iter()
+                    .find(|node| node.content.id() == target)
+                    .is_some_and(|node| node.parent().is_none())
+            })
+        {
+            self.fail_workpackage_drag("The root work package cannot receive a moved package.".into());
+            return self.drag_focus_after_cancel(source);
+        }
         let pending = match self
             .value_editor
             .draft
@@ -83,9 +93,7 @@ impl WorkspaceState {
                 self.attribute_error = None;
                 self.native_file.mark_dirty();
                 match self.shell.view_mode {
-                    ViewMode::Tree => iced::widget::operation::focus(
-                        crate::view::org_chart::drag_grip_id(source),
-                    ),
+                    ViewMode::Tree => Task::none(),
                     ViewMode::Grid => iced::widget::operation::focus(
                         crate::ui::components::stdwidget_wbs_table::drag_grip_id(source),
                     ),
@@ -128,9 +136,7 @@ impl WorkspaceState {
             iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID)
         } else {
             match self.shell.view_mode {
-                ViewMode::Tree => iced::widget::operation::focus(
-                    crate::view::org_chart::drag_grip_id(source),
-                ),
+                ViewMode::Tree => Task::none(),
                 ViewMode::Grid => iced::widget::operation::focus(
                     crate::ui::components::stdwidget_wbs_table::drag_grip_id(source),
                 ),

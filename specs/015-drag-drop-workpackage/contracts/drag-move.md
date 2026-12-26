@@ -2,18 +2,20 @@
 
 ## Table events
 
-- `DragHandlePressed(source_id)`
-- `DragTargetEntered { session, target_id }`
-- `DragTargetExited { session, target_id }`
-- `DropDrag { session }`
-- `CancelDrag`
+- `MoveGripPressed(source_id)`
+- `MoveTargetEntered { session, target_id }`
+- `MoveTargetExited { session, target_id }`
+- `KeyboardMoveGripPressed(source_id)`
+- `KeyboardMoveTargetMoved { session, target_id }`
+- `CommitMove { session }`
+- `CancelMove { session }`
 - keyboard pickup/target/drop events using the same source/target contract
 
 ## Outcomes
 
-- `BeginDrag(source_id)`
-- `CommitDrag { source, target }`
-- `DragCancelled`
+- `StartMove(source_id)`
+- `MoveCommitted { source, target }`
+- `MoveCancelled`
 
 ## Project operation
 

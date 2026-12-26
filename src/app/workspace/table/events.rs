@@ -12,7 +12,7 @@ impl WorkspaceState {
     /// Delegates a table event and coordinates its outcome with other workspace features.
     pub(in crate::app) fn update_table_view(&mut self, event: TableEvent) -> Task<Message> {
         if self.import.status == crate::app::workspace::import::ImportStatus::Reading
-            || self.table.is_dragging() && !event.is_drag_event()
+            || self.table.is_dragging() && !event.is_move_event()
         {
             return Task::none();
         }
@@ -69,13 +69,13 @@ impl WorkspaceState {
                 value,
             } => self.update_table_cell(package_id, attribute_id, value, true),
             TableOutcome::SaveAttribute => self.save_attribute_on_enter(),
-            TableOutcome::BeginDrag { source, mode } => self.begin_workpackage_drag(source, mode),
-            TableOutcome::CommitDrag {
+            TableOutcome::StartMove { source, mode } => self.begin_workpackage_drag(source, mode),
+            TableOutcome::MoveCommitted {
                 session,
                 source,
                 target,
             } => self.commit_workpackage_drag(session, source, target),
-            TableOutcome::DragCancelled { source, mode } => {
+            TableOutcome::MoveCancelled { source, mode } => {
                 self.workpackage_drag_cancelled(source, mode)
             }
         }

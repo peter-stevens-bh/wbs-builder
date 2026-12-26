@@ -65,7 +65,7 @@ struct DragState {
     selection_before: Option<HierarchyCode>,
     mode: DragMode,
     visible: Vec<WorkPackageId>,
-    drop_pending: bool,
+    commit_pending: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,38 +182,38 @@ impl WbsTable for State {
                 value,
             },
             Event::SaveAttribute => Outcome::SaveAttribute,
-            Event::DragHandlePressed { source, mode }
-            | Event::KeyboardGripPressed { source, mode } => {
+            Event::MoveGripPressed { source, mode }
+            | Event::KeyboardMoveGripPressed { source, mode } => {
                 if self.drag.is_some() {
                     Outcome::Handled
                 } else {
-                    Outcome::BeginDrag { source, mode }
+                    Outcome::StartMove { source, mode }
                 }
             }
-            Event::DragTargetEntered { session, target }
-            | Event::KeyboardTargetMoved { session, target } => {
+            Event::MoveTargetEntered { session, target }
+            | Event::KeyboardMoveTargetMoved { session, target } => {
                 if let Some(drag) = self
                     .drag
                     .as_mut()
-                    .filter(|drag| drag.session == session && !drag.drop_pending)
+                    .filter(|drag| drag.session == session && !drag.commit_pending)
                 {
                     drag.target = Some(target);
                 }
                 Outcome::Handled
             }
-            Event::DragTargetExited { session, target } => {
+            Event::MoveTargetExited { session, target } => {
                 if let Some(drag) = self.drag.as_mut().filter(|drag| {
-                    drag.session == session && drag.target == Some(target) && !drag.drop_pending
+                    drag.session == session && drag.target == Some(target) && !drag.commit_pending
                 }) {
                     drag.target = None;
                 }
                 Outcome::Handled
             }
-            Event::DropDrag { session } => {
+            Event::CommitMove { session } => {
                 let Some(drag) = self
                     .drag
                     .as_mut()
-                    .filter(|drag| drag.session == session && !drag.drop_pending)
+                    .filter(|drag| drag.session == session && !drag.commit_pending)
                 else {
                     return Outcome::Handled;
                 };
@@ -223,19 +223,19 @@ impl WbsTable for State {
                         mode: drag.mode,
                     };
                     self.cancel_drag();
-                    return Outcome::DragCancelled {
+                    return Outcome::MoveCancelled {
                         source: cancellation.source,
                         mode: cancellation.mode,
                     };
                 };
-                drag.drop_pending = true;
-                Outcome::CommitDrag {
+                drag.commit_pending = true;
+                Outcome::MoveCommitted {
                     session,
                     source: drag.source,
                     target,
                 }
             }
-            Event::CancelDrag { session } => {
+            Event::CancelMove { session } => {
                 let Some(cancellation) = self
                     .drag
                     .as_ref()
@@ -248,7 +248,7 @@ impl WbsTable for State {
                     return Outcome::Handled;
                 };
                 self.cancel_drag();
-                Outcome::DragCancelled {
+                Outcome::MoveCancelled {
                     source: cancellation.source,
                     mode: cancellation.mode,
                 }
@@ -270,16 +270,16 @@ impl WbsTable for State {
             return match key.as_ref() {
                 keyboard::Key::Named(Named::ArrowUp | Named::ArrowDown) if plain => {
                     let forward = matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowDown));
-                    Some(Event::KeyboardTargetMoved {
+                    Some(Event::KeyboardMoveTargetMoved {
                         session: drag.session,
                         target: adjacent_drag_target(&drag.visible, current, forward)
                             .unwrap_or(current),
                     })
                 }
-                keyboard::Key::Named(Named::Enter) if plain => Some(Event::DropDrag {
+                keyboard::Key::Named(Named::Enter) if plain => Some(Event::CommitMove {
                     session: drag.session,
                 }),
-                keyboard::Key::Named(Named::Escape | Named::Tab) => Some(Event::CancelDrag {
+                keyboard::Key::Named(Named::Escape | Named::Tab) => Some(Event::CancelMove {
                     session: drag.session,
                 }),
                 _ => None,
@@ -410,7 +410,7 @@ impl State {
             selection_before: self.selected.clone(),
             mode,
             visible: wbs.iter().map(|node| node.content.id()).collect(),
-            drop_pending: false,
+            commit_pending: false,
         });
         self.selected = Some(source_node.content.hierarchy_code.clone());
         Ok(session)
@@ -513,30 +513,30 @@ pub(crate) enum Event {
         value: String,
     },
     SaveAttribute,
-    DragHandlePressed {
+    MoveGripPressed {
         source: WorkPackageId,
         mode: DragMode,
     },
-    KeyboardGripPressed {
+    KeyboardMoveGripPressed {
         source: WorkPackageId,
         mode: DragMode,
     },
-    DragTargetEntered {
+    MoveTargetEntered {
         session: u64,
         target: WorkPackageId,
     },
-    DragTargetExited {
+    MoveTargetExited {
         session: u64,
         target: WorkPackageId,
     },
-    KeyboardTargetMoved {
+    KeyboardMoveTargetMoved {
         session: u64,
         target: WorkPackageId,
     },
-    DropDrag {
+    CommitMove {
         session: u64,
     },
-    CancelDrag {
+    CancelMove {
         session: u64,
     },
 }
@@ -572,32 +572,32 @@ pub(crate) enum Outcome {
         value: String,
     },
     SaveAttribute,
-    BeginDrag {
+    StartMove {
         source: WorkPackageId,
         mode: DragMode,
     },
-    CommitDrag {
+    MoveCommitted {
         session: u64,
         source: WorkPackageId,
         target: WorkPackageId,
     },
-    DragCancelled {
+    MoveCancelled {
         source: WorkPackageId,
         mode: DragMode,
     },
 }
 
 impl Event {
-    pub(crate) fn is_drag_event(&self) -> bool {
+    pub(crate) fn is_move_event(&self) -> bool {
         matches!(
             self,
-            Self::DragHandlePressed { .. }
-                | Self::KeyboardGripPressed { .. }
-                | Self::DragTargetEntered { .. }
-                | Self::DragTargetExited { .. }
-                | Self::KeyboardTargetMoved { .. }
-                | Self::DropDrag { .. }
-                | Self::CancelDrag { .. }
+            Self::MoveGripPressed { .. }
+                | Self::KeyboardMoveGripPressed { .. }
+                | Self::MoveTargetEntered { .. }
+                | Self::MoveTargetExited { .. }
+                | Self::KeyboardMoveTargetMoved { .. }
+                | Self::CommitMove { .. }
+                | Self::CancelMove { .. }
         )
     }
 }
@@ -781,15 +781,15 @@ fn hierarchy_code_cell(
     if let Some(active) = active_drag {
         let id = package.id();
         target = target
-            .on_enter(Event::DragTargetEntered {
+            .on_enter(Event::MoveTargetEntered {
                 session: active.session,
                 target: id,
             })
-            .on_exit(Event::DragTargetExited {
+            .on_exit(Event::MoveTargetExited {
                 session: active.session,
                 target: id,
             })
-            .on_release(Event::DropDrag {
+            .on_release(Event::CommitMove {
                 session: active.session,
             });
     }
@@ -808,14 +808,14 @@ fn hierarchy_grip(package_id: WorkPackageId, drag_active: bool) -> Element<'stat
             .center_x(DRAG_GRIP_WIDTH)
             .center_y(24.0),
     )
-    .on_press(Event::DragHandlePressed {
+    .on_press(Event::MoveGripPressed {
         source: package_id,
         mode: DragMode::Pointer,
     })
     .into();
     Element::new(HierarchyDragGrip {
         content,
-        on_pickup: Event::KeyboardGripPressed {
+        on_pickup: Event::KeyboardMoveGripPressed {
             source: package_id,
             mode: DragMode::Keyboard,
         },
@@ -1622,7 +1622,7 @@ mod tests {
         let session = state.start_drag(source, DragMode::Pointer, &wbs).unwrap();
 
         assert!(matches!(
-            state.update(Event::DragTargetEntered {
+            state.update(Event::MoveTargetEntered {
                 session: session.wrapping_add(1),
                 target,
             }),
@@ -1630,19 +1630,19 @@ mod tests {
         ));
         assert_eq!(state.drag_presentation().unwrap().target, None);
         assert!(matches!(
-            state.update(Event::DragTargetEntered { session, target }),
+            state.update(Event::MoveTargetEntered { session, target }),
             Outcome::Handled
         ));
         assert!(matches!(
-            state.update(Event::DropDrag { session }),
-            Outcome::CommitDrag {
+            state.update(Event::CommitMove { session }),
+            Outcome::MoveCommitted {
                 session: actual,
                 source: actual_source,
                 target: actual_target,
             } if actual == session && actual_source == source && actual_target == target
         ));
         assert!(matches!(
-            state.update(Event::DropDrag { session }),
+            state.update(Event::CommitMove { session }),
             Outcome::Handled
         ));
     }
@@ -1656,20 +1656,20 @@ mod tests {
         let mut state = State::default();
         let session = state.start_drag(source, DragMode::Pointer, &wbs).unwrap();
 
-        let _ = state.update(Event::DragTargetEntered {
+        let _ = state.update(Event::MoveTargetEntered {
             session,
             target: first,
         });
-        let _ = state.update(Event::DragTargetEntered {
+        let _ = state.update(Event::MoveTargetEntered {
             session,
             target: second,
         });
-        let _ = state.update(Event::DragTargetExited {
+        let _ = state.update(Event::MoveTargetExited {
             session,
             target: first,
         });
         assert_eq!(state.drag_presentation().unwrap().target, Some(second));
-        let _ = state.update(Event::DragTargetExited {
+        let _ = state.update(Event::MoveTargetExited {
             session,
             target: second,
         });
@@ -1689,7 +1689,7 @@ mod tests {
         let second = state.start_drag(source, DragMode::Keyboard, &wbs).unwrap();
         assert!(second > first);
         assert!(matches!(
-            state.update(Event::DropDrag { session: first }),
+            state.update(Event::CommitMove { session: first }),
             Outcome::Handled
         ));
     }
@@ -1718,7 +1718,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             state.update(enter),
-            Outcome::CommitDrag { session: current, .. } if current == session
+            Outcome::MoveCommitted { session: current, .. } if current == session
         ));
         state.cancel_drag();
 
@@ -1731,7 +1731,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             state.update(escape),
-            Outcome::DragCancelled { source: current, .. } if current == source
+            Outcome::MoveCancelled { source: current, .. } if current == source
         ));
         assert!(new_session > session);
     }

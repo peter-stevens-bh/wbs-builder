@@ -77,8 +77,23 @@ None.
 
 # Implementation status
 
-In progress. Org Chart nodes now expose pointer and keyboard drag entry points,
-route drag sessions through the existing table drag state, and route valid
-drops through the existing `Project::reparent` implementation. Focused
-automated and formatting verification remains to be reported.
+Implementation complete. Org Chart nodes expose pointer and keyboard move entry
+points, route move sessions through the existing table drag state, and route
+valid drops through the existing `Project::reparent` implementation.
+The chart node body is no longer a nested `button`; drag affordances are sibling
+interactive elements, and pointer release/drop is handled by the workspace
+instead of by each Tree node.
+The keyboard move control does not use an invalid button ID; Tree focus remains
+coordinated by the workspace shell until a focusable chart grip is added.
+Card borders now distinguish default, hover, selected, moving-source,
+valid-target, and invalid-target states using the existing accent/error palette.
+The Tree card interaction is a click to select, double-click to open attribute
+editing, and press-and-hold to start pointer movement. The hold action uses no
+separate grip or `[move]` control. Enter/F2 edits the selected card; Space
+starts keyboard movement.
+
+Automated verification could not be executed directly because the workspace
+terminal tool is unavailable. Existing table move state and reparent tests remain
+the underlying coverage for hierarchy mutation, atomic drafts, and invalid
+targets.
 

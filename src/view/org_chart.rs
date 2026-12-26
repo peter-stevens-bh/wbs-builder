@@ -1,8 +1,11 @@
 //! Lays out and renders the work-package hierarchy as an interactive chart.
 
-use crate::model::{AttributeId, WorkBreakdownStructure, WorkPackageData, WorkPackageId};
-use crate::ui::style::{Style, control_style};
-use iced::widget::{Space, button, column, container, mouse_area, row, stack, text};
+use crate::model::{
+    AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData, WorkPackageId,
+};
+use crate::ui::style::Style;
+use iced::widget::{Space, column, container, mouse_area, stack, text};
+use crate::ui::style::TextStyleExt;
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
 use tree_struct::Node;
@@ -16,46 +19,46 @@ const MARGIN: f32 = 16.0;
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     EditPackage(WorkPackageId),
-    BeginDrag {
+    SelectPackage(WorkPackageId),
+    CardPressed(WorkPackageId),
+    CardReleased(WorkPackageId),
+    HoverEntered(WorkPackageId),
+    HoverExited(WorkPackageId),
+    StartMove {
         source: WorkPackageId,
         mode: crate::ui::components::stdwidget_wbs_table::DragMode,
     },
-    DragTargetEntered {
+    MoveTargetEntered {
         session: u64,
         target: WorkPackageId,
     },
-    DragTargetExited {
+    MoveTargetExited {
         session: u64,
         target: WorkPackageId,
-    },
-    DropDrag {
-        session: u64,
-    },
-    CancelDrag {
-        session: u64,
     },
 }
 
 impl Event {
-    pub(crate) fn is_drag_event(&self) -> bool {
+    pub(crate) fn is_move_event(&self) -> bool {
         matches!(
             self,
-            Self::BeginDrag { .. }
-                | Self::DragTargetEntered { .. }
-                | Self::DragTargetExited { .. }
-                | Self::DropDrag { .. }
-                | Self::CancelDrag { .. }
+            Self::StartMove { .. }
+                | Self::MoveTargetEntered { .. }
+                | Self::MoveTargetExited { .. }
+                | Self::SelectPackage(_)
+                | Self::CardPressed(_)
+                | Self::CardReleased(_)
+                | Self::HoverEntered(_)
+                | Self::HoverExited(_)
         )
-    }
-
-    pub(crate) fn drag_grip_id(package_id: WorkPackageId) -> String {
-        format!("org-chart-drag-grip-{package_id}")
     }
 }
 
 pub(super) struct OrgChartView<'a> {
     wbs: &'a WorkBreakdownStructure,
     drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
+    selected: Option<HierarchyCode>,
+    hovered: Option<WorkPackageId>,
 }
 
 impl<'a> OrgChartView<'a> {
@@ -63,13 +66,20 @@ impl<'a> OrgChartView<'a> {
     pub(super) fn new(
         wbs: &'a WorkBreakdownStructure,
         drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
+        selected: Option<HierarchyCode>,
+        hovered: Option<WorkPackageId>,
     ) -> Self {
-        Self { wbs, drag }
+        Self {
+            wbs,
+            drag,
+            selected,
+            hovered,
+        }
     }
 
     /// Lays out the work-package chart and emits chart events.
     pub(super) fn view(self) -> Element<'static, Event> {
-        content(self.wbs, self.drag)
+        content(self.wbs, self.drag, self.selected, self.hovered)
     }
 }
 
@@ -157,6 +167,8 @@ fn layout(wbs: &WorkBreakdownStructure) -> ChartLayout {
 fn content(
     wbs: &WorkBreakdownStructure,
     drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
+    selected: Option<HierarchyCode>,
+    hovered: Option<WorkPackageId>,
 ) -> Element<'static, Event> {
     let chart = layout(wbs);
     let mut drawing = stack![
@@ -177,7 +189,15 @@ fn content(
         .find(|definition| Some(definition.id) == first)
         .map(|definition| &definition.kind);
     for node in chart.nodes {
-        drawing = drawing.push(chart_node(wbs, node, first, first_kind, drag));
+        drawing = drawing.push(chart_node(
+            wbs,
+            node,
+            first,
+            first_kind,
+            drag,
+            selected.as_ref(),
+            hovered,
+        ));
     }
     drawing.into()
 }
@@ -206,6 +226,8 @@ fn chart_node(
     first: Option<AttributeId>,
     kind: Option<&crate::model::AttributeType>,
     drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
+    selected: Option<&HierarchyCode>,
+    hovered: Option<WorkPackageId>,
 ) -> Element<'static, Event> {
     let label = package_label(&node.package, first, kind);
     let code = container(
@@ -224,7 +246,11 @@ fn chart_node(
                 Some("[MOVE]")
             }
         } else if active.target == Some(id) {
-            if wbs.validate_reparent(active.source, id).is_ok() {
+            let is_root = wbs
+                .iter()
+                .find(|node| node.content.id() == id)
+                .is_some_and(|node| node.parent().is_none());
+            if !is_root && wbs.validate_reparent(active.source, id).is_ok() {
                 Some("[DROP]")
             } else {
                 Some("[NO]")
@@ -237,59 +263,63 @@ fn chart_node(
         .map(|text_value| text(text_value).size(12).color_muted())
         .into_iter()
         .collect::<Vec<_>>();
-    let grips = if wbs
-        .node(&node.package.hierarchy_code)
-        .is_some_and(|package| package.parent().is_some())
-    {
-        row![
-            mouse_area(text("[::]").size(14).color_muted())
-                .on_press(Event::BeginDrag {
-                    source: node.package.id(),
-                    mode: crate::ui::components::stdwidget_wbs_table::DragMode::Pointer,
-                }),
-            button(text("[move]").size(12).color_muted())
-                .padding([2, 6])
-                .id(drag_grip_id(node.package.id()).into())
-                .on_press(Event::BeginDrag {
-                    source: node.package.id(),
-                    mode: crate::ui::components::stdwidget_wbs_table::DragMode::Keyboard,
-                }),
-        ]
-        .spacing(4)
-    } else {
-        row![]
-    };
-    let mut body_parts = column![grips, label, code].spacing(4);
+    let mut body_parts = column![label, code].spacing(4);
     for feedback_text in feedback {
         body_parts = body_parts.push(feedback_text);
     }
+    let id = node.package.id();
+    let is_selected = selected.is_some_and(|code| code == &node.package.hierarchy_code);
+    let is_hovered = hovered == Some(id);
+    let move_state = drag.and_then(|active| {
+        if id == active.source {
+            if active.target == Some(id) {
+                Some(NodeState::Invalid)
+            } else {
+                Some(NodeState::Moving)
+            }
+        } else if active.target == Some(id) {
+            let is_root = wbs
+                .iter()
+                .find(|node| node.content.id() == id)
+                .is_some_and(|node| node.parent().is_none());
+            if !is_root && wbs.validate_reparent(active.source, id).is_ok() {
+                Some(NodeState::ValidTarget)
+            } else {
+                Some(NodeState::Invalid)
+            }
+        } else {
+            None
+        }
+    });
     let body = container(body_parts)
         .padding(12)
         .width(BOX_WIDTH)
         .height(BOX_HEIGHT)
         .clip(true)
-        .style(node_style);
-    let body = button(body)
-        .padding(0)
-        .style(|_, status| control_style(status, false, false))
-        .on_press(Event::EditPackage(node.package.id()));
-    let mut target = mouse_area(body);
+        .style(move |theme| node_style(theme, move_state, is_selected, is_hovered));
+    let mut target = mouse_area(body)
+        .on_press(Event::CardPressed(id))
+        .on_double_click(Event::EditPackage(id))
+        .on_release(Event::CardReleased(id));
     if let Some(active) = drag {
         let id = node.package.id();
         target = target
-            .on_enter(Event::DragTargetEntered {
+            .on_enter(Event::MoveTargetEntered {
                 session: active.session,
                 target: id,
             })
-            .on_exit(Event::DragTargetExited {
+            .on_exit(Event::MoveTargetExited {
                 session: active.session,
                 target: id,
-            })
-            .on_release(Event::DropDrag {
-                session: active.session,
             });
+    } else {
+        let id = node.package.id();
+        target = target
+            .on_enter(Event::HoverEntered(id))
+            .on_exit(Event::HoverExited(id));
     }
-    positioned(target, node.bounds.position())
+    let node_position = node.bounds.position();
+    positioned(target, node_position)
 }
 
 fn package_label(
@@ -316,12 +346,32 @@ fn package_label_text(package: &WorkPackageData, first: Option<AttributeId>) -> 
         .map_or("", String::as_str)
 }
 
-fn node_style(_: &Theme) -> container::Style {
+#[derive(Clone, Copy)]
+enum NodeState {
+    Moving,
+    ValidTarget,
+    Invalid,
+}
+
+fn node_style(
+    _: &Theme,
+    move_state: Option<NodeState>,
+    selected: bool,
+    hovered: bool,
+) -> container::Style {
+    let (color, width) = match move_state {
+        Some(NodeState::Moving) => (Style::ACCENT_HOVER, 2.0),
+        Some(NodeState::ValidTarget) => (Style::ACCENT_FOCUS, 2.0),
+        Some(NodeState::Invalid) => (Style::ERROR, 2.0),
+        None if selected => (Style::ACCENT_FOCUS, 2.0),
+        None if hovered => (Style::ACCENT_HOVER, 2.0),
+        None => (Style::ACCENT, 1.0),
+    };
     container::Style {
         background: Some(Style::PANEL.into()),
         border: Border {
-            color: Style::ACCENT,
-            width: 1.0,
+            color,
+            width,
             radius: 4.0.into(),
         },
         ..container::Style::default()
@@ -422,6 +472,24 @@ mod tests {
             package_label_text(&wbs.root().content, first_visible(&wbs)),
             ""
         );
+    }
+
+    #[test]
+    fn card_border_states_have_distinct_palette_and_width() {
+        let default = node_style(&Theme::default(), None, false, false);
+        let hover = node_style(&Theme::default(), None, false, true);
+        let selected = node_style(&Theme::default(), None, true, false);
+        let moving = node_style(&Theme::default(), Some(NodeState::Moving), false, false);
+        let valid = node_style(&Theme::default(), Some(NodeState::ValidTarget), false, false);
+        let invalid = node_style(&Theme::default(), Some(NodeState::Invalid), false, false);
+
+        assert_eq!(default.border.color, Style::ACCENT);
+        assert_eq!(hover.border.color, Style::ACCENT_HOVER);
+        assert_eq!(selected.border.color, Style::ACCENT_FOCUS);
+        assert_eq!(moving.border.color, Style::ACCENT_HOVER);
+        assert_eq!(valid.border.color, Style::ACCENT_FOCUS);
+        assert_eq!(invalid.border.color, Style::ERROR);
+        assert_eq!(invalid.border.width, 2.0);
     }
 
     fn node(code: &str) -> NodeBuilder<WorkPackageSeed> {
