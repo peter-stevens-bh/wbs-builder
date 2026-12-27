@@ -3,6 +3,7 @@
 mod chart;
 mod definitions_editor;
 pub(super) mod import;
+mod movement;
 pub(crate) mod native_file;
 mod table;
 mod value_editor;
