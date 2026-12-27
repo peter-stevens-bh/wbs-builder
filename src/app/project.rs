@@ -406,6 +406,201 @@ mod tests {
     }
 
     #[test]
+    fn reparent_compacts_both_lists_and_remaps_prior_cell_undo_to_final_codes() {
+        // The target itself shifts when the earlier source is removed, and its
+        // existing children have gaps that must be compacted.
+        let package = |code: &str, value: &str| {
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+        };
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Root"))
+                .child(
+                    NodeBuilder::new(package("1.1", "Source"))
+                        .child(NodeBuilder::new(package("1.1.1", "Moved detail"))),
+                )
+                .child(
+                    NodeBuilder::new(package("1.2", "Target"))
+                        .child(NodeBuilder::new(package("1.2.2", "Existing")))
+                        .child(NodeBuilder::new(package("1.2.4", "Other"))),
+                )
+                .child(
+                    NodeBuilder::new(package("1.3", "Tail"))
+                        .child(NodeBuilder::new(package("1.3.1", "Tail detail"))),
+                )
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut project = ProjectState::default();
+        project.import(wbs).unwrap();
+        let source = project_package_id(&project, "1.1");
+        let target = project_package_id(&project, "1.2");
+        for code in ["1.1.1", "1.2.2", "1.3.1"] {
+            project
+                .save_edit(&Edit::Single {
+                    code: HierarchyCode::parse(code).unwrap(),
+                    name: "Name".into(),
+                    value: format!("Edited {code}"),
+                })
+                .unwrap();
+        }
+
+        let result = project.reparent(source, target, None).unwrap();
+
+        assert_eq!(result.moved_code, HierarchyCode::parse("1.1.3").unwrap());
+        for (old, new) in [
+            ("1.1", "1.1.3"),
+            ("1.1.1", "1.1.3.1"),
+            ("1.2", "1.1"),
+            ("1.2.2", "1.1.1"),
+            ("1.2.4", "1.1.2"),
+            ("1.3", "1.2"),
+            ("1.3.1", "1.2.1"),
+        ] {
+            assert_eq!(
+                result
+                    .changed_codes
+                    .get(&HierarchyCode::parse(old).unwrap()),
+                Some(&HierarchyCode::parse(new).unwrap()),
+                "mapping for {old}"
+            );
+        }
+        for (code, original) in [
+            ("1.2.1", "Tail detail"),
+            ("1.1.1", "Existing"),
+            ("1.1.3.1", "Moved detail"),
+        ] {
+            assert!(project.undo().unwrap());
+            assert_eq!(
+                project
+                    .wbs
+                    .as_ref()
+                    .unwrap()
+                    .attribute(&HierarchyCode::parse(code).unwrap(), "Name"),
+                Some(original)
+            );
+        }
+        assert!(!project.can_undo());
+        assert_eq!(project_package_id(&project, "1.1.3"), source);
+        assert_eq!(project_package_id(&project, "1.1"), target);
+    }
+
+    #[test]
+    fn demote_compacts_gapped_siblings_and_remaps_prior_cell_undo() {
+        // The destination parent shifts as its sibling is demoted beneath it.
+        let package = |code: &str, value: &str| {
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+        };
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Root"))
+                .child(
+                    NodeBuilder::new(package("1.2", "Parent"))
+                        .child(NodeBuilder::new(package("1.2.2", "Existing"))),
+                )
+                .child(NodeBuilder::new(package("1.4", "Source")))
+                .child(NodeBuilder::new(package("1.5", "Tail")))
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut project = ProjectState::default();
+        project.import(wbs).unwrap();
+        let source = project_package_id(&project, "1.4");
+        for code in ["1.2.2", "1.5"] {
+            project
+                .save_edit(&Edit::Single {
+                    code: HierarchyCode::parse(code).unwrap(),
+                    name: "Name".into(),
+                    value: format!("Edited {code}"),
+                })
+                .unwrap();
+        }
+
+        let result = project.demote(source, None).unwrap();
+
+        assert_eq!(result.moved_code, HierarchyCode::parse("1.1.2").unwrap());
+        for (old, new) in [
+            ("1.2", "1.1"),
+            ("1.2.2", "1.1.1"),
+            ("1.4", "1.1.2"),
+            ("1.5", "1.2"),
+        ] {
+            assert_eq!(
+                result
+                    .changed_codes
+                    .get(&HierarchyCode::parse(old).unwrap()),
+                Some(&HierarchyCode::parse(new).unwrap()),
+                "mapping for {old}"
+            );
+        }
+        for (code, original) in [("1.2", "Tail"), ("1.1.1", "Existing")] {
+            assert!(project.undo().unwrap());
+            assert_eq!(
+                project
+                    .wbs
+                    .as_ref()
+                    .unwrap()
+                    .attribute(&HierarchyCode::parse(code).unwrap(), "Name"),
+                Some(original)
+            );
+        }
+        assert!(!project.can_undo());
+        assert_eq!(project_package_id(&project, "1.1.2"), source);
+    }
+
+    #[test]
+    fn promote_maps_rebased_remaining_child_directly_to_its_final_code() {
+        // The remaining child is renumbered once within its parent, then
+        // rebased again when the parent's own sibling list is compacted.
+        let package = |code: &str, value: &str| {
+            WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+        };
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1", "Root"))
+                .child(
+                    NodeBuilder::new(package("1.2", "Parent"))
+                        .child(NodeBuilder::new(package("1.2.2", "Source")))
+                        .child(NodeBuilder::new(package("1.2.4", "Remaining"))),
+                )
+                .child(NodeBuilder::new(package("1.4", "Tail")))
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut project = ProjectState::default();
+        project.import(wbs).unwrap();
+        let source = project_package_id(&project, "1.2.2");
+        project
+            .save_edit(&Edit::Single {
+                code: HierarchyCode::parse("1.2.4").unwrap(),
+                name: "Name".into(),
+                value: "Edited".into(),
+            })
+            .unwrap();
+
+        let result = project.promote(source, None).unwrap();
+
+        assert_eq!(result.moved_code, HierarchyCode::parse("1.2").unwrap());
+        assert_eq!(
+            result
+                .changed_codes
+                .get(&HierarchyCode::parse("1.2.4").unwrap()),
+            Some(&HierarchyCode::parse("1.1.1").unwrap())
+        );
+        assert!(project.undo().unwrap());
+        assert_eq!(
+            project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&HierarchyCode::parse("1.1.1").unwrap(), "Name"),
+            Some("Remaining")
+        );
+        assert_eq!(project_package_id(&project, "1.2"), source);
+        assert!(!project.can_undo());
+    }
+
+    #[test]
     fn reparent_commits_pending_edit_only_and_preserves_the_structure_after_undo() {
         let mut project = insertion_project();
         let source = project_package_id(&project, "1.1");
@@ -423,7 +618,7 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(result.moved_code, HierarchyCode::parse("1.2.2").unwrap());
+        assert_eq!(result.moved_code, HierarchyCode::parse("1.1.2").unwrap());
         assert_eq!(
             project
                 .wbs

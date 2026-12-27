@@ -32,6 +32,8 @@ promote or demote it vertically in the Tree view.
    dirty state, and undo state unchanged.
 9. A successful move updates hierarchy codes, sibling order, selection, and
    dirty state and remains reflected by Save/Open.
+10. The affected parents' children are numbered consecutively from 1 in
+    sibling order. Unrelated branches are unchanged.
 
 # UX behavior
 

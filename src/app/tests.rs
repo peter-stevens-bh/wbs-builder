@@ -2453,6 +2453,164 @@ fn start_workspace_drag(app: &mut App, source: crate::model::WorkPackageId, mode
         .session
 }
 
+fn assert_move_numbering_and_prior_undo_through_workspace(mode: ViewMode) {
+    // Removing the first sibling shifts the target, whose children also have gaps.
+    let package = |code: &str, value: &str| {
+        crate::model::WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+    };
+    let wbs = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(package("1", "Root"))
+            .child(tree_struct::NodeBuilder::new(package("1.1", "Source")))
+            .child(
+                tree_struct::NodeBuilder::new(package("1.2", "Target"))
+                    .child(tree_struct::NodeBuilder::new(package("1.2.2", "Existing")))
+                    .child(tree_struct::NodeBuilder::new(package("1.2.4", "Other"))),
+            )
+            .build(),
+        vec!["Name".into()],
+    )
+    .unwrap();
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    app.workspace.import(wbs).unwrap();
+    app.workspace.shell.view_mode = mode;
+    app.workspace
+        .project
+        .save_edit(&project::Edit::Single {
+            code: HierarchyCode::parse("1.2.2").unwrap(),
+            name: "Name".into(),
+            value: "Edited".into(),
+        })
+        .unwrap();
+    // Simulate a clean saved state without discarding committed edit history.
+    app.workspace.native_file.reset_after_close();
+    assert!(!app.workspace.native_file.dirty());
+    let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+    let target = package_id(&app, &HierarchyCode::parse("1.2").unwrap());
+    let existing = package_id(&app, &HierarchyCode::parse("1.2.2").unwrap());
+
+    let session = if mode == ViewMode::Tree {
+        let _ = app.update(Message::View(ViewEvent::Tree(
+            org_chart::Event::StartMove {
+                source,
+                mode: DragMode::Pointer,
+            },
+        )));
+        app.workspace.table.drag_presentation().unwrap().session
+    } else {
+        start_workspace_drag(&mut app, source, DragMode::Pointer)
+    };
+    let _ = if mode == ViewMode::Tree {
+        app.update(Message::View(ViewEvent::Tree(
+            org_chart::Event::MoveTargetEntered { session, target },
+        )))
+    } else {
+        app.update(Message::View(ViewEvent::Table(
+            TableEvent::MoveTargetEntered { session, target },
+        )))
+    };
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CommitMove {
+        session,
+    })));
+
+    let moved_code = HierarchyCode::parse("1.1.3").unwrap();
+    let existing_code = HierarchyCode::parse("1.1.1").unwrap();
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved_code));
+    assert_eq!(package_id(&app, &moved_code), source);
+    assert_eq!(
+        package_id(&app, &HierarchyCode::parse("1.1").unwrap()),
+        target
+    );
+    assert_eq!(package_id(&app, &existing_code), existing);
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.table.drag_presentation().is_none());
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&existing_code, "Name"),
+        Some("Edited")
+    );
+
+    let _ = app.update(Message::Undo);
+
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&existing_code, "Name"),
+        Some("Existing")
+    );
+    assert_eq!(package_id(&app, &moved_code), source);
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved_code));
+    assert!(app.workspace.native_file.dirty());
+    assert!(!app.workspace.project.can_undo());
+}
+
+#[test]
+fn tree_move_compacts_numbering_and_routes_prior_cell_undo() {
+    assert_move_numbering_and_prior_undo_through_workspace(ViewMode::Tree);
+}
+
+#[test]
+fn grid_move_compacts_numbering_and_routes_prior_cell_undo() {
+    assert_move_numbering_and_prior_undo_through_workspace(ViewMode::Grid);
+}
+
+#[test]
+fn tree_arrow_moves_compact_affected_lists_and_keep_selection() {
+    use keyboard::key::Named;
+    for (source_code, key, moved_code, remaining_code) in [
+        ("1.5", Named::ArrowLeft, "1.1", "1.2.3"),
+        ("1.2", Named::ArrowRight, "1.2", "1.2.3"),
+        ("1.2.3", Named::ArrowUp, "1.2", "1.1.1"),
+        ("1.5", Named::ArrowDown, "1.1.3", "1.1.1"),
+    ] {
+        let package = |code: &str| {
+            crate::model::WorkPackageSeed::new(
+                HierarchyCode::parse(code).unwrap(),
+                vec![code.into()],
+            )
+        };
+        let wbs = WorkBreakdownStructure::new(
+            tree_struct::NodeBuilder::new(package("1"))
+                .child(
+                    tree_struct::NodeBuilder::new(package("1.2"))
+                        .child(tree_struct::NodeBuilder::new(package("1.2.3")))
+                        .child(tree_struct::NodeBuilder::new(package("1.2.8"))),
+                )
+                .child(tree_struct::NodeBuilder::new(package("1.5")))
+                .build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+        app.workspace.import(wbs).unwrap();
+        app.workspace.native_file.reset_after_close();
+        app.workspace.shell.view_mode = ViewMode::Tree;
+        let source_code = HierarchyCode::parse(source_code).unwrap();
+        let source = package_id(&app, &source_code);
+        app.workspace.table.selected = Some(source_code);
+        let _ = app.handle_key(keyboard::Key::Named(key), keyboard::Modifiers::empty());
+        let moved_code = HierarchyCode::parse(moved_code).unwrap();
+        assert_eq!(app.workspace.table.selected.as_ref(), Some(&moved_code));
+        assert_eq!(package_id(&app, &moved_code), source);
+        assert!(app.workspace.native_file.dirty());
+        assert!(
+            app.workspace
+                .project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .node(&HierarchyCode::parse(remaining_code).unwrap())
+                .is_some()
+        );
+    }
+}
+
 #[test]
 fn org_chart_click_double_click_and_hold_behaviors() {
     let mut app = row_insertion_app();
@@ -2730,7 +2888,7 @@ fn org_chart_drag_reparents_source_under_target() {
         session,
     })));
 
-    let moved = HierarchyCode::parse("1.2.1").unwrap();
+    let moved = HierarchyCode::parse("1.1.1").unwrap();
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(
         wbs.iter()
@@ -2811,7 +2969,7 @@ fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
 
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(
-        wbs.node(&HierarchyCode::parse("1.2.1").unwrap())
+        wbs.node(&HierarchyCode::parse("1.1.1").unwrap())
             .unwrap()
             .content
             .id(),
@@ -2876,7 +3034,7 @@ fn workpackage_drag_atomically_commits_draft_and_selects_the_moved_row() {
         window::Id::unique(),
     );
 
-    let moved = HierarchyCode::parse("1.2.1").unwrap();
+    let moved = HierarchyCode::parse("1.1.1").unwrap();
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(wbs.attribute(&moved, "Name"), Some("Edited"));
     assert_eq!(
@@ -3140,7 +3298,7 @@ fn keyboard_workpackage_drag_traverses_and_drops_through_app_routing() {
     assert!(app.workspace.table.drag_presentation().is_none());
     assert_eq!(
         app.workspace.table.selected,
-        Some(HierarchyCode::parse("1.2.1").unwrap())
+        Some(HierarchyCode::parse("1.1.1").unwrap())
     );
 }
 
@@ -3488,8 +3646,8 @@ fn moved_hierarchy_round_trips_through_native_persistence() {
         window::Id::unique(),
     );
 
-    let moved_code = HierarchyCode::parse("1.2.2").unwrap();
-    let moved_descendant_code = HierarchyCode::parse("1.2.2.1").unwrap();
+    let moved_code = HierarchyCode::parse("1.1.2").unwrap();
+    let moved_descendant_code = HierarchyCode::parse("1.1.2.1").unwrap();
     let moved_wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert!(task.units() > 0);
     assert_eq!(

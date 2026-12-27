@@ -23,6 +23,8 @@ last child. The moved package’s complete descendant subtree moves with it.
 8. The moved row remains selected, the document becomes dirty, Save/Open
    persistence includes the result, and the structural move is not undoable;
    earlier cell edits remain undoable with remapped hierarchy codes.
+9. After a successful move, the affected parents' children are numbered
+   consecutively from 1 in sibling order. Unrelated branches are unchanged.
 
 ## UX defaults
 

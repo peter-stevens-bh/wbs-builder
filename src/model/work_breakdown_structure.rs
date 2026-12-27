@@ -163,7 +163,7 @@ pub struct InsertionResult {
     pub changed_codes: HashMap<HierarchyCode, HierarchyCode>,
 }
 
-/// The moved package's new code and the complete hierarchy-code remapping.
+/// The moved package's new code and a single-lookup original-to-final remapping.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReparentResult {
     pub moved_code: HierarchyCode,
@@ -648,8 +648,10 @@ impl WorkBreakdownStructure {
         if node_contains_id(source_node, target) {
             return Err(ReparentError::DescendantTarget);
         }
-        next_reparent_segment(target_node)
-            .map_err(|_| ReparentError::CodeOverflow(target_node.content.hierarchy_code.clone()))?;
+        let destination_count = target_node.children().len().checked_add(1).ok_or_else(|| {
+            ReparentError::CodeOverflow(target_node.content.hierarchy_code.clone())
+        })?;
+        check_move_child_count(destination_count, &target_node.content.hierarchy_code)?;
         Ok(())
     }
 
@@ -660,29 +662,20 @@ impl WorkBreakdownStructure {
         target: WorkPackageId,
     ) -> Result<ReparentResult, ReparentError> {
         self.validate_reparent(source, target)?;
-        let target_node = self
+        let source_parent = self
             .iter()
-            .find(|node| node.content.id() == target)
-            .expect("validated target must exist");
-        let target_code = target_node.content.hierarchy_code.clone();
-        let moved_code = target_code.child(
-            next_reparent_segment(target_node)
-                .map_err(|_| ReparentError::CodeOverflow(target_code.clone()))?,
-        );
+            .find(|node| node.content.id() == source)
+            .and_then(|node| node.parent())
+            .expect("validated source has a parent")
+            .content
+            .id();
         let mut candidate = copy_builder(self.root());
-        let mut moved = take_builder(&mut candidate, source)
+        let moved = take_builder(&mut candidate, source)
             .expect("validated non-root source must exist in copied tree");
-        let mut changed_codes = HashMap::new();
-        rebase_subtree(&mut moved, moved_code.clone(), &mut changed_codes);
         let new_parent = find_builder_by_id(&mut candidate, target)
             .expect("validated non-descendant target must remain in copied tree");
         new_parent.children.push(moved);
-        self.tree = candidate.build();
-        debug_assert!(validate_hierarchy(self.root()).is_ok());
-        Ok(ReparentResult {
-            moved_code,
-            changed_codes,
-        })
+        self.finish_move(candidate, source, &[source_parent, target])
     }
 
     /// Moves a package immediately before or after a sibling at the same level.
@@ -715,11 +708,11 @@ impl WorkBreakdownStructure {
             return Err(ReparentError::NotSiblings);
         }
 
-        let parent_code = source_parent.content.hierarchy_code.clone();
+        let parent_id = source_parent.content.id();
         let mut candidate = copy_builder(self.root());
         let moved =
             take_builder(&mut candidate, source).expect("validated source exists in copied tree");
-        let (moved_code, changed_codes) = {
+        {
             let parent = find_parent_builder_by_id(&mut candidate, target)
                 .expect("validated sibling target has a copied parent");
             let target_index = parent
@@ -732,23 +725,8 @@ impl WorkBreakdownStructure {
                 SiblingPosition::After => target_index + 1,
             };
             parent.children.insert(insert_index, moved);
-            let mut changed_codes = HashMap::new();
-            rebase_children(parent_code, &mut parent.children, &mut changed_codes);
-            let moved_code = parent
-                .children
-                .get(insert_index)
-                .expect("moved sibling was inserted")
-                .content
-                .hierarchy_code
-                .clone();
-            (moved_code, changed_codes)
-        };
-        self.tree = candidate.build();
-        debug_assert!(validate_hierarchy(self.root()).is_ok());
-        Ok(ReparentResult {
-            moved_code,
-            changed_codes,
-        })
+        }
+        self.finish_move(candidate, source, &[parent_id])
     }
 
     /// Moves a package after its current parent at the grandparent level.
@@ -765,21 +743,10 @@ impl WorkBreakdownStructure {
 
         let parent_id = parent_node.content.id();
         let grandparent_id = grandparent_node.content.id();
-        let grandparent_code = grandparent_node.content.hierarchy_code.clone();
         let mut candidate = copy_builder(self.root());
         let moved =
             take_builder(&mut candidate, source).expect("validated source exists in copied tree");
-        let (moved_code, changed_codes) = {
-            let mut changed_codes = HashMap::new();
-            {
-                let parent = find_builder_by_id(&mut candidate, parent_id)
-                    .expect("validated parent remains in copied tree");
-                rebase_children(
-                    parent.content.hierarchy_code.clone(),
-                    &mut parent.children,
-                    &mut changed_codes,
-                );
-            }
+        {
             let grandparent = find_builder_by_id(&mut candidate, grandparent_id)
                 .expect("validated grandparent remains in copied tree");
             let parent_index = grandparent
@@ -789,26 +756,8 @@ impl WorkBreakdownStructure {
                 .expect("validated parent is in grandparent");
             let insert_index = parent_index + 1;
             grandparent.children.insert(insert_index, moved);
-            rebase_children(
-                grandparent_code,
-                &mut grandparent.children,
-                &mut changed_codes,
-            );
-            let moved_code = grandparent
-                .children
-                .get(insert_index)
-                .expect("promoted package was inserted")
-                .content
-                .hierarchy_code
-                .clone();
-            (moved_code, changed_codes)
-        };
-        self.tree = candidate.build();
-        debug_assert!(validate_hierarchy(self.root()).is_ok());
-        Ok(ReparentResult {
-            moved_code,
-            changed_codes,
-        })
+        }
+        self.finish_move(candidate, source, &[parent_id, grandparent_id])
     }
 
     /// Moves a package under its previous sibling as that sibling's last child.
@@ -829,34 +778,38 @@ impl WorkBreakdownStructure {
         }
         let previous_sibling = &parent_node.children()[source_index - 1];
         let previous_id = previous_sibling.content.id();
-        let previous_code = previous_sibling.content.hierarchy_code.clone();
         let parent_id = parent_node.content.id();
-        let parent_code = parent_node.content.hierarchy_code.clone();
 
         let mut candidate = copy_builder(self.root());
-        let mut moved =
+        let moved =
             take_builder(&mut candidate, source).expect("validated source exists in copied tree");
-        let (moved_code, changed_codes) = {
-            let mut changed_codes = HashMap::new();
-            {
-                let parent = find_builder_by_id(&mut candidate, parent_id)
-                    .expect("validated parent remains in copied tree");
-                rebase_children(parent_code, &mut parent.children, &mut changed_codes);
-            }
+        {
             let previous = find_builder_by_id(&mut candidate, previous_id)
                 .expect("validated previous sibling remains in copied tree");
-            let child_segment = previous
-                .children
-                .len()
-                .checked_add(1)
-                .and_then(|value| u32::try_from(value).ok())
-                .filter(|value| *value > 0)
-                .ok_or(ReparentError::CodeOverflow(previous_code.clone()))?;
-            let moved_code = previous_code.child(child_segment);
-            rebase_subtree(&mut moved, moved_code.clone(), &mut changed_codes);
             previous.children.push(moved);
-            (moved_code, changed_codes)
-        };
+        }
+        self.finish_move(candidate, source, &[parent_id, previous_id])
+    }
+
+    fn finish_move(
+        &mut self,
+        mut candidate: NodeBuilder<WorkPackageData>,
+        source: WorkPackageId,
+        affected_parents: &[WorkPackageId],
+    ) -> Result<ReparentResult, ReparentError> {
+        let root_code = candidate.content.hierarchy_code.clone();
+        let mut changed_codes = HashMap::new();
+        renumber_move(
+            &mut candidate,
+            root_code,
+            affected_parents,
+            &mut changed_codes,
+        )?;
+        let moved_code = find_builder_by_id(&mut candidate, source)
+            .expect("moved package remains in copied tree")
+            .content
+            .hierarchy_code
+            .clone();
         self.tree = candidate.build();
         debug_assert!(validate_hierarchy(self.root()).is_ok());
         Ok(ReparentResult {
@@ -1139,23 +1092,6 @@ fn node_contains_id(node: &Node<WorkPackageData>, id: WorkPackageId) -> bool {
             .any(|child| node_contains_id(child, id))
 }
 
-fn next_reparent_segment(node: &Node<WorkPackageData>) -> Result<u32, ()> {
-    node.children()
-        .last()
-        .map(|child| {
-            child
-                .content
-                .hierarchy_code
-                .segments()
-                .last()
-                .copied()
-                .expect("validated child code is not empty")
-                .checked_add(1)
-                .ok_or(())
-        })
-        .unwrap_or(Ok(1))
-}
-
 fn copy_builder(node: &Node<WorkPackageData>) -> NodeBuilder<WorkPackageData> {
     NodeBuilder {
         content: node.content.clone(),
@@ -1369,15 +1305,50 @@ fn rebase_subtree(
     }
 }
 
-fn rebase_children(
-    parent_code: HierarchyCode,
-    children: &mut [NodeBuilder<WorkPackageData>],
+// Codes in the candidate are still the original codes when this traversal starts.
+// Assign each node only once, so overlapping paths cannot produce intermediate mappings.
+fn check_move_child_count(count: usize, parent: &HierarchyCode) -> Result<(), ReparentError> {
+    u32::try_from(count)
+        .map(|_| ())
+        .map_err(|_| ReparentError::CodeOverflow(parent.clone()))
+}
+
+fn renumber_move(
+    node: &mut NodeBuilder<WorkPackageData>,
+    new_code: HierarchyCode,
+    affected_parents: &[WorkPackageId],
     changed_codes: &mut HashMap<HierarchyCode, HierarchyCode>,
-) {
-    for (index, child) in children.iter_mut().enumerate() {
-        let segment = u32::try_from(index + 1).unwrap_or(u32::MAX);
-        rebase_subtree(child, parent_code.child(segment), changed_codes);
+) -> Result<(), ReparentError> {
+    let old_code = std::mem::replace(&mut node.content.hierarchy_code, new_code.clone());
+    if old_code != new_code {
+        changed_codes.insert(old_code, new_code.clone());
     }
+    let compact = affected_parents.contains(&node.content.id());
+    if compact {
+        check_move_child_count(node.children.len(), &new_code)?;
+    }
+    for (index, child) in node.children.iter_mut().enumerate() {
+        let segment = if compact {
+            index
+                .checked_add(1)
+                .and_then(|value| u32::try_from(value).ok())
+                .ok_or_else(|| ReparentError::CodeOverflow(new_code.clone()))?
+        } else {
+            *child
+                .content
+                .hierarchy_code
+                .segments()
+                .last()
+                .expect("validated child code is not empty")
+        };
+        renumber_move(
+            child,
+            new_code.child(segment),
+            affected_parents,
+            changed_codes,
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1443,9 +1414,9 @@ mod tests {
         let source = package_id(&wbs, "1.4");
         let result = wbs.demote(source).unwrap();
 
-        assert_eq!(result.moved_code, code("1.2.1"));
-        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.2.3", "1.2.4"]);
-        assert_eq!(wbs.node(&code("1.2.4")).unwrap().content.id(), source);
+        assert_eq!(result.moved_code, code("1.2.2"));
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.2.1", "1.2.2"]);
+        assert_eq!(wbs.node(&code("1.2.2")).unwrap().content.id(), source);
     }
 
     #[test]
@@ -1477,17 +1448,19 @@ mod tests {
 
         let result = wbs.reparent(source, target).unwrap();
 
-        assert_eq!(result.moved_code, code("1.5"));
+        assert_eq!(result.moved_code, code("1.3"));
         assert_eq!(
             result.changed_codes,
             HashMap::from([
-                (code("1.2.3"), code("1.5")),
-                (code("1.2.3.7"), code("1.5.7")),
+                (code("1.2"), code("1.1")),
+                (code("1.4"), code("1.2")),
+                (code("1.2.3"), code("1.3")),
+                (code("1.2.3.7"), code("1.3.7")),
             ])
         );
-        assert_eq!(codes(&wbs), ["1", "1.2", "1.4", "1.5", "1.5.7"]);
-        assert_eq!(wbs.parent_code(&code("1.5")), Some(&code("1")));
-        assert_eq!(wbs.parent_code(&code("1.5.7")), Some(&code("1.5")));
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.3", "1.3.7"]);
+        assert_eq!(wbs.parent_code(&code("1.3")), Some(&code("1")));
+        assert_eq!(wbs.parent_code(&code("1.3.7")), Some(&code("1.3")));
         for (id, (old_code, values)) in original {
             let mapped_code = result
                 .changed_codes
@@ -1501,7 +1474,7 @@ mod tests {
     }
 
     #[test]
-    fn reparent_appends_to_non_root_last_child_without_compacting_old_parent() {
+    fn reparent_compacts_old_and_new_parent() {
         let mut wbs = WorkBreakdownStructure::new(
             NodeBuilder::new(package("1"))
                 .child(NodeBuilder::new(package("1.2")))
@@ -1516,17 +1489,19 @@ mod tests {
 
         let result = wbs.reparent(source, target).unwrap();
 
-        assert_eq!(result.moved_code, code("1.2.1"));
+        assert_eq!(result.moved_code, code("1.1.1"));
         assert_eq!(
             result.changed_codes,
             HashMap::from([
-                (code("1.5"), code("1.2.1")),
-                (code("1.5.8"), code("1.2.1.8")),
+                (code("1.2"), code("1.1")),
+                (code("1.5"), code("1.1.1")),
+                (code("1.5.8"), code("1.1.1.8")),
+                (code("1.9"), code("1.2")),
             ])
         );
-        assert_eq!(codes(&wbs), ["1", "1.2", "1.2.1", "1.2.1.8", "1.9"]);
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.1.1", "1.1.1.8", "1.2"]);
         assert_eq!(wbs.child_codes(&code("1")).unwrap().len(), 2);
-        assert_eq!(wbs.child_codes(&code("1")).unwrap()[1], &code("1.9"));
+        assert_eq!(wbs.child_codes(&code("1")).unwrap()[1], &code("1.2"));
     }
 
     #[test]
@@ -1578,7 +1553,7 @@ mod tests {
     }
 
     #[test]
-    fn reparent_rejects_target_child_code_overflow_atomically() {
+    fn reparent_compacts_destination_with_maximum_sparse_segment() {
         let mut wbs = WorkBreakdownStructure::new(
             NodeBuilder::new(package("1"))
                 .child(NodeBuilder::new(package("1.1")))
@@ -1590,19 +1565,131 @@ mod tests {
             vec!["Name".into(), "Details".into()],
         )
         .unwrap();
-        let before = wbs.clone();
         let source = package_id(&wbs, "1.1");
         let target = package_id(&wbs, "1.2");
 
+        assert_eq!(wbs.validate_reparent(source, target), Ok(()));
+        let result = wbs.reparent(source, target).unwrap();
+        assert_eq!(result.moved_code, code("1.1.2"));
+        assert_eq!(codes(&wbs), ["1", "1.1", "1.1.1", "1.1.2"]);
+    }
+
+    #[test]
+    fn reparent_to_nested_destination_maps_original_codes_once() {
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.1")).child(NodeBuilder::new(package("1.1.7"))))
+                .child(NodeBuilder::new(package("1.4")).child(
+                    NodeBuilder::new(package("1.4.3")).child(NodeBuilder::new(package("1.4.3.8"))),
+                ))
+                .child(NodeBuilder::new(package("1.9")).child(NodeBuilder::new(package("1.9.6"))))
+                .build(),
+            vec!["Name".into(), "Details".into()],
+        )
+        .unwrap();
+        let originals: Vec<_> = wbs
+            .iter()
+            .map(|node| {
+                (
+                    node.content.id(),
+                    node.content.hierarchy_code.clone(),
+                    node.content.attributes().clone(),
+                )
+            })
+            .collect();
+        let result = wbs
+            .reparent(package_id(&wbs, "1.1"), package_id(&wbs, "1.4.3"))
+            .unwrap();
+        assert_eq!(result.moved_code, code("1.1.3.2"));
         assert_eq!(
-            wbs.validate_reparent(source, target),
-            Err(ReparentError::CodeOverflow(code("1.2")))
+            result.changed_codes,
+            HashMap::from([
+                (code("1.1"), code("1.1.3.2")),
+                (code("1.1.7"), code("1.1.3.2.7")),
+                (code("1.4"), code("1.1")),
+                (code("1.4.3"), code("1.1.3")),
+                (code("1.4.3.8"), code("1.1.3.1")),
+                (code("1.9"), code("1.2")),
+                (code("1.9.6"), code("1.2.6")),
+            ])
+        );
+        for (id, original, values) in originals {
+            let final_code = result.changed_codes.get(&original).unwrap_or(&original);
+            let node = wbs.node(final_code).unwrap();
+            assert_eq!(node.content.id(), id);
+            assert_eq!(node.content.attributes(), &values);
+        }
+    }
+
+    #[test]
+    fn demote_compacts_nested_destination_after_parent_prefix_changes() {
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(NodeBuilder::new(package("1.4")).child(NodeBuilder::new(package("1.4.9"))))
+                .child(NodeBuilder::new(package("1.8")).child(NodeBuilder::new(package("1.8.6"))))
+                .build(),
+            vec!["Name".into(), "Details".into()],
+        )
+        .unwrap();
+        let result = wbs.demote(package_id(&wbs, "1.8")).unwrap();
+        assert_eq!(result.moved_code, code("1.1.2"));
+        assert_eq!(
+            result.changed_codes,
+            HashMap::from([
+                (code("1.4"), code("1.1")),
+                (code("1.4.9"), code("1.1.1")),
+                (code("1.8"), code("1.1.2")),
+                (code("1.8.6"), code("1.1.2.6")),
+            ])
+        );
+    }
+
+    #[test]
+    fn reparent_leaves_unrelated_sparse_branch_unchanged() {
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(package("1"))
+                .child(
+                    NodeBuilder::new(package("1.2"))
+                        .child(NodeBuilder::new(package("1.2.3")))
+                        .child(NodeBuilder::new(package("1.2.8"))),
+                )
+                .child(NodeBuilder::new(package("1.4")).child(NodeBuilder::new(package("1.4.7"))))
+                .child(NodeBuilder::new(package("1.9")).child(NodeBuilder::new(package("1.9.8"))))
+                .build(),
+            vec!["Name".into(), "Details".into()],
+        )
+        .unwrap();
+        let untouched = package_id(&wbs, "1.9.8");
+        let result = wbs
+            .reparent(package_id(&wbs, "1.2.3"), package_id(&wbs, "1.4"))
+            .unwrap();
+        assert_eq!(result.moved_code, code("1.4.2"));
+        assert_eq!(
+            result.changed_codes.get(&code("1.2.8")),
+            Some(&code("1.2.1"))
         );
         assert_eq!(
-            wbs.reparent(source, target),
-            Err(ReparentError::CodeOverflow(code("1.2")))
+            result.changed_codes.get(&code("1.4.7")),
+            Some(&code("1.4.1"))
         );
-        assert_eq!(wbs, before);
+        assert!(!result.changed_codes.contains_key(&code("1.9")));
+        assert!(!result.changed_codes.contains_key(&code("1.9.8")));
+        assert_eq!(package_id(&wbs, "1.9.8"), untouched);
+    }
+
+    #[test]
+    fn move_child_count_overflow_is_reported() {
+        let parent = code("1.2");
+        assert_eq!(check_move_child_count(1, &parent), Ok(()));
+        if let Ok(maximum) = usize::try_from(u32::MAX) {
+            assert_eq!(check_move_child_count(maximum, &parent), Ok(()));
+            if let Some(overflow) = maximum.checked_add(1) {
+                assert_eq!(
+                    check_move_child_count(overflow, &parent),
+                    Err(ReparentError::CodeOverflow(parent))
+                );
+            }
+        }
     }
 
     fn persisted_definitions() -> (AttributeDefinitions, AttributeId) {
