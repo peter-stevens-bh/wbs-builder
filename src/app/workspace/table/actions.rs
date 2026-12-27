@@ -64,9 +64,6 @@ impl WorkspaceState {
 
     /// Opens the row menu for the current selection without requiring a pointer.
     pub(in crate::app) fn open_selected_row_menu(&mut self) -> Task<Message> {
-        if self.shell.view_mode == ViewMode::Tree {
-            return self.open_selected_chart_menu();
-        }
         if self.shell.view_mode != ViewMode::Grid
             || self.modal_editor_open()
             || self.shell.about_open

@@ -129,6 +129,13 @@ impl WorkspaceState {
         }
     }
 
+    fn open_selected_context_menu(&mut self) -> Task<Message> {
+        match self.shell.view_mode {
+            ViewMode::Grid => self.open_selected_row_menu(),
+            ViewMode::Tree => self.open_selected_chart_menu(),
+        }
+    }
+
     /// Routes a key according to active modal, table, editor, and menu state.
     pub(super) fn handle_key(
         &mut self,
