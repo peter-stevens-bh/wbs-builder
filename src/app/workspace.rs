@@ -1,7 +1,9 @@
 //! Owns workspace state and coordinates component messages and project operations.
 
+mod chart;
 mod definitions_editor;
 pub(super) mod import;
+mod movement;
 pub(crate) mod native_file;
 mod table;
 mod value_editor;
@@ -124,6 +126,13 @@ impl WorkspaceState {
             org_chart_hovered: None,
             org_chart_pressed: None,
             org_chart_menu: org_chart::ChartMenuState::default(),
+        }
+    }
+
+    fn open_selected_context_menu(&mut self) -> Task<Message> {
+        match self.shell.view_mode {
+            ViewMode::Grid => self.open_selected_row_menu(),
+            ViewMode::Tree => self.open_selected_chart_menu(),
         }
     }
 

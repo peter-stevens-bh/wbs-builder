@@ -3410,6 +3410,33 @@ fn root_and_nonfinal_inline_enter_save_without_inserting() {
 }
 
 #[test]
+fn selected_row_menu_outcome_routes_to_active_view() {
+    for mode in [ViewMode::Grid, ViewMode::Tree] {
+        let mut app = row_insertion_app();
+        let target = HierarchyCode::parse("1.2").unwrap();
+        let target_id = package_id(&app, &target);
+        app.workspace.shell.view_mode = mode;
+        app.workspace.table.selected = Some(target.clone());
+
+        let _ = app.update(Message::View(ViewEvent::Table(
+            TableEvent::OpenSelectedRowMenu,
+        )));
+
+        assert_eq!(app.workspace.table.selected.as_ref(), Some(&target));
+        match mode {
+            ViewMode::Grid => {
+                assert!(app.workspace.table.context_menu.is_some());
+                assert!(!app.workspace.org_chart_menu.is_open());
+            }
+            ViewMode::Tree => {
+                assert!(app.workspace.table.context_menu.is_none());
+                assert_eq!(app.workspace.org_chart_menu.target(), Some(target_id));
+            }
+        }
+    }
+}
+
+#[test]
 fn row_menu_keyboard_opens_selected_row_and_routes_sibling_after() {
     let mut app = row_insertion_app();
     let target = HierarchyCode::parse("1.2").unwrap();

@@ -41,7 +41,7 @@ impl WorkspaceState {
                 Some(code) => self.open_row_menu(code),
                 None => Task::none(),
             },
-            TableOutcome::OpenSelectedRowMenu => self.open_selected_row_menu(),
+            TableOutcome::OpenSelectedRowMenu => self.open_selected_context_menu(),
             TableOutcome::EditAttribute {
                 package_id,
                 attribute_id,
