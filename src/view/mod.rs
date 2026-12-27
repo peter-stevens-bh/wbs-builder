@@ -221,6 +221,16 @@ fn shell(
         .style(|_| container::Style::default().background(Style::PAGE));
 
     let mut layers = stack![base].width(Fill).height(Fill);
+    if state.view_mode == crate::ui::ViewMode::Tree
+        && let Some(position) = workspace.org_chart_menu.position()
+    {
+        layers = layers.push(
+            org_chart::ChartContextMenu::new(position, size)
+                .view()
+                .map(org_chart::Event::ContextMenu)
+                .map(Event::Tree),
+        );
+    }
     if let Some(position) = workspace.table.context_menu {
         layers = layers.push(
             stdwidget_wbs_table::WbsContextMenu::new(

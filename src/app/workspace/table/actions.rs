@@ -7,6 +7,7 @@ use crate::model::{HierarchyCode, SiblingPosition, WorkPackageId};
 use crate::ui::ViewMode;
 use crate::ui::components::stdwidget_wbs_table::DragMode;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
+use crate::view::org_chart;
 use iced::Task;
 
 impl WorkspaceState {
@@ -92,11 +93,19 @@ impl WorkspaceState {
         let Some(source_code) = self.table.selected.clone() else {
             return Task::none();
         };
-        let Some(parent_code) = self.project.wbs.as_ref().and_then(|wbs| wbs.parent_code(&source_code))
+        let Some(parent_code) = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.parent_code(&source_code))
         else {
             return Task::none();
         };
-        let Some(siblings) = self.project.wbs.as_ref().and_then(|wbs| wbs.child_codes(parent_code))
+        let Some(siblings) = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.child_codes(parent_code))
         else {
             return Task::none();
         };
@@ -130,7 +139,10 @@ impl WorkspaceState {
                 return Task::none();
             }
         };
-        match self.project.reorder_sibling(source, target, position, pending.as_ref()) {
+        match self
+            .project
+            .reorder_sibling(source, target, position, pending.as_ref())
+        {
             Ok(result) => self.complete_hierarchy_move(source, result.moved_code),
             Err(error) => {
                 self.attribute_error = Some(error);
@@ -141,7 +153,11 @@ impl WorkspaceState {
 
     fn selected_package_id(&self) -> Option<WorkPackageId> {
         let code = self.table.selected.as_ref()?;
-        self.project.wbs.as_ref()?.node(code).map(|node| node.content.id())
+        self.project
+            .wbs
+            .as_ref()?
+            .node(code)
+            .map(|node| node.content.id())
     }
 
     fn pending_hierarchy_move_edit(&self) -> Result<Option<Edit>, String> {
@@ -149,7 +165,11 @@ impl WorkspaceState {
             .value_editor
             .draft
             .as_ref()
-            .map(|editor| editor.canonical(&self.project.definitions).map(project_edit))
+            .map(|editor| {
+                editor
+                    .canonical(&self.project.definitions)
+                    .map(project_edit)
+            })
             .transpose()?;
         if matches!(pending, Some(Edit::Package { .. })) {
             return Err("Finish the current editor before moving a row.".into());
@@ -157,7 +177,11 @@ impl WorkspaceState {
         Ok(pending)
     }
 
-    fn complete_hierarchy_move(&mut self, source: WorkPackageId, moved_code: HierarchyCode) -> Task<Message> {
+    fn complete_hierarchy_move(
+        &mut self,
+        source: WorkPackageId,
+        moved_code: HierarchyCode,
+    ) -> Task<Message> {
         if self.inline_editor_open() {
             self.close_attribute_editor();
         }
@@ -209,58 +233,11 @@ impl WorkspaceState {
             self.fail_workpackage_drag("Finish the current editor before moving a row.".into());
             return self.drag_focus_after_cancel(source);
         }
-        let move_result =
-            if self.shell.view_mode == ViewMode::Tree {
-                if let Some(wbs) = self.project.wbs.as_ref() {
-                    let source_code = wbs
-                        .iter()
-                        .find(|node| node.content.id() == source)
-                        .map(|node| node.content.hierarchy_code.clone());
-                    let target_code = wbs
-                        .iter()
-                        .find(|node| node.content.id() == target)
-                        .map(|node| node.content.hierarchy_code.clone());
-                    if let (Some(source_code), Some(target_code)) =
-                        (source_code, target_code)
-                    {
-                        let source_parent = wbs.parent(&source_code);
-                        let target_parent = wbs.parent(&target_code);
-                        if let (Some(left), Some(right)) =
-                            (source_parent, target_parent)
-                        {
-                            if left.content.id() != right.content.id() {
-                                self.project.reparent(source, target, pending.as_ref())
-                            } else {
-                            let parent_code = wbs.parent_code(&source_code).unwrap();
-                            let siblings = wbs.child_codes(parent_code).unwrap();
-                            let source_index = siblings
-                                .iter()
-                                .position(|code| *code == &source_code)
-                                .unwrap();
-                            let target_index = siblings
-                                .iter()
-                                .position(|code| *code == &target_code)
-                                .unwrap();
-                            let position = if source_index > target_index {
-                                SiblingPosition::Before
-                            } else {
-                                SiblingPosition::After
-                            };
-                            self.project
-                                .reorder_sibling(source, target, position, pending.as_ref())
-                            }
-                        } else {
-                            self.project.reparent(source, target, pending.as_ref())
-                        }
-                    } else {
-                        self.project.reparent(source, target, pending.as_ref())
-                    }
-                } else {
-                    self.project.reparent(source, target, pending.as_ref())
-                }
-            } else {
-                self.project.reparent(source, target, pending.as_ref())
-            };
+        let move_result = if self.shell.view_mode == ViewMode::Tree {
+            self.project.reparent(source, target, pending.as_ref())
+        } else {
+            self.project.reparent(source, target, pending.as_ref())
+        };
         match move_result {
             Ok(result) => {
                 self.table.complete_drag(result.moved_code);
@@ -331,6 +308,7 @@ impl WorkspaceState {
             && !self.shell.about_open
             && self.shell.menu.open_menu.is_none()
             && self.table.context_menu.is_none()
+            && !self.org_chart_menu.is_open()
             && !self.table.is_resizing()
             && !self.table.is_dragging()
             && !self.modal_editor_open()
@@ -394,8 +372,167 @@ impl WorkspaceState {
         Task::none()
     }
 
+    /// Opens the chart-only Add child menu for a stable work-package target.
+    pub(in crate::app) fn open_chart_menu(&mut self, package_id: WorkPackageId) -> Task<Message> {
+        if self.shell.view_mode != ViewMode::Tree
+            || self.modal_editor_open()
+            || self.shell.about_open
+            || self.shell.attributes_open
+            || self.table.is_dragging()
+            || self.import.status == super::super::import::ImportStatus::Reading
+            || self.native_file.is_active()
+            || self.native_file.error().is_some()
+            || self.org_chart_menu.is_open()
+        {
+            return Task::none();
+        }
+        let Some(node) = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.iter().find(|node| node.content.id() == package_id))
+        else {
+            self.attribute_error =
+                Some("The target work package is no longer available.".to_owned());
+            return Task::none();
+        };
+        self.table.selected = Some(node.content.hierarchy_code.clone());
+        self.table.close_row_menu();
+        self.shell.menu.open_menu = None;
+        self.org_chart_menu.open(package_id);
+        self.attribute_error = None;
+        Task::none()
+    }
+
+    /// Opens the chart Add child menu from the current chart selection.
+    pub(in crate::app) fn open_selected_chart_menu(&mut self) -> Task<Message> {
+        if self.shell.view_mode != ViewMode::Tree
+            || self.modal_editor_open()
+            || self.shell.about_open
+            || self.shell.attributes_open
+            || self.table.is_dragging()
+            || self.import.status == super::super::import::ImportStatus::Reading
+            || self.native_file.is_active()
+            || self.native_file.error().is_some()
+        {
+            return Task::none();
+        }
+        let Some(code) = self.table.selected.clone() else {
+            return Task::none();
+        };
+        let Some(package_id) = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.node(&code).map(|node| node.content.id()))
+        else {
+            self.attribute_error =
+                Some("The target work package is no longer available.".to_owned());
+            return Task::none();
+        };
+        self.table.close_row_menu();
+        self.shell.menu.open_menu = None;
+        self.org_chart_menu.open(package_id);
+        self.attribute_error = None;
+        Task::none()
+    }
+
+    /// Routes chart-menu dismissal and Add child activation.
+    pub(in crate::app) fn update_chart_menu(
+        &mut self,
+        event: org_chart::ContextMenuEvent,
+    ) -> Task<Message> {
+        match event {
+            org_chart::ContextMenuEvent::Dismiss => self.dismiss_chart_menu(),
+            org_chart::ContextMenuEvent::Activate => self.activate_chart_add_child(),
+            org_chart::ContextMenuEvent::Previous | org_chart::ContextMenuEvent::Next => {
+                Task::none()
+            }
+        }
+    }
+
+    fn dismiss_chart_menu(&mut self) -> Task<Message> {
+        let Some(target) = self.org_chart_menu.target() else {
+            self.org_chart_menu.close();
+            return Task::none();
+        };
+        self.org_chart_menu.close();
+        let Some(code) = self.project.wbs.as_ref().and_then(|wbs| {
+            wbs.iter()
+                .find(|node| node.content.id() == target)
+                .map(|node| node.content.hierarchy_code.clone())
+        }) else {
+            return Task::none();
+        };
+        self.table.selected = Some(code);
+        crate::ui::components::stdwidget_dialog::focus_first_owned(org_chart::chart_card_scope_id(
+            target,
+        ))
+    }
+
+    fn activate_chart_add_child(&mut self) -> Task<Message> {
+        if self.shell.view_mode != ViewMode::Tree
+            || self.modal_editor_open()
+            || self.shell.about_open
+            || self.shell.attributes_open
+            || self.table.is_dragging()
+            || self.import.status == super::super::import::ImportStatus::Reading
+            || self.native_file.is_active()
+            || self.native_file.error().is_some()
+        {
+            self.org_chart_menu.close();
+            return Task::none();
+        }
+        let Some(target) = self.org_chart_menu.target() else {
+            return Task::none();
+        };
+        let Some(target_code) = self.project.wbs.as_ref().and_then(|wbs| {
+            wbs.iter()
+                .find(|node| node.content.id() == target)
+                .map(|node| node.content.hierarchy_code.clone())
+        }) else {
+            self.org_chart_menu.close();
+            self.attribute_error =
+                Some("The target work package is no longer available.".to_owned());
+            return Task::none();
+        };
+        self.org_chart_menu.close();
+        self.table.selected = Some(target_code);
+        match Workspace::insert_row(self, RowInsertion::AddFirstChild) {
+            Ok(()) => {
+                if self.inline_editor_open() {
+                    self.close_attribute_editor();
+                }
+                self.attribute_error = None;
+                let Some(code) = self.table.selected.clone() else {
+                    return Task::none();
+                };
+                let Some(package_id) = self
+                    .project
+                    .wbs
+                    .as_ref()
+                    .and_then(|wbs| wbs.node(&code).map(|node| node.content.id()))
+                else {
+                    return Task::none();
+                };
+                crate::ui::components::stdwidget_dialog::focus_first_owned(
+                    org_chart::chart_card_scope_id(package_id),
+                )
+            }
+            Err(error) => {
+                self.attribute_error = Some(error);
+                crate::ui::components::stdwidget_dialog::focus_first_owned(
+                    org_chart::chart_card_scope_id(target),
+                )
+            }
+        }
+    }
+
     /// Opens the row menu for the current selection without requiring a pointer.
     pub(in crate::app) fn open_selected_row_menu(&mut self) -> Task<Message> {
+        if self.shell.view_mode == ViewMode::Tree {
+            return self.open_selected_chart_menu();
+        }
         if self.shell.view_mode != ViewMode::Grid
             || self.modal_editor_open()
             || self.shell.about_open

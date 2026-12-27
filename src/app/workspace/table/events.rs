@@ -18,22 +18,23 @@ impl WorkspaceState {
         }
         match self.table.update(event) {
             TableOutcome::Handled => Task::none(),
+            TableOutcome::DismissRowMenu => Task::none(),
             TableOutcome::SelectRow {
                 package_id,
                 clicked_attribute_id,
                 focus_after,
             } => self.select_table_row(package_id, clicked_attribute_id, focus_after),
-            TableOutcome::InsertRow(action) => {
+            TableOutcome::InsertRow { action } => {
+                let insertion = match action {
+                    RowMenuAction::AddSiblingBefore => RowInsertion::SiblingBefore,
+                    RowMenuAction::AddSiblingAfter => RowInsertion::SiblingAfter,
+                    RowMenuAction::NewParent => RowInsertion::NewParent,
+                };
                 if self.table.selected.is_none() {
                     self.table.close_row_menu();
                     return Task::none();
                 }
-                self.insert_row(match action {
-                    RowMenuAction::AddSiblingBefore => RowInsertion::SiblingBefore,
-                    RowMenuAction::AddSiblingAfter => RowInsertion::SiblingAfter,
-                    RowMenuAction::NewParent => RowInsertion::NewParent,
-                    RowMenuAction::AddChild => RowInsertion::AddFirstChild,
-                })
+                self.insert_row(insertion)
             }
             TableOutcome::StartColumnResize(index) => self.start_column_resize(index),
             TableOutcome::OpenRowMenu(id) => match self.package_code(id) {

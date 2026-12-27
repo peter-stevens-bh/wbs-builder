@@ -1,11 +1,16 @@
 //! Lays out and renders the work-package hierarchy as an interactive chart.
 
+pub(crate) mod context_menu;
+
+pub(crate) use context_menu::{ChartContextMenu, ChartMenuState, ContextMenuEvent};
+
 use crate::model::{
     AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData, WorkPackageId,
 };
+use crate::ui::components::stdwidget_dialog;
 use crate::ui::style::Style;
-use iced::widget::{Space, column, container, mouse_area, stack, text};
 use crate::ui::style::TextStyleExt;
+use iced::widget::{Space, column, container, mouse_area, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
 use tree_struct::Node;
@@ -21,6 +26,9 @@ pub(crate) enum Event {
     EditPackage(WorkPackageId),
     CardPressed(WorkPackageId),
     CardReleased(WorkPackageId),
+    OpenContextMenu(WorkPackageId),
+    OpenSelectedContextMenu,
+    ContextMenu(ContextMenuEvent),
     HoverEntered(WorkPackageId),
     HoverExited(WorkPackageId),
     StartMove {
@@ -252,11 +260,8 @@ fn chart_node(
                 .iter()
                 .find(|node| node.content.id() == id)
                 .and_then(|node| node.parent().map(|parent| parent.content.id()));
-            let sibling_move = source_parent.is_some()
-                && source_parent == target_parent;
-            if sibling_move
-                || wbs.validate_reparent(active.source, id).is_ok()
-            {
+            let sibling_move = source_parent.is_some() && source_parent == target_parent;
+            if sibling_move || wbs.validate_reparent(active.source, id).is_ok() {
                 Some("[DROP]")
             } else {
                 Some("[NO]")
@@ -292,11 +297,8 @@ fn chart_node(
                 .iter()
                 .find(|node| node.content.id() == id)
                 .and_then(|node| node.parent().map(|parent| parent.content.id()));
-            let sibling_move = source_parent.is_some()
-                && source_parent == target_parent;
-            if sibling_move
-                || wbs.validate_reparent(active.source, id).is_ok()
-            {
+            let sibling_move = source_parent.is_some() && source_parent == target_parent;
+            if sibling_move || wbs.validate_reparent(active.source, id).is_ok() {
                 Some(NodeState::ValidTarget)
             } else {
                 Some(NodeState::Invalid)
@@ -314,7 +316,8 @@ fn chart_node(
     let mut target = mouse_area(body)
         .on_press(Event::CardPressed(id))
         .on_double_click(Event::EditPackage(id))
-        .on_release(Event::CardReleased(id));
+        .on_release(Event::CardReleased(id))
+        .on_right_press(Event::OpenContextMenu(id));
     if let Some(active) = drag {
         let id = node.package.id();
         target = target
@@ -333,7 +336,16 @@ fn chart_node(
             .on_exit(Event::HoverExited(id));
     }
     let node_position = node.bounds.position();
-    positioned(target, node_position)
+    let target = positioned(target, node_position);
+    stdwidget_dialog::focusable_control_with_id(
+        target,
+        Event::CardPressed(id),
+        Some(iced::widget::Id::from(chart_card_scope_id(id))),
+    )
+}
+
+pub(crate) fn chart_card_scope_id(id: WorkPackageId) -> String {
+    format!("org-chart-card-{id}")
 }
 
 fn package_label(
@@ -490,12 +502,12 @@ mod tests {
 
     #[test]
     fn card_border_states_have_distinct_palette_and_width() {
-        let default = node_style(&Theme::default(), None, false, false);
-        let hover = node_style(&Theme::default(), None, false, true);
-        let selected = node_style(&Theme::default(), None, true, false);
-        let moving = node_style(&Theme::default(), Some(NodeState::Moving), false, false);
-        let valid = node_style(&Theme::default(), Some(NodeState::ValidTarget), false, false);
-        let invalid = node_style(&Theme::default(), Some(NodeState::Invalid), false, false);
+        let default = node_style(&Theme::Light, None, false, false);
+        let hover = node_style(&Theme::Light, None, false, true);
+        let selected = node_style(&Theme::Light, None, true, false);
+        let moving = node_style(&Theme::Light, Some(NodeState::Moving), false, false);
+        let valid = node_style(&Theme::Light, Some(NodeState::ValidTarget), false, false);
+        let invalid = node_style(&Theme::Light, Some(NodeState::Invalid), false, false);
 
         assert_eq!(default.border.color, Style::ACCENT);
         assert_eq!(hover.border.color, Style::ACCENT_HOVER);

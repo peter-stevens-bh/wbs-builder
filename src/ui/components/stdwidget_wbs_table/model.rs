@@ -12,15 +12,13 @@ pub(crate) enum RowMenuAction {
     AddSiblingBefore,
     AddSiblingAfter,
     NewParent,
-    AddChild,
 }
 
 impl RowMenuAction {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 3] = [
         Self::AddSiblingBefore,
         Self::AddSiblingAfter,
         Self::NewParent,
-        Self::AddChild,
     ];
 
     /// Returns the displayed label for a row-menu action.
@@ -29,7 +27,6 @@ impl RowMenuAction {
             Self::AddSiblingBefore => "Add sibling before",
             Self::AddSiblingAfter => "Add sibling after",
             Self::NewParent => "New parent",
-            Self::AddChild => "Add child",
         }
     }
 
@@ -323,28 +320,18 @@ mod tests {
                 .map(|action| action.label())
                 .into_iter()
                 .collect::<Vec<_>>(),
-            [
-                "Add sibling before",
-                "Add sibling after",
-                "New parent",
-                "Add child"
-            ]
+            ["Add sibling before", "Add sibling after", "New parent"]
         );
         assert_eq!(
             RowMenuAction::ALL.map(|action| action.enabled(true)),
-            [false, false, true, true]
+            [false, false, true]
         );
-        assert!(
-            RowMenuAction::ALL
-                .into_iter()
-                .all(|action| action.enabled(false))
+        assert_eq!(
+            RowMenuAction::ALL.map(|action| action.enabled(false)),
+            [true, true, true]
         );
         assert_eq!(
             RowMenuAction::NewParent.adjacent(true, true),
-            RowMenuAction::AddChild
-        );
-        assert_eq!(
-            RowMenuAction::AddChild.adjacent(true, false),
             RowMenuAction::NewParent
         );
     }

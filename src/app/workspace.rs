@@ -72,6 +72,7 @@ pub(crate) struct WorkspaceState {
     pub(crate) table: wbs_table::State,
     pub(crate) org_chart_hovered: Option<crate::model::WorkPackageId>,
     pub(crate) org_chart_pressed: Option<(crate::model::WorkPackageId, Instant)>,
+    pub(crate) org_chart_menu: org_chart::ChartMenuState,
 }
 
 /// Defines workspace routing, project coordination, and undo behavior.
@@ -122,6 +123,7 @@ impl WorkspaceState {
             table: wbs_table::State::default(),
             org_chart_hovered: None,
             org_chart_pressed: None,
+            org_chart_menu: org_chart::ChartMenuState::default(),
         }
     }
 
@@ -283,37 +285,44 @@ impl WorkspaceState {
         if self.modal_editor_open() {
             return ActionOutcome::Handled(self.editor_key(key, modifiers));
         }
-        if self.shell.view_mode == ViewMode::Tree
-            && self.table.drag_presentation().is_none()
-        {
+        if self.org_chart_menu.is_open() {
+            if let Some(event) = self.org_chart_menu.key_event(&key, modifiers) {
+                return ActionOutcome::Handled(
+                    self.update(Message::Tree(org_chart::Event::ContextMenu(event))),
+                );
+            }
+            return ActionOutcome::Handled(Task::none());
+        }
+        if self.table.context_menu.is_some() {
+            if let Some(event) = self.table.key_event(&key, modifiers) {
+                return ActionOutcome::Handled(self.update(Message::Table(event)));
+            }
+        }
+        if self.shell.view_mode == ViewMode::Tree && self.table.drag_presentation().is_none() {
             use keyboard::key::Named;
             let plain = !modifiers.control() && !modifiers.alt() && !modifiers.logo();
             if plain
-                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowLeft))
+                && (matches!(key.as_ref(), keyboard::Key::Named(Named::ContextMenu))
+                    || (matches!(key.as_ref(), keyboard::Key::Named(Named::F10))
+                        && modifiers.shift()))
             {
+                return ActionOutcome::Handled(
+                    self.update(Message::Tree(org_chart::Event::OpenSelectedContextMenu)),
+                );
+            }
+            if plain && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowLeft)) {
                 return ActionOutcome::Handled(self.move_selected_left());
             }
-            if plain
-                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowRight))
-            {
+            if plain && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowRight)) {
                 return ActionOutcome::Handled(self.move_selected_right());
             }
-            if plain
-                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowUp))
-            {
+            if plain && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowUp)) {
                 return ActionOutcome::Handled(self.promote_selected());
             }
-            if plain
-                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowDown))
-            {
+            if plain && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowDown)) {
                 return ActionOutcome::Handled(self.demote_selected());
             }
-            if plain
-                && matches!(
-                    key.as_ref(),
-                    keyboard::Key::Named(Named::Enter | Named::F2)
-                )
-            {
+            if plain && matches!(key.as_ref(), keyboard::Key::Named(Named::Enter | Named::F2)) {
                 if let Some(code) = self.table.selected.clone() {
                     if let Some(id) = self
                         .project
@@ -326,9 +335,7 @@ impl WorkspaceState {
                     }
                 }
             }
-            if plain
-                && matches!(key.as_ref(), keyboard::Key::Named(Named::Space))
-            {
+            if plain && matches!(key.as_ref(), keyboard::Key::Named(Named::Space)) {
                 if let Some(code) = self.table.selected.clone() {
                     if let Some(id) = self
                         .project
@@ -337,12 +344,10 @@ impl WorkspaceState {
                         .and_then(|wbs| wbs.node(&code))
                         .map(|node| node.content.id())
                     {
-                        return ActionOutcome::Handled(
-                            self.begin_workpackage_drag(
-                                id,
-                                crate::ui::components::stdwidget_wbs_table::DragMode::Keyboard,
-                            ),
-                        );
+                        return ActionOutcome::Handled(self.begin_workpackage_drag(
+                            id,
+                            crate::ui::components::stdwidget_wbs_table::DragMode::Keyboard,
+                        ));
                     }
                 }
             }
@@ -376,6 +381,12 @@ impl WorkspaceState {
 
     /// Coordinates shell actions with editors, import, focus, and window outcomes.
     pub(super) fn handle_action(&mut self, action: Action) -> ActionOutcome {
+        if matches!(
+            action,
+            Action::Execute(_) | Action::CloseAbout | Action::CloseAttributes
+        ) {
+            self.org_chart_menu.close();
+        }
         if action == Action::FocusLeft && self.table.is_dragging() {
             let task = self.cancel_workpackage_drag();
             self.table.stop_resize();
@@ -636,6 +647,9 @@ impl WorkspaceState {
         self.value_editor = stdwidget_value_editor::State::default();
         self.attribute_error = None;
         self.dialog_feedback = None;
+        self.org_chart_menu.reset();
+        self.org_chart_hovered = None;
+        self.org_chart_pressed = None;
         self.table
             .reset(self.project.wbs.as_ref().expect("new project has a WBS"));
         self.shell = ShellState::default();
@@ -689,6 +703,9 @@ impl WorkspaceState {
         self.attribute_error = None;
         self.dialog_feedback = None;
         self.table.clear_project();
+        self.org_chart_menu.reset();
+        self.org_chart_hovered = None;
+        self.org_chart_pressed = None;
         self.shell = ShellState::default();
         self.shell.view_mode = view_mode;
         #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
@@ -896,6 +913,9 @@ impl WorkspaceState {
         self.attribute_error = None;
         self.dialog_feedback = None;
         self.import = ImportState::default();
+        self.org_chart_menu.reset();
+        self.org_chart_hovered = None;
+        self.org_chart_pressed = None;
         if let Some(wbs) = self.project.wbs.as_ref() {
             self.table.reset(wbs);
         } else {
@@ -1037,6 +1057,11 @@ impl Workspace for WorkspaceState {
             Message::OpenAddAttribute => Task::none(),
             Message::Definition(event) => self.update_definitions(event),
             Message::Table(event) => self.update_table_view(event),
+            Message::Tree(org_chart::Event::OpenContextMenu(id)) => self.open_chart_menu(id),
+            Message::Tree(org_chart::Event::OpenSelectedContextMenu) => {
+                self.open_selected_chart_menu()
+            }
+            Message::Tree(org_chart::Event::ContextMenu(event)) => self.update_chart_menu(event),
             Message::Tree(org_chart::Event::EditPackage(id)) => self.edit_package_by_id(id),
             Message::Tree(org_chart::Event::CardPressed(id)) => {
                 self.org_chart_pressed = Some((id, Instant::now()));
@@ -1095,6 +1120,7 @@ impl Workspace for WorkspaceState {
                     x: position.x,
                     y: position.y,
                 });
+                self.org_chart_menu.move_cursor(position);
                 Task::none()
             }
             Message::PointerReleased => {
@@ -1372,6 +1398,9 @@ impl Workspace for WorkspaceState {
         self.project.import(wbs)?;
         self.native_file.workbook_imported();
         self.value_editor.clear_undo();
+        self.org_chart_menu.reset();
+        self.org_chart_hovered = None;
+        self.org_chart_pressed = None;
         self.table
             .reset(self.project.wbs.as_ref().expect("imported WBS exists"));
         self.attribute_error = None;

@@ -126,7 +126,7 @@ impl WbsTable for State {
             },
             Event::ContextMenu(ContextMenuEvent::Dismiss) => {
                 self.close_row_menu();
-                Outcome::Handled
+                Outcome::DismissRowMenu
             }
             Event::ContextMenu(ContextMenuEvent::Previous) => {
                 self.navigate_row_menu(true);
@@ -139,7 +139,7 @@ impl WbsTable for State {
             Event::ContextMenu(ContextMenuEvent::Activate(action)) => {
                 if action.enabled(self.context_menu_root) {
                     self.context_menu_action = Some(action);
-                    Outcome::InsertRow(action)
+                    Outcome::InsertRow { action }
                 } else {
                     Outcome::Handled
                 }
@@ -543,12 +543,15 @@ pub(crate) enum Event {
 
 pub(crate) enum Outcome {
     Handled,
+    DismissRowMenu,
     SelectRow {
         package_id: WorkPackageId,
         clicked_attribute_id: Option<AttributeId>,
         focus_after: bool,
     },
-    InsertRow(RowMenuAction),
+    InsertRow {
+        action: RowMenuAction,
+    },
     StartColumnResize(usize),
     OpenRowMenu(WorkPackageId),
     OpenSelectedRowMenu,
@@ -1242,9 +1245,8 @@ fn context_menu(
     let x = position
         .x
         .clamp(0.0, (size.width - ROW_MENU_WIDTH).max(0.0));
-    let y = position
-        .y
-        .clamp(0.0, (size.height - ROW_MENU_HEIGHT).max(0.0));
+    let menu_height = ROW_MENU_HEIGHT;
+    let y = position.y.clamp(0.0, (size.height - menu_height).max(0.0));
     let content = stack![
         dismiss,
         column![Space::new().height(y), row![Space::new().width(x), panel]]
@@ -1458,7 +1460,7 @@ mod tests {
                 .is_none()
         );
         let event = state.key_event(&escape, modifiers).unwrap();
-        assert!(matches!(state.update(event), Outcome::Handled));
+        assert!(matches!(state.update(event), Outcome::DismissRowMenu));
         assert!(state.context_menu.is_none());
     }
 
@@ -1487,7 +1489,7 @@ mod tests {
             )
             .unwrap();
         assert!(matches!(state.update(previous), Outcome::Handled));
-        assert_eq!(state.row_menu_action(), Some(RowMenuAction::AddChild));
+        assert_eq!(state.row_menu_action(), Some(RowMenuAction::NewParent));
 
         let next = state
             .key_event(
@@ -1506,7 +1508,9 @@ mod tests {
             .unwrap();
         assert!(matches!(
             state.update(activate),
-            Outcome::InsertRow(RowMenuAction::NewParent)
+            Outcome::InsertRow {
+                action: RowMenuAction::NewParent,
+            }
         ));
     }
 
@@ -1529,7 +1533,7 @@ mod tests {
                 keyboard::Modifiers::SHIFT,
             )
             .unwrap();
-        assert!(matches!(state.update(dismiss), Outcome::Handled));
+        assert!(matches!(state.update(dismiss), Outcome::DismissRowMenu));
         assert!(state.context_menu.is_none());
         assert_eq!(state.selected, Some(HierarchyCode::parse("1.1").unwrap()));
 
@@ -1540,7 +1544,7 @@ mod tests {
                 keyboard::Modifiers::empty(),
             )
             .unwrap();
-        assert!(matches!(state.update(escape), Outcome::Handled));
+        assert!(matches!(state.update(escape), Outcome::DismissRowMenu));
         assert!(state.context_menu.is_none());
     }
 

@@ -126,9 +126,7 @@ impl fmt::Display for ReparentError {
             Self::DescendantTarget => {
                 formatter.write_str("A work package cannot be moved beneath a descendant.")
             }
-            Self::NotSiblings => {
-                formatter.write_str("The work packages are not siblings.")
-            }
+            Self::NotSiblings => formatter.write_str("The work packages are not siblings."),
             Self::NoPreviousSibling => {
                 formatter.write_str("The work package has no previous sibling to demote beneath.")
             }
@@ -712,17 +710,15 @@ impl WorkBreakdownStructure {
         let source_parent = source_node
             .parent()
             .expect("validated non-root source has a parent");
-        let target_parent = target_node
-            .parent()
-            .ok_or(ReparentError::RootSource)?;
+        let target_parent = target_node.parent().ok_or(ReparentError::RootSource)?;
         if source_parent.content.id() != target_parent.content.id() {
             return Err(ReparentError::NotSiblings);
         }
 
         let parent_code = source_parent.content.hierarchy_code.clone();
         let mut candidate = copy_builder(self.root());
-        let moved = take_builder(&mut candidate, source)
-            .expect("validated source exists in copied tree");
+        let moved =
+            take_builder(&mut candidate, source).expect("validated source exists in copied tree");
         let (moved_code, changed_codes) = {
             let parent = find_parent_builder_by_id(&mut candidate, target)
                 .expect("validated sibling target has a copied parent");
@@ -762,9 +758,7 @@ impl WorkBreakdownStructure {
             .iter()
             .find(|node| node.content.id() == source)
             .ok_or(ReparentError::UnknownPackage(source))?;
-        let parent_node = source_node
-            .parent()
-            .ok_or(ReparentError::RootSource)?;
+        let parent_node = source_node.parent().ok_or(ReparentError::RootSource)?;
         let grandparent_node = parent_node
             .parent()
             .ok_or(ReparentError::NoPromotionTarget)?;
@@ -773,8 +767,8 @@ impl WorkBreakdownStructure {
         let grandparent_id = grandparent_node.content.id();
         let grandparent_code = grandparent_node.content.hierarchy_code.clone();
         let mut candidate = copy_builder(self.root());
-        let moved = take_builder(&mut candidate, source)
-            .expect("validated source exists in copied tree");
+        let moved =
+            take_builder(&mut candidate, source).expect("validated source exists in copied tree");
         let (moved_code, changed_codes) = {
             let mut changed_codes = HashMap::new();
             {
@@ -795,7 +789,11 @@ impl WorkBreakdownStructure {
                 .expect("validated parent is in grandparent");
             let insert_index = parent_index + 1;
             grandparent.children.insert(insert_index, moved);
-            rebase_children(grandparent_code, &mut grandparent.children, &mut changed_codes);
+            rebase_children(
+                grandparent_code,
+                &mut grandparent.children,
+                &mut changed_codes,
+            );
             let moved_code = grandparent
                 .children
                 .get(insert_index)
@@ -820,9 +818,7 @@ impl WorkBreakdownStructure {
             .iter()
             .find(|node| node.content.id() == source)
             .ok_or(ReparentError::UnknownPackage(source))?;
-        let parent_node = source_node
-            .parent()
-            .ok_or(ReparentError::RootSource)?;
+        let parent_node = source_node.parent().ok_or(ReparentError::RootSource)?;
         let source_index = parent_node
             .children()
             .iter()
@@ -838,8 +834,8 @@ impl WorkBreakdownStructure {
         let parent_code = parent_node.content.hierarchy_code.clone();
 
         let mut candidate = copy_builder(self.root());
-        let mut moved = take_builder(&mut candidate, source)
-            .expect("validated source exists in copied tree");
+        let mut moved =
+            take_builder(&mut candidate, source).expect("validated source exists in copied tree");
         let (moved_code, changed_codes) = {
             let mut changed_codes = HashMap::new();
             {
@@ -1199,11 +1195,7 @@ fn find_parent_builder_by_id(
     node: &mut NodeBuilder<WorkPackageData>,
     id: WorkPackageId,
 ) -> Option<&mut NodeBuilder<WorkPackageData>> {
-    if node
-        .children
-        .iter()
-        .any(|child| child.content.id() == id)
-    {
+    if node.children.iter().any(|child| child.content.id() == id) {
         return Some(node);
     }
     node.children
@@ -1431,10 +1423,7 @@ mod tests {
 
         assert_eq!(result.moved_code, code("1.1"));
         assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.3", "1.3.3"]);
-        assert_eq!(
-            wbs.node(&code("1.1")).unwrap().content.id(),
-            source
-        );
+        assert_eq!(wbs.node(&code("1.1")).unwrap().content.id(), source);
     }
 
     #[test]
@@ -1445,10 +1434,7 @@ mod tests {
 
         assert_eq!(result.moved_code, code("1.3"));
         assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.3", "1.4"]);
-        assert_eq!(
-            wbs.node(&code("1.3")).unwrap().content.id(),
-            source
-        );
+        assert_eq!(wbs.node(&code("1.3")).unwrap().content.id(), source);
     }
 
     #[test]
@@ -1459,10 +1445,7 @@ mod tests {
 
         assert_eq!(result.moved_code, code("1.2.1"));
         assert_eq!(codes(&wbs), ["1", "1.1", "1.2", "1.2.3", "1.2.4"]);
-        assert_eq!(
-            wbs.node(&code("1.2.4")).unwrap().content.id(),
-            source
-        );
+        assert_eq!(wbs.node(&code("1.2.4")).unwrap().content.id(), source);
     }
 
     #[test]

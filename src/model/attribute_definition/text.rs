@@ -140,13 +140,13 @@ impl AttributeDefinitionType for TextType {
         let length = value.chars().count();
         if self.settings.min_length.is_some_and(|min| length < min) {
             return Err(format!(
-                "text length is less than {}.",
+                "text length is less than {} characters.",
                 self.settings.min_length.unwrap()
             ));
         }
         if self.settings.max_length.is_some_and(|max| length > max) {
             return Err(format!(
-                "text length exceeds {}.",
+                "text length exceeds {} characters.",
                 self.settings.max_length.unwrap()
             ));
         }

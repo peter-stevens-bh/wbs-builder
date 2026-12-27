@@ -2460,31 +2460,73 @@ fn org_chart_click_double_click_and_hold_behaviors() {
     let source_code = HierarchyCode::parse("1.1").unwrap();
     let source = package_id(&app, &source_code);
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardPressed(
-        source,
-    ))));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::CardPressed(source),
+    )));
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&source_code));
     assert!(app.workspace.org_chart_pressed.is_some());
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardReleased(
-        source,
-    ))));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::CardReleased(source),
+    )));
     assert!(app.workspace.org_chart_pressed.is_none());
     assert!(app.workspace.table.drag_presentation().is_none());
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::EditPackage(
-        source,
-    ))));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(source),
+    )));
     assert!(app.workspace.value_editor.draft.is_some());
 
     app.workspace.value_editor.draft = None;
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardPressed(
-        source,
-    ))));
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::CardReleased(
-        source,
-    ))));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::CardPressed(source),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::CardReleased(source),
+    )));
     assert!(app.workspace.org_chart_pressed.is_none());
+}
+
+#[test]
+fn chart_card_right_click_selects_card_without_reusing_table_context_menu() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let target = HierarchyCode::parse("1.2").unwrap();
+    let target_id = package_id(&app, &target);
+
+    let task = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(target_id),
+    )));
+
+    assert_eq!(task.units(), 0);
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&target));
+    assert!(
+        app.workspace.table.context_menu.is_none(),
+        "the chart menu must not be stored in WbsTable state"
+    );
+}
+
+#[test]
+fn stale_chart_context_menu_target_is_rejected_without_table_menu_state() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let old_id = package_id(&app, &HierarchyCode::parse("1.2").unwrap());
+    app.workspace.apply_import_result(Ok(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test_resources/import_valid.xlsx"
+    ))
+    .to_vec()));
+
+    let task = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(old_id),
+    )));
+
+    assert_eq!(task.units(), 0);
+    assert!(app.workspace.table.context_menu.is_none());
+    assert_eq!(
+        app.workspace.attribute_error.as_deref(),
+        Some("The target work package is no longer available.")
+    );
 }
 
 #[test]
@@ -2496,10 +2538,12 @@ fn org_chart_drag_reparents_source_under_target() {
     let source = package_id(&app, &source_code);
     let target = package_id(&app, &target_code);
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
-        source,
-        mode: DragMode::Pointer,
-    })));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::StartMove {
+            source,
+            mode: DragMode::Pointer,
+        },
+    )));
     let session = app
         .workspace
         .table
@@ -2509,9 +2553,9 @@ fn org_chart_drag_reparents_source_under_target() {
     let _ = app.update(Message::View(ViewEvent::Tree(
         org_chart::Event::MoveTargetEntered { session, target },
     )));
-    let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::CommitMove { session },
-    )));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CommitMove {
+        session,
+    })));
 
     let moved = HierarchyCode::parse("1.2.1").unwrap();
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
@@ -2536,10 +2580,12 @@ fn org_chart_drop_on_root_moves_source_beneath_root() {
     let source = package_id(&app, &source_code);
     let root = package_id(&app, &HierarchyCode::parse("1").unwrap());
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
-        source,
-        mode: DragMode::Pointer,
-    })));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::StartMove {
+            source,
+            mode: DragMode::Pointer,
+        },
+    )));
     let session = app
         .workspace
         .table
@@ -2552,9 +2598,9 @@ fn org_chart_drop_on_root_moves_source_beneath_root() {
             target: root,
         },
     )));
-    let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::CommitMove { session },
-    )));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CommitMove {
+        session,
+    })));
 
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     let moved = wbs.iter().find(|node| node.content.id() == source).unwrap();
@@ -2571,10 +2617,12 @@ fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
     let source = package_id(&app, &source_code);
     let target = package_id(&app, &target_code);
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
-        source,
-        mode: DragMode::Keyboard,
-    })));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::StartMove {
+            source,
+            mode: DragMode::Keyboard,
+        },
+    )));
     let session = app
         .workspace
         .table
@@ -2584,9 +2632,9 @@ fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
     let _ = app.update(Message::View(ViewEvent::Tree(
         org_chart::Event::MoveTargetEntered { session, target },
     )));
-    let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::CommitMove { session },
-    )));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CommitMove {
+        session,
+    })));
 
     let wbs = app.workspace.project.wbs.as_ref().unwrap();
     assert_eq!(
@@ -2604,10 +2652,12 @@ fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
     let before = app.workspace.project.wbs.clone();
     let dirty = app.workspace.native_file.dirty();
 
-    let _ = app.update(Message::View(ViewEvent::Tree(org_chart::Event::StartMove {
-        source,
-        mode: DragMode::Pointer,
-    })));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::StartMove {
+            source,
+            mode: DragMode::Pointer,
+        },
+    )));
     let session = app
         .workspace
         .table
@@ -2620,9 +2670,9 @@ fn org_chart_keyboard_move_commits_and_invalid_move_preserves_work() {
             target: invalid_target,
         },
     )));
-    let _ = app.update(Message::View(ViewEvent::Table(
-        TableEvent::CommitMove { session },
-    )));
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::CommitMove {
+        session,
+    })));
 
     assert_eq!(app.workspace.project.wbs, before);
     assert_eq!(app.workspace.native_file.dirty(), dirty);
@@ -3096,6 +3146,129 @@ fn sibling_insertion_round_trips_through_native_persistence() {
 }
 
 #[test]
+fn chart_add_child_uses_card_id_not_mutable_selection_and_focuses_new_child() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let target = HierarchyCode::parse("1.2").unwrap();
+    let target_id = package_id(&app, &target);
+
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(target_id),
+    )));
+    let mut rebased = app.workspace.project.wbs.clone().unwrap();
+    rebased
+        .insert_sibling(&target, crate::model::SiblingPosition::Before)
+        .unwrap();
+    app.workspace.project.wbs = Some(rebased);
+    app.workspace.table.selected = Some(HierarchyCode::parse("9").unwrap());
+
+    let task = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+
+    let rebased_target = HierarchyCode::parse("1.3").unwrap();
+    let inserted = HierarchyCode::parse("1.3.1").unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(wbs.attribute(&inserted, "Name"), Some(""));
+    assert_eq!(wbs.attribute(&rebased_target, "Name"), Some("Last"));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&inserted));
+    assert!(app.workspace.table.context_menu.is_none());
+    assert!(app.workspace.native_file.dirty());
+    assert!(task.units() > 0);
+}
+
+#[test]
+fn chart_keyboard_add_child_uses_menu_selection_cancel_and_success_focus() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let target = HierarchyCode::parse("1.2").unwrap();
+    app.workspace.table.selected = Some(target.clone());
+
+    let open = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ContextMenu),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(open.units(), 0);
+    assert!(
+        app.workspace.table.context_menu.is_none(),
+        "keyboard chart menu entry must not reuse WbsTable context-menu state"
+    );
+
+    let before_cancel = app.workspace.project.wbs.clone();
+    let dirty_before_cancel = app.workspace.native_file.dirty();
+    let cancel = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(cancel.units() > 0);
+    assert!(app.workspace.table.context_menu.is_none());
+    assert_eq!(app.workspace.project.wbs, before_cancel);
+    assert_eq!(app.workspace.native_file.dirty(), dirty_before_cancel);
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&target));
+
+    let open = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ContextMenu),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(open.units(), 0);
+    assert!(app.workspace.table.row_menu_action().is_none());
+    let activate = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+
+    let inserted = HierarchyCode::parse("1.2.1").unwrap();
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&inserted));
+    assert!(app.workspace.table.context_menu.is_none());
+    assert!(app.workspace.native_file.dirty());
+    assert!(activate.units() > 0);
+}
+
+#[test]
+fn chart_first_child_context_menu_result_round_trips_through_native_persistence() {
+    use wbs_builder_core::persistence::{
+        NativeDocument, NativeFileFormat, decode, encode, validate_document,
+    };
+
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let target = HierarchyCode::parse("1.2").unwrap();
+    let target_id = package_id(&app, &target);
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(target_id),
+    )));
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+
+    assert!(app.workspace.native_file.dirty());
+    let document = app.workspace.project.native_document();
+    assert_eq!(
+        document
+            .work_packages
+            .iter()
+            .map(|package| package.hierarchy_code.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "1.1", "1.2", "1.2.1"]
+    );
+    for format in [
+        NativeFileFormat::Json,
+        NativeFileFormat::Xml,
+        NativeFileFormat::Yaml,
+    ] {
+        let bytes = encode(format, &document).unwrap();
+        let restored = validate_document(decode(format, &bytes).unwrap()).unwrap();
+        assert_eq!(
+            NativeDocument::snapshot(restored.definitions(), restored.wbs()),
+            document,
+            "format {format:?}"
+        );
+    }
+}
+
+#[test]
 fn moved_hierarchy_round_trips_through_native_persistence() {
     use crate::app::workspace::native_file::{
         DecodedDocument, Event as NativeFileEvent, SelectedFile,
@@ -3252,7 +3425,7 @@ fn root_row_menu_disables_sibling_actions_and_keyboard_skips_them() {
     );
     assert_eq!(
         app.workspace.table.row_menu_action(),
-        Some(RowMenuAction::AddChild)
+        Some(RowMenuAction::NewParent)
     );
 
     let before = app.workspace.project.wbs.clone();
@@ -3843,36 +4016,58 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
 }
 
 #[test]
-fn adding_first_child_selects_it_and_remaps_previous_undo() {
+fn chart_first_child_reuses_first_child_transaction_and_preserves_existing_children() {
     let mut app = attribute_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
     let root = HierarchyCode::parse("1.2").unwrap();
-    let old_child = HierarchyCode::parse("1.2.1").unwrap();
+    let new_child = HierarchyCode::parse("1.2.1").unwrap();
     let moved_child = HierarchyCode::parse("1.2.2").unwrap();
+
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        package_id: package_id(&app, &old_child),
+        package_id: package_id(&app, &new_child),
         attribute_id: attribute_id(&app, "Abstract"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Changed".to_owned()),
     )));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
-    move_pointer(&mut app, Point::new(100.0, 180.0));
-    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        package_id(&app, &root),
-    ))));
-    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
-        ContextMenuEvent::Activate(RowMenuAction::AddChild),
-    ))));
-    assert_eq!(app.workspace.table.selected.as_ref(), Some(&old_child));
+
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(package_id(&app, &root)),
+    )));
+    assert!(
+        app.workspace.table.context_menu.is_none(),
+        "the chart menu must not reuse WbsTable context-menu state"
+    );
+
+    let activation = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&new_child));
     assert_eq!(
         app.workspace
             .project
             .wbs
             .as_ref()
             .unwrap()
-            .attribute(&old_child, "Abstract"),
+            .attribute(&new_child, "Abstract"),
         Some("")
     );
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&moved_child, "Abstract"),
+        Some("Changed")
+    );
+    assert!(app.workspace.native_file.dirty());
+    assert!(app.workspace.project.can_undo());
+    assert!(activation.units() > 0);
+
     let _ = app.update(Message::Undo);
     assert_eq!(
         app.workspace
@@ -3886,39 +4081,44 @@ fn adding_first_child_selects_it_and_remaps_previous_undo() {
 }
 
 #[test]
-fn failed_insertion_preserves_pending_draft_tree_and_history() {
-    let mut app = attribute_app();
-    let root = HierarchyCode::parse("1.2").unwrap();
-    let child = HierarchyCode::parse("1.2.1").unwrap();
+fn failed_chart_add_child_preserves_draft_project_history_and_restores_origin_focus() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let target = HierarchyCode::parse("1.2").unwrap();
+    let target_id = package_id(&app, &target);
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        package_id: package_id(&app, &child),
-        attribute_id: attribute_id(&app, "Abstract"),
+        package_id: target_id,
+        attribute_id: app.workspace.project.definitions.as_slice()[0].id,
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
-        ValueEvent::AttributeInput("Draft".to_owned()),
+        ValueEvent::AttributeInput("too-long".to_owned()),
     )));
-    move_pointer(&mut app, Point::new(100.0, 180.0));
-    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::OpenRowMenu(
-        package_id(&app, &root),
-    ))));
-    app.workspace.table.selected = Some(HierarchyCode::parse("9").unwrap());
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(target_id),
+    )));
     let before = app.workspace.project.wbs.clone();
-    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::ContextMenu(
-        ContextMenuEvent::Activate(RowMenuAction::AddChild),
-    ))));
+    let dirty_before = app.workspace.native_file.dirty();
+    let failure = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
     assert_eq!(app.workspace.project.wbs, before);
     assert_eq!(
         app.workspace.value_editor.draft.as_ref().unwrap().value,
-        "Draft"
+        "too-long"
     );
+    assert_eq!(app.workspace.native_file.dirty(), dirty_before);
+    assert!(app.workspace.table.context_menu.is_none());
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&target));
     assert!(
         app.workspace
             .attribute_error
             .as_deref()
             .unwrap()
-            .contains("does not exist")
+            .contains("characters")
     );
     assert!(!app.workspace.project.undo_history.can_undo());
+    assert!(failure.units() > 0);
 }
 
 #[test]
