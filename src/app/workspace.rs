@@ -289,6 +289,26 @@ impl WorkspaceState {
             use keyboard::key::Named;
             let plain = !modifiers.control() && !modifiers.alt() && !modifiers.logo();
             if plain
+                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowLeft))
+            {
+                return ActionOutcome::Handled(self.move_selected_left());
+            }
+            if plain
+                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowRight))
+            {
+                return ActionOutcome::Handled(self.move_selected_right());
+            }
+            if plain
+                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowUp))
+            {
+                return ActionOutcome::Handled(self.promote_selected());
+            }
+            if plain
+                && matches!(key.as_ref(), keyboard::Key::Named(Named::ArrowDown))
+            {
+                return ActionOutcome::Handled(self.demote_selected());
+            }
+            if plain
                 && matches!(
                     key.as_ref(),
                     keyboard::Key::Named(Named::Enter | Named::F2)

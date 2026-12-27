@@ -106,6 +106,23 @@ pub(super) trait Project {
         target: WorkPackageId,
         pending: Option<&Edit>,
     ) -> Result<ReparentResult, String>;
+    fn reorder_sibling(
+        &mut self,
+        source: WorkPackageId,
+        target: WorkPackageId,
+        position: SiblingPosition,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String>;
+    fn promote(
+        &mut self,
+        source: WorkPackageId,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String>;
+    fn demote(
+        &mut self,
+        source: WorkPackageId,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String>;
     /// Reports whether a committed edit can be undone.
     fn can_undo(&self) -> bool;
     /// Undoes the latest committed edit, returning whether one was available.
@@ -195,6 +212,74 @@ impl Project for ProjectState {
         };
         let result = candidate
             .reparent(source, target)
+            .map_err(|error| error.to_string())?;
+        self.wbs = Some(candidate);
+        self.undo_history.record(changes);
+        self.undo_history.remap_codes(&result.changed_codes);
+        Ok(result)
+    }
+
+    fn reorder_sibling(
+        &mut self,
+        source: WorkPackageId,
+        target: WorkPackageId,
+        position: SiblingPosition,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String> {
+        let mut candidate = self
+            .wbs
+            .clone()
+            .ok_or("The work breakdown is no longer available.")?;
+        let changes = match pending {
+            Some(edit) => apply_edit(&mut candidate, edit)?,
+            None => Vec::new(),
+        };
+        let result = candidate
+            .reorder_sibling(source, target, position)
+            .map_err(|error| error.to_string())?;
+        self.wbs = Some(candidate);
+        self.undo_history.record(changes);
+        self.undo_history.remap_codes(&result.changed_codes);
+        Ok(result)
+    }
+
+    fn promote(
+        &mut self,
+        source: WorkPackageId,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String> {
+        let mut candidate = self
+            .wbs
+            .clone()
+            .ok_or("The work breakdown is no longer available.")?;
+        let changes = match pending {
+            Some(edit) => apply_edit(&mut candidate, edit)?,
+            None => Vec::new(),
+        };
+        let result = candidate
+            .promote(source)
+            .map_err(|error| error.to_string())?;
+        self.wbs = Some(candidate);
+        self.undo_history.record(changes);
+        self.undo_history.remap_codes(&result.changed_codes);
+        Ok(result)
+    }
+
+    fn demote(
+        &mut self,
+        source: WorkPackageId,
+        pending: Option<&Edit>,
+    ) -> Result<ReparentResult, String> {
+        let mut candidate = self
+            .wbs
+            .clone()
+            .ok_or("The work breakdown is no longer available.")?;
+        let changes = match pending {
+            Some(edit) => apply_edit(&mut candidate, edit)?,
+            None => Vec::new(),
+        };
+        let result = candidate
+            .demote(source)
             .map_err(|error| error.to_string())?;
         self.wbs = Some(candidate);
         self.undo_history.record(changes);

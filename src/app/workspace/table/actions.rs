@@ -3,7 +3,7 @@
 use super::super::{Message, RowInsertion, Workspace, WorkspaceState, project_edit};
 use crate::app::project::Edit;
 use crate::app::project::Project;
-use crate::model::{HierarchyCode, WorkPackageId};
+use crate::model::{HierarchyCode, SiblingPosition, WorkPackageId};
 use crate::ui::ViewMode;
 use crate::ui::components::stdwidget_wbs_table::DragMode;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
@@ -34,6 +34,144 @@ impl WorkspaceState {
                 self.attribute_error = Some(error);
                 Task::none()
             }
+        }
+    }
+
+    pub(in crate::app) fn move_selected_left(&mut self) -> Task<Message> {
+        self.move_selected_sibling(false)
+    }
+
+    pub(in crate::app) fn move_selected_right(&mut self) -> Task<Message> {
+        self.move_selected_sibling(true)
+    }
+
+    pub(in crate::app) fn promote_selected(&mut self) -> Task<Message> {
+        let Some(source) = self.selected_package_id() else {
+            return Task::none();
+        };
+        let pending = match self.pending_hierarchy_move_edit() {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.attribute_error = Some(error);
+                return Task::none();
+            }
+        };
+        match self.project.promote(source, pending.as_ref()) {
+            Ok(result) => self.complete_hierarchy_move(source, result.moved_code),
+            Err(error) => {
+                self.attribute_error = Some(error);
+                Task::none()
+            }
+        }
+    }
+
+    pub(in crate::app) fn demote_selected(&mut self) -> Task<Message> {
+        let Some(source) = self.selected_package_id() else {
+            return Task::none();
+        };
+        let pending = match self.pending_hierarchy_move_edit() {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.attribute_error = Some(error);
+                return Task::none();
+            }
+        };
+        match self.project.demote(source, pending.as_ref()) {
+            Ok(result) => self.complete_hierarchy_move(source, result.moved_code),
+            Err(error) => {
+                self.attribute_error = Some(error);
+                Task::none()
+            }
+        }
+    }
+
+    fn move_selected_sibling(&mut self, right: bool) -> Task<Message> {
+        let Some(source) = self.selected_package_id() else {
+            return Task::none();
+        };
+        let Some(source_code) = self.table.selected.clone() else {
+            return Task::none();
+        };
+        let Some(parent_code) = self.project.wbs.as_ref().and_then(|wbs| wbs.parent_code(&source_code))
+        else {
+            return Task::none();
+        };
+        let Some(siblings) = self.project.wbs.as_ref().and_then(|wbs| wbs.child_codes(parent_code))
+        else {
+            return Task::none();
+        };
+        let Some(index) = siblings.iter().position(|code| *code == &source_code) else {
+            return Task::none();
+        };
+        let (target_index, position) = if right {
+            (index.checked_add(1), SiblingPosition::After)
+        } else {
+            (index.checked_sub(1), SiblingPosition::Before)
+        };
+        let Some(target_index) = target_index else {
+            return Task::none();
+        };
+        let Some(target_code) = siblings.get(target_index).copied() else {
+            return Task::none();
+        };
+        let target = self
+            .project
+            .wbs
+            .as_ref()
+            .and_then(|wbs| wbs.node(target_code))
+            .map(|node| node.content.id());
+        let Some(target) = target else {
+            return Task::none();
+        };
+        let pending = match self.pending_hierarchy_move_edit() {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.attribute_error = Some(error);
+                return Task::none();
+            }
+        };
+        match self.project.reorder_sibling(source, target, position, pending.as_ref()) {
+            Ok(result) => self.complete_hierarchy_move(source, result.moved_code),
+            Err(error) => {
+                self.attribute_error = Some(error);
+                Task::none()
+            }
+        }
+    }
+
+    fn selected_package_id(&self) -> Option<WorkPackageId> {
+        let code = self.table.selected.as_ref()?;
+        self.project.wbs.as_ref()?.node(code).map(|node| node.content.id())
+    }
+
+    fn pending_hierarchy_move_edit(&self) -> Result<Option<Edit>, String> {
+        let pending = self
+            .value_editor
+            .draft
+            .as_ref()
+            .map(|editor| editor.canonical(&self.project.definitions).map(project_edit))
+            .transpose()?;
+        if matches!(pending, Some(Edit::Package { .. })) {
+            return Err("Finish the current editor before moving a row.".into());
+        }
+        Ok(pending)
+    }
+
+    fn complete_hierarchy_move(&mut self, source: WorkPackageId, moved_code: HierarchyCode) -> Task<Message> {
+        if self.inline_editor_open() {
+            self.close_attribute_editor();
+        }
+        self.table.selected = Some(moved_code);
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = None;
+        (self.sync_focus)(self.shell);
+        self.attribute_error = None;
+        self.native_file.mark_dirty();
+        match self.shell.view_mode {
+            ViewMode::Tree => Task::none(),
+            ViewMode::Grid => iced::widget::operation::focus(
+                crate::ui::components::stdwidget_wbs_table::drag_grip_id(source),
+            ),
         }
     }
 
@@ -71,7 +209,59 @@ impl WorkspaceState {
             self.fail_workpackage_drag("Finish the current editor before moving a row.".into());
             return self.drag_focus_after_cancel(source);
         }
-        match self.project.reparent(source, target, pending.as_ref()) {
+        let move_result =
+            if self.shell.view_mode == ViewMode::Tree {
+                if let Some(wbs) = self.project.wbs.as_ref() {
+                    let source_code = wbs
+                        .iter()
+                        .find(|node| node.content.id() == source)
+                        .map(|node| node.content.hierarchy_code.clone());
+                    let target_code = wbs
+                        .iter()
+                        .find(|node| node.content.id() == target)
+                        .map(|node| node.content.hierarchy_code.clone());
+                    if let (Some(source_code), Some(target_code)) =
+                        (source_code, target_code)
+                    {
+                        let source_parent = wbs.parent(&source_code);
+                        let target_parent = wbs.parent(&target_code);
+                        if let (Some(left), Some(right)) =
+                            (source_parent, target_parent)
+                        {
+                            if left.content.id() != right.content.id() {
+                                self.project.reparent(source, target, pending.as_ref())
+                            } else {
+                            let parent_code = wbs.parent_code(&source_code).unwrap();
+                            let siblings = wbs.child_codes(parent_code).unwrap();
+                            let source_index = siblings
+                                .iter()
+                                .position(|code| *code == &source_code)
+                                .unwrap();
+                            let target_index = siblings
+                                .iter()
+                                .position(|code| *code == &target_code)
+                                .unwrap();
+                            let position = if source_index > target_index {
+                                SiblingPosition::Before
+                            } else {
+                                SiblingPosition::After
+                            };
+                            self.project
+                                .reorder_sibling(source, target, position, pending.as_ref())
+                            }
+                        } else {
+                            self.project.reparent(source, target, pending.as_ref())
+                        }
+                    } else {
+                        self.project.reparent(source, target, pending.as_ref())
+                    }
+                } else {
+                    self.project.reparent(source, target, pending.as_ref())
+                }
+            } else {
+                self.project.reparent(source, target, pending.as_ref())
+            };
+        match move_result {
             Ok(result) => {
                 self.table.complete_drag(result.moved_code);
                 if self.inline_editor_open() {

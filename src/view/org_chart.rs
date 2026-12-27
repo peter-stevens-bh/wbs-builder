@@ -244,7 +244,19 @@ fn chart_node(
                 Some("[MOVE]")
             }
         } else if active.target == Some(id) {
-            if wbs.validate_reparent(active.source, id).is_ok() {
+            let source_parent = wbs
+                .iter()
+                .find(|node| node.content.id() == active.source)
+                .and_then(|node| node.parent().map(|parent| parent.content.id()));
+            let target_parent = wbs
+                .iter()
+                .find(|node| node.content.id() == id)
+                .and_then(|node| node.parent().map(|parent| parent.content.id()));
+            let sibling_move = source_parent.is_some()
+                && source_parent == target_parent;
+            if sibling_move
+                || wbs.validate_reparent(active.source, id).is_ok()
+            {
                 Some("[DROP]")
             } else {
                 Some("[NO]")
@@ -272,7 +284,19 @@ fn chart_node(
                 Some(NodeState::Moving)
             }
         } else if active.target == Some(id) {
-            if wbs.validate_reparent(active.source, id).is_ok() {
+            let source_parent = wbs
+                .iter()
+                .find(|node| node.content.id() == active.source)
+                .and_then(|node| node.parent().map(|parent| parent.content.id()));
+            let target_parent = wbs
+                .iter()
+                .find(|node| node.content.id() == id)
+                .and_then(|node| node.parent().map(|parent| parent.content.id()));
+            let sibling_move = source_parent.is_some()
+                && source_parent == target_parent;
+            if sibling_move
+                || wbs.validate_reparent(active.source, id).is_ok()
+            {
                 Some(NodeState::ValidTarget)
             } else {
                 Some(NodeState::Invalid)
