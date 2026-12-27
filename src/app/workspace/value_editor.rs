@@ -12,6 +12,9 @@ use iced::{Task, keyboard};
 impl WorkspaceState {
     /// Resolves a stable package ID and opens its value editor.
     pub(in crate::app) fn edit_package_by_id(&mut self, id: WorkPackageId) -> Task<Message> {
+        // A double-click publishes CardPressed before EditPackage. The modal
+        // can consume its release, so editing must end the pending hold now.
+        self.org_chart_pressed = None;
         match self.package_code(id) {
             Some(code) => self.edit_package(code),
             None => Task::none(),

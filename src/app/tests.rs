@@ -2488,6 +2488,179 @@ fn org_chart_click_double_click_and_hold_behaviors() {
 }
 
 #[test]
+fn org_chart_double_click_editor_does_not_resume_a_stale_hold() {
+    for cancel in [false, true] {
+        for global_release in [false, true] {
+            let mut app = row_insertion_app();
+            app.workspace.shell.view_mode = ViewMode::Tree;
+            let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+            let before = app.workspace.project.wbs.clone();
+
+            // Iced emits press, release, then press + double-click on the second press.
+            for event in [
+                org_chart::Event::CardPressed(source),
+                org_chart::Event::CardReleased(source),
+                org_chart::Event::CardPressed(source),
+            ] {
+                let _ = app.update(crate::view::route_event(ViewEvent::Tree(event)));
+            }
+            app.workspace.org_chart_pressed.as_mut().unwrap().1 =
+                std::time::Instant::now() - Duration::from_millis(600);
+            let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+                org_chart::Event::EditPackage(source),
+            )));
+            assert!(app.workspace.modal_editor_open());
+            assert!(app.workspace.org_chart_pressed.is_none());
+            let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+                ValueEvent::PackageInput {
+                    attribute_id: attribute_id(&app, "Name"),
+                    value: "Edited".to_owned(),
+                },
+            )));
+
+            let release = if global_release {
+                events::forward_event(
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                    iced::event::Status::Captured,
+                    window::Id::unique(),
+                )
+                .expect("captured pointer releases reach the workspace")
+            } else {
+                crate::view::route_event(ViewEvent::Tree(org_chart::Event::CardReleased(source)))
+            };
+            let _ = app.update(release);
+            let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
+            assert!(app.workspace.modal_editor_open());
+            assert!(app.workspace.table.drag_presentation().is_none());
+
+            let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+                if cancel {
+                    ValueEvent::Cancel
+                } else {
+                    ValueEvent::Save
+                },
+            )));
+            assert!(!app.workspace.modal_editor_open());
+            let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
+            assert!(app.workspace.org_chart_pressed.is_none());
+            assert!(app.workspace.table.drag_presentation().is_none());
+            if cancel {
+                assert_eq!(app.workspace.project.wbs, before);
+            } else {
+                let wbs = app.workspace.project.wbs.as_ref().unwrap();
+                assert_eq!(
+                    wbs.attribute(&HierarchyCode::parse("1.1").unwrap(), "Name"),
+                    Some("Edited")
+                );
+                let hierarchy = |wbs: &WorkBreakdownStructure| {
+                    wbs.iter()
+                        .map(|node| (node.content.id(), node.content.hierarchy_code.clone()))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(hierarchy(wbs), hierarchy(before.as_ref().unwrap()));
+            }
+        }
+    }
+}
+
+#[test]
+fn org_chart_global_release_and_cursor_exit_cancel_pending_hold() {
+    for event in [
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+        mouse::Event::CursorLeft,
+    ] {
+        let mut app = row_insertion_app();
+        app.workspace.shell.view_mode = ViewMode::Tree;
+        let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+        let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+            org_chart::Event::CardPressed(source),
+        )));
+        app.workspace.org_chart_pressed.as_mut().unwrap().1 =
+            std::time::Instant::now() - Duration::from_millis(600);
+        let release = events::forward_event(
+            Event::Mouse(event),
+            iced::event::Status::Captured,
+            window::Id::unique(),
+        )
+        .unwrap();
+        let _ = app.update(release);
+        let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
+        assert!(app.workspace.org_chart_pressed.is_none());
+        assert!(app.workspace.table.drag_presentation().is_none());
+    }
+}
+
+#[test]
+fn org_chart_genuine_hold_starts_pointer_move_only_after_threshold() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let source_code = HierarchyCode::parse("1.1").unwrap();
+    let source = package_id(&app, &source_code);
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::CardPressed(source),
+    )));
+    app.workspace.org_chart_pressed.as_mut().unwrap().1 =
+        std::time::Instant::now() + Duration::from_secs(60);
+    let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
+    assert!(app.workspace.table.drag_presentation().is_none());
+    assert!(app.workspace.org_chart_pressed.is_some());
+
+    app.workspace.org_chart_pressed.as_mut().unwrap().1 =
+        std::time::Instant::now() - Duration::from_millis(600);
+    let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
+    let drag = app.workspace.table.drag_presentation().unwrap();
+    assert_eq!(drag.source, source);
+    assert_eq!(drag.mode, DragMode::Pointer);
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&source_code));
+    assert!(app.workspace.org_chart_pressed.is_none());
+}
+
+#[test]
+fn org_chart_keyboard_edit_cancels_pending_pointer_hold() {
+    for key in [keyboard::key::Named::Enter, keyboard::key::Named::F2] {
+        let mut app = row_insertion_app();
+        app.workspace.shell.view_mode = ViewMode::Tree;
+        let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+        let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+            org_chart::Event::CardPressed(source),
+        )));
+        app.workspace.org_chart_pressed.as_mut().unwrap().1 =
+            std::time::Instant::now() - Duration::from_millis(600);
+        let _ = app.handle_key(keyboard::Key::Named(key), keyboard::Modifiers::empty());
+        assert!(app.workspace.modal_editor_open());
+        assert!(app.workspace.org_chart_pressed.is_none());
+        let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+            ValueEvent::Cancel,
+        )));
+        let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
+        assert!(app.workspace.table.drag_presentation().is_none());
+    }
+}
+
+#[test]
+fn org_chart_focused_card_activation_starts_keyboard_not_pointer_move() {
+    let mut app = row_insertion_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let source = package_id(&app, &HierarchyCode::parse("1.1").unwrap());
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::StartMove {
+            source,
+            mode: DragMode::Keyboard,
+        },
+    )));
+    assert_eq!(
+        app.workspace.table.drag_presentation().unwrap().mode,
+        DragMode::Keyboard
+    );
+    assert!(app.workspace.org_chart_pressed.is_none());
+    let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
+    assert_eq!(
+        app.workspace.table.drag_presentation().unwrap().mode,
+        DragMode::Keyboard
+    );
+}
+
+#[test]
 fn chart_card_right_click_selects_card_without_reusing_table_context_menu() {
     let mut app = row_insertion_app();
     app.workspace.shell.view_mode = ViewMode::Tree;

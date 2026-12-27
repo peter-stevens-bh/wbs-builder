@@ -339,7 +339,10 @@ fn chart_node<Renderer: TextRenderer + 'static>(
     let node_position = node.bounds.position();
     let target = stdwidget_dialog::focusable_control_with_id(
         target.into(),
-        Event::CardPressed(id),
+        Event::StartMove {
+            source: id,
+            mode: crate::ui::components::stdwidget_wbs_table::DragMode::Keyboard,
+        },
         Some(iced::widget::Id::from(chart_card_scope_id(id))),
     );
     positioned(target, node_position)
@@ -524,6 +527,90 @@ mod tests {
             HierarchyCode::parse(code).unwrap(),
             vec![],
         ))
+    }
+
+    #[test]
+    fn card_emits_double_click_on_second_press_and_keyboard_move_on_space() {
+        use crate::ui::components::stdwidget_wbs_table::DragMode;
+        use iced::advanced::{
+            Layout, Shell, clipboard, layout,
+            widget::{Tree, operation},
+        };
+        use iced::{keyboard, mouse};
+
+        let wbs =
+            WorkBreakdownStructure::new(node("1").child(node("1.1")).build(), vec![]).unwrap();
+        let node = layout(&wbs).nodes.remove(1);
+        let id = node.package.id();
+        let cursor = mouse::Cursor::Available(node.bounds.center());
+        let mut card: Element<'_, Event, Theme, ()> =
+            chart_node(&wbs, node, None, None, None, None, None);
+        let mut tree = Tree::new(&card);
+        let layout = card.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(2000.0, 2000.0)),
+        );
+        let viewport = Rectangle::with_size(layout.size());
+        let mut messages = Vec::new();
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+        ] {
+            card.as_widget_mut().update(
+                &mut tree,
+                &iced::Event::Mouse(event),
+                Layout::new(&layout),
+                cursor,
+                &(),
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &viewport,
+            );
+        }
+        assert!(matches!(
+            messages.as_slice(),
+            [Event::HoverEntered(a), Event::CardPressed(b), Event::CardReleased(c),
+             Event::CardPressed(d), Event::EditPackage(e)]
+                if [*a, *b, *c, *d, *e] == [id; 5]
+        ));
+
+        let mut focus =
+            operation::focusable::focus::<()>(iced::widget::Id::from(chart_card_scope_id(id)));
+        card.as_widget_mut().operate(
+            &mut tree,
+            Layout::new(&layout),
+            &(),
+            &mut operation::black_box(&mut focus),
+        );
+        messages.clear();
+        let key = keyboard::Key::Named(keyboard::key::Named::Space);
+        let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut shell = Shell::new(&mut messages);
+        card.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&layout),
+            cursor,
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+            &viewport,
+        );
+        assert!(shell.is_event_captured());
+        assert!(matches!(
+            messages.as_slice(),
+            [Event::StartMove { source, mode: DragMode::Keyboard }] if *source == id
+        ));
     }
 
     #[test]

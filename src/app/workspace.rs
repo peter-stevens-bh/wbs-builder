@@ -1124,6 +1124,9 @@ impl Workspace for WorkspaceState {
                 Task::none()
             }
             Message::PointerReleased => {
+                // Releases outside the card (including over a modal) must
+                // disarm the hold even when CardReleased cannot reach us.
+                self.org_chart_pressed = None;
                 self.table.stop_resize();
                 if let Some(drag) = self.table.drag_presentation() {
                     return self.update(Message::Table(
@@ -1157,6 +1160,7 @@ impl Workspace for WorkspaceState {
                 Task::none()
             }
             Message::CursorLeft => {
+                self.org_chart_pressed = None;
                 self.table.stop_resize();
                 if self.table.is_dragging() {
                     self.cancel_workpackage_drag()
