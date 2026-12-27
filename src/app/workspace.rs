@@ -1,5 +1,6 @@
 //! Owns workspace state and coordinates component messages and project operations.
 
+mod chart;
 mod definitions_editor;
 pub(super) mod import;
 pub(crate) mod native_file;
