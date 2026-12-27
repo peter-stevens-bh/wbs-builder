@@ -29,11 +29,14 @@ As a user a can add a child workpackage to the selected workpackage so that I ca
    the menu, **then** "Add child" is available. Escape dismisses the menu
    without changing project data.
 3. **Given** an open context menu, **when** the user activates "Add child",
-   **then** a first child with the existing attribute defaults is inserted and
-   selected.
+   **then** a last child with the existing attribute defaults is inserted and
+   selected. For a leaf, it is the first and only child. Grid's first-child
+   insertion behavior is unchanged.
 4. **Given** existing children, **when** a child is inserted, **then** the
-   existing children and their values are preserved. The project is marked
-   dirty and the change persists through Save/Open.
+   existing children, their order, identities, codes, descendants, and values
+   are preserved. The project is marked dirty and the change persists through
+   Save/Open. If the last child segment cannot be incremented, insertion fails
+   without changes.
 5. **Given** an insertion failure, **when** insertion is attempted, **then**
    the project and any draft remain unchanged and an actionable error is shown.
 6. **Given** an open context menu, **when** insertion succeeds, **then**

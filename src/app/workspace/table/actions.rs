@@ -498,7 +498,7 @@ impl WorkspaceState {
         };
         self.org_chart_menu.close();
         self.table.selected = Some(target_code);
-        match Workspace::insert_row(self, RowInsertion::AddFirstChild) {
+        match Workspace::insert_row(self, RowInsertion::AddLastChild) {
             Ok(()) => {
                 if self.inline_editor_open() {
                     self.close_attribute_editor();

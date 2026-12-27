@@ -2277,6 +2277,32 @@ fn row_insertion_app() -> App {
     app
 }
 
+fn chart_children_app(last_segment: u32) -> App {
+    let package = |code: &str, value: &str| {
+        crate::model::WorkPackageSeed::new(HierarchyCode::parse(code).unwrap(), vec![value.into()])
+    };
+    let last = format!("1.2.{last_segment}");
+    let detail = format!("{last}.3");
+    let wbs = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(package("1", "Root"))
+            .child(
+                tree_struct::NodeBuilder::new(package("1.2", "Parent"))
+                    .child(tree_struct::NodeBuilder::new(package("1.2.2", "First")))
+                    .child(
+                        tree_struct::NodeBuilder::new(package(&last, "Last"))
+                            .child(tree_struct::NodeBuilder::new(package(&detail, "Detail"))),
+                    ),
+            )
+            .build(),
+        vec!["Name".into()],
+    )
+    .unwrap();
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    app.workspace.import(wbs).unwrap();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    app
+}
+
 #[test]
 fn hierarchy_and_read_only_click_select_row_and_focus_first_visible_attribute() {
     let mut app = row_insertion_app();
@@ -3557,13 +3583,12 @@ fn chart_keyboard_add_child_uses_menu_selection_cancel_and_success_focus() {
 }
 
 #[test]
-fn chart_first_child_context_menu_result_round_trips_through_native_persistence() {
+fn chart_last_child_context_menu_result_round_trips_through_native_persistence() {
     use wbs_builder_core::persistence::{
         NativeDocument, NativeFileFormat, decode, encode, validate_document,
     };
 
-    let mut app = row_insertion_app();
-    app.workspace.shell.view_mode = ViewMode::Tree;
+    let mut app = chart_children_app(5);
     let target = HierarchyCode::parse("1.2").unwrap();
     let target_id = package_id(&app, &target);
     let _ = app.update(Message::View(ViewEvent::Tree(
@@ -3582,7 +3607,7 @@ fn chart_first_child_context_menu_result_round_trips_through_native_persistence(
             .iter()
             .map(|package| package.hierarchy_code.as_str())
             .collect::<Vec<_>>(),
-        ["1", "1.1", "1.2", "1.2.1"]
+        ["1", "1.2", "1.2.2", "1.2.5", "1.2.5.3", "1.2.6"]
     );
     for format in [
         NativeFileFormat::Json,
@@ -4347,16 +4372,25 @@ fn inserting_parent_commits_draft_and_undo_tracks_moved_node() {
 }
 
 #[test]
-fn chart_first_child_reuses_first_child_transaction_and_preserves_existing_children() {
-    let mut app = attribute_app();
-    app.workspace.shell.view_mode = ViewMode::Tree;
+fn chart_last_child_preserves_existing_children_and_prior_undo() {
+    let mut app = chart_children_app(5);
     let root = HierarchyCode::parse("1.2").unwrap();
-    let new_child = HierarchyCode::parse("1.2.1").unwrap();
-    let moved_child = HierarchyCode::parse("1.2.2").unwrap();
+    let existing_child = HierarchyCode::parse("1.2.5").unwrap();
+    let detail = HierarchyCode::parse("1.2.5.3").unwrap();
+    let new_child = HierarchyCode::parse("1.2.6").unwrap();
+    let before_ids: Vec<_> = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|node| (node.content.hierarchy_code.clone(), node.content.id()))
+        .collect();
 
     let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
-        package_id: package_id(&app, &new_child),
-        attribute_id: attribute_id(&app, "Abstract"),
+        package_id: package_id(&app, &detail),
+        attribute_id: attribute_id(&app, "Name"),
     })));
     let _ = app.update(Message::View(ViewEvent::ValueEditor(
         ValueEvent::AttributeInput("Changed".to_owned()),
@@ -4383,7 +4417,7 @@ fn chart_first_child_reuses_first_child_transaction_and_preserves_existing_child
             .wbs
             .as_ref()
             .unwrap()
-            .attribute(&new_child, "Abstract"),
+            .attribute(&new_child, "Name"),
         Some("")
     );
     assert_eq!(
@@ -4392,9 +4426,22 @@ fn chart_first_child_reuses_first_child_transaction_and_preserves_existing_child
             .wbs
             .as_ref()
             .unwrap()
-            .attribute(&moved_child, "Abstract"),
-        Some("Changed")
+            .attribute(&existing_child, "Name"),
+        Some("Last")
     );
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(
+        wbs.child_codes(&root)
+            .unwrap()
+            .iter()
+            .map(|code| code.to_string())
+            .collect::<Vec<_>>(),
+        ["1.2.2", "1.2.5", "1.2.6"]
+    );
+    for (code, id) in before_ids {
+        assert_eq!(wbs.node(&code).unwrap().content.id(), id);
+    }
+    assert_eq!(wbs.attribute(&detail, "Name"), Some("Changed"));
     assert!(app.workspace.native_file.dirty());
     assert!(app.workspace.project.can_undo());
     assert!(activation.units() > 0);
@@ -4406,9 +4453,121 @@ fn chart_first_child_reuses_first_child_transaction_and_preserves_existing_child
             .wbs
             .as_ref()
             .unwrap()
-            .attribute(&moved_child, "Abstract"),
-        Some("Analysis")
+            .attribute(&detail, "Name"),
+        Some("Detail")
     );
+    assert!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .node(&new_child)
+            .is_some()
+    );
+}
+
+#[test]
+fn grid_first_child_insertion_keeps_existing_first_child_semantics() {
+    let mut app = chart_children_app(5);
+    app.workspace.shell.view_mode = ViewMode::Grid;
+    let parent = HierarchyCode::parse("1.2").unwrap();
+    let existing = HierarchyCode::parse("1.2.2").unwrap();
+    let existing_id = package_id(&app, &existing);
+    app.workspace.table.selected = Some(parent.clone());
+
+    Workspace::insert_row(&mut app.workspace, RowInsertion::AddFirstChild).unwrap();
+
+    let inserted = HierarchyCode::parse("1.2.1").unwrap();
+    let wbs = app.workspace.project.wbs.as_ref().unwrap();
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&inserted));
+    assert_eq!(wbs.attribute(&inserted, "Name"), Some(""));
+    assert_eq!(wbs.node(&existing).unwrap().content.id(), existing_id);
+    assert_eq!(
+        wbs.child_codes(&parent)
+            .unwrap()
+            .iter()
+            .map(|code| code.to_string())
+            .collect::<Vec<_>>(),
+        ["1.2.1", "1.2.2", "1.2.5"]
+    );
+    assert!(app.workspace.native_file.dirty());
+}
+
+#[test]
+fn chart_last_child_can_use_maximum_segment() {
+    let mut app = chart_children_app(u32::MAX - 1);
+    let parent = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(package_id(&app, &parent)),
+    )));
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+    let inserted = HierarchyCode::parse("1.2.4294967295").unwrap();
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&inserted));
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&inserted, "Name"),
+        Some("")
+    );
+    assert!(app.workspace.attribute_error.is_none());
+}
+
+#[test]
+fn chart_last_child_overflow_preserves_valid_draft_history_and_project() {
+    let mut app = chart_children_app(u32::MAX);
+    let target = HierarchyCode::parse("1.2").unwrap();
+    let target_id = package_id(&app, &target);
+    app.workspace
+        .project
+        .save_edit(&project::Edit::Single {
+            code: target.clone(),
+            name: "Name".into(),
+            value: "Prior".into(),
+        })
+        .unwrap();
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: target_id,
+        attribute_id: attribute_id(&app, "Name"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("Pending".into()),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(target_id),
+    )));
+    let before = app.workspace.project.wbs.clone();
+    let dirty = app.workspace.native_file.dirty();
+    let task = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+    assert_eq!(app.workspace.project.wbs, before);
+    assert_eq!(
+        app.workspace.value_editor.draft.as_ref().unwrap().value,
+        "Pending"
+    );
+    assert_eq!(app.workspace.native_file.dirty(), dirty);
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&target));
+    assert!(app.workspace.attribute_error.is_some());
+    assert!(task.units() > 0);
+    assert!(app.workspace.project.undo().unwrap());
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&target, "Name"),
+        Some("Parent")
+    );
+    assert!(!app.workspace.project.can_undo());
 }
 
 #[test]

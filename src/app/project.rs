@@ -24,6 +24,7 @@ pub(super) enum Edit {
 pub(super) enum RowInsertion {
     NewParent,
     AddFirstChild,
+    AddLastChild,
     SiblingBefore,
     SiblingAfter,
 }
@@ -186,6 +187,19 @@ impl Project for ProjectState {
         let insertion = match insertion {
             RowInsertion::NewParent => candidate.insert_parent(code),
             RowInsertion::AddFirstChild => candidate.insert_first_child(code),
+            RowInsertion::AddLastChild => {
+                let last_child = candidate.children(code).and_then(|children| {
+                    children
+                        .last()
+                        .map(|child| child.content.hierarchy_code.clone())
+                });
+                match last_child {
+                    Some(last_child) => {
+                        candidate.insert_sibling(&last_child, SiblingPosition::After)
+                    }
+                    None => candidate.insert_first_child(code),
+                }
+            }
             RowInsertion::SiblingBefore => candidate.insert_sibling(code, SiblingPosition::Before),
             RowInsertion::SiblingAfter => candidate.insert_sibling(code, SiblingPosition::After),
         }
@@ -794,6 +808,7 @@ mod tests {
         for (insertion, expected) in [
             (RowInsertion::NewParent, "1.2"),
             (RowInsertion::AddFirstChild, "1.2.1"),
+            (RowInsertion::AddLastChild, "1.2.2"),
             (RowInsertion::SiblingBefore, "1.2"),
             (RowInsertion::SiblingAfter, "1.3"),
         ] {
@@ -805,6 +820,54 @@ mod tests {
             assert!(!project.can_undo());
             assert_eq!(project.wbs.as_ref().unwrap().iter().count(), 5);
         }
+    }
+
+    #[test]
+    fn first_child_insertion_still_shifts_existing_child_and_undo() {
+        let mut project = insertion_project();
+        let parent = HierarchyCode::parse("1.2").unwrap();
+        let old_child = HierarchyCode::parse("1.2.1").unwrap();
+        let old_id = project_package_id(&project, "1.2.1");
+        project
+            .save_edit(&Edit::Single {
+                code: old_child.clone(),
+                name: "Name".into(),
+                value: "Changed".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            project
+                .insert_row(&parent, RowInsertion::AddFirstChild, None)
+                .unwrap(),
+            old_child
+        );
+        let moved = HierarchyCode::parse("1.2.2").unwrap();
+        assert_eq!(project_package_id(&project, "1.2.2"), old_id);
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&moved, "Name"),
+            Some("Changed")
+        );
+        assert!(project.undo().unwrap());
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&moved, "Name"),
+            Some("Detail")
+        );
+    }
+
+    #[test]
+    fn last_child_unknown_parent_reports_error_without_changes() {
+        let mut project = insertion_project();
+        let before = project.wbs.clone();
+        assert!(
+            project
+                .insert_row(
+                    &HierarchyCode::parse("1.9").unwrap(),
+                    RowInsertion::AddLastChild,
+                    None
+                )
+                .is_err()
+        );
+        assert_eq!(project.wbs, before);
     }
 
     #[test]
