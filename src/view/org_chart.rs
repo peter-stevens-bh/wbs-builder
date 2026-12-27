@@ -10,6 +10,7 @@ use crate::model::{
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::style::Style;
 use crate::ui::style::TextStyleExt;
+use iced::advanced::text::Renderer as TextRenderer;
 use iced::widget::{Space, column, container, mouse_area, stack, text};
 use iced::{Border, Color, Element, Fill, Padding, Theme};
 use iced::{Point, Rectangle, Size};
@@ -226,7 +227,7 @@ fn connector(from: Point, to: Point) -> Element<'static, Event> {
     positioned(line, Point::new(from.x.min(to.x), from.y.min(to.y)))
 }
 
-fn chart_node(
+fn chart_node<Renderer: TextRenderer + 'static>(
     wbs: &WorkBreakdownStructure,
     node: ChartNode,
     first: Option<AttributeId>,
@@ -234,7 +235,7 @@ fn chart_node(
     drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
     selected: Option<&HierarchyCode>,
     hovered: Option<WorkPackageId>,
-) -> Element<'static, Event> {
+) -> Element<'static, Event, Theme, Renderer> {
     let label = package_label(&node.package, first, kind);
     let code = container(
         text(node.package.hierarchy_code.to_string())
@@ -336,23 +337,23 @@ fn chart_node(
             .on_exit(Event::HoverExited(id));
     }
     let node_position = node.bounds.position();
-    let target = positioned(target, node_position);
-    stdwidget_dialog::focusable_control_with_id(
-        target,
+    let target = stdwidget_dialog::focusable_control_with_id(
+        target.into(),
         Event::CardPressed(id),
         Some(iced::widget::Id::from(chart_card_scope_id(id))),
-    )
+    );
+    positioned(target, node_position)
 }
 
 pub(crate) fn chart_card_scope_id(id: WorkPackageId) -> String {
     format!("org-chart-card-{id}")
 }
 
-fn package_label(
+fn package_label<Renderer: TextRenderer + 'static>(
     package: &WorkPackageData,
     first: Option<AttributeId>,
     kind: Option<&crate::model::AttributeType>,
-) -> Element<'static, Event> {
+) -> Element<'static, Event, Theme, Renderer> {
     let value = package_label_text(package, first);
     let label = match kind {
         Some(kind) => crate::ui::number_locale::display(kind, value)
@@ -404,10 +405,10 @@ fn node_style(
     }
 }
 
-fn positioned(
-    content: impl Into<Element<'static, Event>>,
+fn positioned<Renderer: TextRenderer + 'static>(
+    content: impl Into<Element<'static, Event, Theme, Renderer>>,
     position: Point,
-) -> Element<'static, Event> {
+) -> Element<'static, Event, Theme, Renderer> {
     container(content)
         .padding(Padding {
             top: position.y,
@@ -523,6 +524,51 @@ mod tests {
             HierarchyCode::parse(code).unwrap(),
             vec![],
         ))
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn card_focusable_bounds_exclude_chart_origin_padding() {
+        use iced::advanced::{
+            Layout, layout,
+            widget::{Id, Operation, Tree, operation::Focusable},
+        };
+
+        #[derive(Default)]
+        struct FocusBounds(Vec<(Option<Id>, Rectangle)>);
+
+        impl Operation for FocusBounds {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, _: &mut dyn Focusable) {
+                self.0.push((id.cloned(), bounds));
+            }
+        }
+
+        let wbs = WorkBreakdownStructure::new(
+            node("1").child(node("1.1")).child(node("1.2")).build(),
+            vec![],
+        )
+        .unwrap();
+        for node in layout(&wbs).nodes {
+            let expected = node.bounds;
+            let id = Id::from(chart_card_scope_id(node.package.id()));
+            let mut card: Element<'_, Event, Theme, ()> =
+                chart_node(&wbs, node, None, None, None, None, None);
+            let mut tree = Tree::new(&card);
+            let layout = card.as_widget_mut().layout(
+                &mut tree,
+                &(),
+                &layout::Limits::new(Size::ZERO, Size::new(2000.0, 2000.0)),
+            );
+            let mut bounds = FocusBounds::default();
+            card.as_widget_mut()
+                .operate(&mut tree, Layout::new(&layout), &(), &mut bounds);
+
+            assert_eq!(bounds.0, vec![(Some(id), expected)]);
+        }
     }
 
     fn chart(root: NodeBuilder<WorkPackageSeed>) -> ChartLayout {
