@@ -234,7 +234,7 @@ impl App {
             .map(|_| Message::Workspace(workspace::Message::PollImport));
         let native_file_poll = iced::time::every(Duration::from_millis(100))
             .map(|_| Message::Workspace(workspace::Message::PollNativeFile));
-        let org_chart_hold_poll = if self.workspace.org_chart_pressed.is_some() {
+        let org_chart_hold_poll = if self.workspace.chart.has_pending_hold() {
             iced::time::every(Duration::from_millis(50))
                 .map(|_| Message::Workspace(workspace::Message::PollOrgChartHold))
         } else {

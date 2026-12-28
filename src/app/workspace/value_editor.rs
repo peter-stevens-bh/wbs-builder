@@ -14,7 +14,7 @@ impl WorkspaceState {
     pub(in crate::app) fn edit_package_by_id(&mut self, id: WorkPackageId) -> Task<Message> {
         // A double-click publishes CardPressed before EditPackage. The modal
         // can consume its release, so editing must end the pending hold now.
-        self.org_chart_pressed = None;
+        self.chart.cancel_press();
         match self.package_code(id) {
             Some(code) => self.edit_package(code),
             None => Task::none(),

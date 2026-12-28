@@ -198,7 +198,7 @@ fn shell(
                         wbs,
                         drag,
                         workspace.table.selected.clone(),
-                        workspace.org_chart_hovered,
+                        workspace.chart.hovered(),
                     )
                     .view()
                     .map(Event::Tree),
@@ -228,7 +228,7 @@ fn shell(
 
     let mut layers = stack![base].width(Fill).height(Fill);
     if state.view_mode == crate::ui::ViewMode::Tree
-        && let Some(position) = workspace.org_chart_menu.position()
+        && let Some(position) = workspace.chart.menu_position()
     {
         layers = layers.push(
             org_chart::ChartContextMenu::new(position, size)

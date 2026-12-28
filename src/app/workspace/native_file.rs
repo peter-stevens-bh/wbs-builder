@@ -9,6 +9,492 @@ use wbs_builder_core::persistence::{
     NativeDocument, NativeFileError, NativeFileFormat, ProjectCandidate, decode,
 };
 
+use super::{Message, Workspace, WorkspaceState, import::ImportState, import::ImportStatus};
+use crate::app::project::ProjectState;
+use crate::ui::components::stdwidget_value_editor;
+use crate::ui::components::stdwidget_wbs_table::WbsTable;
+use crate::ui::{FocusTarget, MenuId, ShellState};
+
+impl WorkspaceState {
+    pub(super) fn poll_native_file(&mut self) -> Task<Message> {
+        if let Some((request, result)) = crate::startup::take_native_file_result() {
+            self.update(Message::NativeFile(Event::PickerCompleted(request, result)))
+        } else if let Some((request, completion)) = crate::startup::take_native_save_result() {
+            self.update(Message::NativeFile(Event::SaveCompleted(
+                request, completion,
+            )))
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Handles native-file events after the workspace modal guard.
+    pub(super) fn update_native_file(&mut self, event: Event) -> Task<Message> {
+        match event {
+            Event::Open => self.start_native_open(),
+            Event::New => self.start_new(),
+            Event::Close => self.start_native_close(),
+            Event::SaveBeforeNew => {
+                if self.native_file.save_before_new() {
+                    self.start_native_save(SaveIntent::Save)
+                } else {
+                    Task::none()
+                }
+            }
+            Event::DoNotSaveBeforeNew => {
+                if self.native_file.do_not_save_before_new() {
+                    crate::ui::components::stdwidget_dialog::focus_first(
+                        crate::view::confirm_discard_new::SCOPE,
+                    )
+                } else {
+                    Task::none()
+                }
+            }
+            Event::CancelNew => {
+                if self.native_file.cancel_new() {
+                    self.restore_file_menu_focus()
+                } else {
+                    Task::none()
+                }
+            }
+            Event::ConfirmDiscardNew => {
+                if self.native_file.confirm_discard_new() {
+                    self.install_new()
+                } else {
+                    Task::none()
+                }
+            }
+            Event::CancelDiscardNew => {
+                if self.native_file.cancel_discard_new() {
+                    self.restore_file_menu_focus()
+                } else {
+                    Task::none()
+                }
+            }
+            Event::SaveBeforeClose => {
+                if self.native_file.save_before_close() {
+                    self.start_native_save(SaveIntent::Save)
+                } else {
+                    Task::none()
+                }
+            }
+            Event::DoNotSaveBeforeClose => {
+                if self.native_file.do_not_save_before_close() {
+                    crate::ui::components::stdwidget_dialog::focus_first(
+                        crate::view::confirm_discard_close::SCOPE,
+                    )
+                } else {
+                    Task::none()
+                }
+            }
+            Event::CancelClose => {
+                if self.native_file.cancel_close() {
+                    self.restore_file_menu_focus()
+                } else {
+                    Task::none()
+                }
+            }
+            Event::ConfirmDiscardClose => {
+                if self.native_file.confirm_discard_close() {
+                    self.reset_after_close();
+                    self.restore_file_menu_focus()
+                } else {
+                    Task::none()
+                }
+            }
+            Event::CancelDiscardClose => {
+                if self.native_file.cancel_discard_close() {
+                    self.restore_file_menu_focus()
+                } else {
+                    Task::none()
+                }
+            }
+            Event::SaveBeforeOpen => {
+                if self.native_file.save_before_open() {
+                    self.start_native_save(SaveIntent::Save)
+                } else {
+                    Task::none()
+                }
+            }
+            Event::DoNotSaveBeforeOpen => {
+                let Some(request) = self.native_file.do_not_save_before_open() else {
+                    return Task::none();
+                };
+                pick_task(request).map(Message::NativeFile)
+            }
+            Event::CancelOpen => {
+                self.native_file.cancel_open();
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
+            }
+            Event::ContinueOpening => {
+                let Some(request) = self.native_file.continue_opening() else {
+                    return Task::none();
+                };
+                pick_task(request).map(Message::NativeFile)
+            }
+            Event::StopAfterSaving => {
+                self.native_file.stop_after_saving();
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
+            }
+            Event::Save => self.start_native_save(SaveIntent::Save),
+            Event::SaveAs => self.start_native_save(SaveIntent::SaveAs),
+            Event::PickerCompleted(request, result) => self.complete_native_picker(request, result),
+            Event::Decoded(request, result) => self.complete_native_decode(request, result),
+            Event::SaveCompleted(request, completion) => {
+                self.complete_native_save(request, completion)
+            }
+            Event::SaveFilenameChanged(filename) => {
+                self.native_file.set_save_filename(filename);
+                Task::none()
+            }
+            Event::ValidateBrowserSaveAs => {
+                self.native_file.validate_browser_save_as();
+                Task::none()
+            }
+            Event::SaveFormatSelected(format) => {
+                self.native_file.set_save_format(format);
+                Task::none()
+            }
+            Event::ConfirmBrowserSaveAs => self.confirm_browser_save_as(),
+            Event::CancelBrowserSaveAs => {
+                if let Some(request) = self.native_file.cancel_browser_save_as() {
+                    let _ = request;
+                    self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                    return self.restore_file_menu_focus();
+                }
+                Task::none()
+            }
+            Event::CloseError => {
+                self.native_file.close_error();
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                (self.sync_focus)(self.shell);
+                iced::widget::operation::focus(
+                    crate::ui::components::stdwidget_menu_bar::FILE_MENU_ID,
+                )
+            }
+        }
+    }
+
+    fn can_open_native_file(&self) -> bool {
+        self.import.status != ImportStatus::Reading
+            && !self.table.is_dragging()
+            && !self.shell.attributes_open
+            && !self.shell.about_open
+            && self.value_editor.draft.is_none()
+            && self.definitions_draft.is_none()
+            && !self.native_file.is_active()
+            && self.native_file.error().is_none()
+    }
+
+    pub(super) fn can_start_new_or_close(&self) -> bool {
+        self.import.status != ImportStatus::Reading
+            && !self.table.is_dragging()
+            && !self.shell.attributes_open
+            && !self.shell.about_open
+            && !self.modal_editor_open()
+            && self.definitions_draft.is_none()
+            && !self.native_file.is_active()
+            && self.native_file.error().is_none()
+    }
+
+    fn start_new(&mut self) -> Task<Message> {
+        if !self.can_start_new_or_close() {
+            return Task::none();
+        }
+        if self.value_editor.draft.is_some() && !self.commit_attribute() {
+            return Task::none();
+        }
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        (self.sync_focus)(self.shell);
+        match self.native_file.start_new() {
+            NewStart::InstallNow => self.install_new(),
+            NewStart::PromptSave => {
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::dirty_new::SCOPE)
+            }
+            NewStart::Blocked => Task::none(),
+        }
+    }
+
+    /// Atomically installs a fresh project while retaining display preferences.
+    fn install_new(&mut self) -> Task<Message> {
+        let view_mode = self.shell.view_mode;
+        #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+        let expanded = self.shell.expanded;
+
+        self.project = ProjectState::new_untitled();
+        self.native_file.reset_after_close();
+        self.native_file.mark_dirty();
+        self.definitions_draft = None;
+        self.definition_opener = None;
+        self.import.reset_after_close();
+        self.value_editor = stdwidget_value_editor::State::default();
+        self.attribute_error = None;
+        self.dialog_feedback = None;
+        self.export.reset();
+        self.chart.reset();
+        self.table
+            .reset(self.project.wbs.as_ref().expect("new project has a WBS"));
+        self.shell = ShellState::default();
+        self.shell.view_mode = view_mode;
+        #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+        {
+            self.shell.expanded = expanded;
+        }
+        self.shell.menu.focused_target = Some(FocusTarget::AddAttribute);
+        crate::startup::sync_attribute_editor(false);
+        (self.sync_focus)(self.shell);
+        iced::widget::operation::focus(crate::view::ADD_ATTRIBUTE_BUTTON_ID)
+    }
+
+    fn start_native_close(&mut self) -> Task<Message> {
+        if !self.can_start_new_or_close() {
+            return Task::none();
+        }
+        if self.value_editor.draft.is_some() && !self.commit_attribute() {
+            return Task::none();
+        }
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        (self.sync_focus)(self.shell);
+        match self.native_file.start_close(self.project.has_content()) {
+            CloseStart::NoContent => self.restore_file_menu_focus(),
+            CloseStart::ClearNow => {
+                self.reset_after_close();
+                self.restore_file_menu_focus()
+            }
+            CloseStart::PromptSave => crate::ui::components::stdwidget_dialog::focus_first(
+                crate::view::dirty_close::SCOPE,
+            ),
+        }
+    }
+
+    /// Atomically clears project-owned state after an accepted Close.
+    pub(crate) fn reset_after_close(&mut self) {
+        let view_mode = self.shell.view_mode;
+        #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+        let expanded = self.shell.expanded;
+
+        self.project = ProjectState::default();
+        self.native_file.reset_after_close();
+        self.definitions_draft = None;
+        self.definition_opener = None;
+        self.import.reset_after_close();
+        self.value_editor = stdwidget_value_editor::State::default();
+        self.attribute_error = None;
+        self.dialog_feedback = None;
+        self.export.reset();
+        self.table.clear_project();
+        self.chart.reset();
+        self.shell = ShellState::default();
+        self.shell.view_mode = view_mode;
+        #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
+        {
+            self.shell.expanded = expanded;
+        }
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        crate::startup::sync_attribute_editor(false);
+        (self.sync_focus)(self.shell);
+    }
+
+    fn start_native_open(&mut self) -> Task<Message> {
+        if self.value_editor.draft.is_some() && !self.commit_attribute() {
+            return Task::none();
+        }
+        if !self.can_open_native_file() {
+            return Task::none();
+        }
+        let Some(request) = self.native_file.start_open() else {
+            return if self.native_file.open_prompt().is_some() {
+                self.shell.menu.open_menu = None;
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                (self.sync_focus)(self.shell);
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::dirty_open::SCOPE)
+            } else {
+                Task::none()
+            };
+        };
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        (self.sync_focus)(self.shell);
+        pick_task(request).map(Message::NativeFile)
+    }
+
+    fn start_native_save(&mut self, intent: SaveIntent) -> Task<Message> {
+        if self.value_editor.draft.is_some() && !self.commit_attribute() {
+            self.native_file.cancel_open();
+            return Task::none();
+        }
+        if !self.can_open_native_file() {
+            return Task::none();
+        }
+        let Some((request, start)) = self.native_file.start_save(intent) else {
+            return Task::none();
+        };
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        (self.sync_focus)(self.shell);
+        let document = self.project.native_document();
+        match start {
+            SaveStart::Existing(association) => {
+                save_existing_task(request, association, document).map(Message::NativeFile)
+            }
+            SaveStart::SelectDestination => {
+                #[cfg(target_arch = "wasm32")]
+                if !crate::startup::browser_supports_file_system_access() {
+                    self.native_file.begin_browser_save_as();
+                    return crate::ui::components::stdwidget_dialog::focus_first(
+                        crate::view::browser_save_as::SCOPE,
+                    );
+                }
+                let suggested_format = self
+                    .native_file
+                    .format()
+                    .unwrap_or(wbs_builder_core::persistence::NativeFileFormat::Json);
+                let suggested_name = self
+                    .native_file
+                    .display_name()
+                    .unwrap_or("project.json")
+                    .to_owned();
+                save_as_task(request, document, suggested_format, suggested_name)
+                    .map(Message::NativeFile)
+            }
+        }
+    }
+
+    fn complete_native_save(&mut self, request: u64, completion: SaveCompletion) -> Task<Message> {
+        let Some((completion, replacement_intent)) =
+            self.native_file.save_completed(request, completion)
+        else {
+            return Task::none();
+        };
+        match replacement_intent {
+            Some(ReplacementIntent::Close) => {
+                self.reset_after_close();
+                return self.restore_file_menu_focus();
+            }
+            Some(ReplacementIntent::New) => return self.install_new(),
+            None => {}
+        }
+        match completion {
+            SaveCompletion::Verified(_) => {
+                self.set_dialog_feedback("File saved.");
+                if self.native_file.open_prompt().is_some() {
+                    crate::ui::components::stdwidget_dialog::focus_first(
+                        crate::view::continue_open::SCOPE,
+                    )
+                } else {
+                    Task::none()
+                }
+            }
+            SaveCompletion::HandedOff => {
+                self.set_dialog_feedback("Download handed to the browser.");
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
+            }
+            SaveCompletion::Cancelled => {
+                self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+                self.restore_file_menu_focus()
+            }
+            SaveCompletion::Failed(_) => {
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::file_error::SCOPE)
+            }
+        }
+    }
+
+    fn confirm_browser_save_as(&mut self) -> Task<Message> {
+        let Some((request, filename, format)) = self.native_file.confirm_browser_save_as() else {
+            return Task::none();
+        };
+        #[cfg(target_arch = "wasm32")]
+        {
+            blob_save_task(request, self.project.native_document(), filename, format)
+                .map(Message::NativeFile)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (request, filename, format);
+            Task::none()
+        }
+    }
+
+    fn complete_native_picker(
+        &mut self,
+        request: u64,
+        result: Result<SelectedFile, NativeFileError>,
+    ) -> Task<Message> {
+        let Some(result) = self.native_file.picker_completed(request, result) else {
+            return Task::none();
+        };
+        match result {
+            Ok(selected) => decode_task(request, selected).map(Message::NativeFile),
+            Err(_) if self.native_file.error().is_some() => {
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::file_error::SCOPE)
+            }
+            Err(_) => Task::none(),
+        }
+    }
+
+    fn restore_file_menu_focus(&self) -> Task<Message> {
+        (self.sync_focus)(self.shell);
+        iced::widget::operation::focus(crate::ui::components::stdwidget_menu_bar::FILE_MENU_ID)
+    }
+
+    fn complete_native_decode(
+        &mut self,
+        request: u64,
+        result: Result<DecodedDocument, NativeFileError>,
+    ) -> Task<Message> {
+        if !matches!(self.native_file.phase(), OpenPhase::Decoding)
+            || self.native_file.active_request() != Some(request)
+        {
+            eprintln!("Ignoring stale native-file decode completion {request}.");
+            return Task::none();
+        }
+        let result = result.and_then(|decoded| {
+            wbs_builder_core::persistence::validate_document(decoded.document)
+                .map(|candidate| OpenCandidate::new(candidate, decoded.path, decoded.format))
+        });
+        let Some(result) = self.native_file.decode_completed(request, result) else {
+            return Task::none();
+        };
+        match result {
+            Ok(opened) => {
+                self.install_native_candidate(opened.candidate);
+                Task::none()
+            }
+            Err(_) => {
+                crate::ui::components::stdwidget_dialog::focus_first(crate::view::file_error::SCOPE)
+            }
+        }
+    }
+
+    fn install_native_candidate(&mut self, candidate: ProjectCandidate) {
+        self.project.replace_native(candidate);
+        self.value_editor = stdwidget_value_editor::State::default();
+        self.definitions_draft = None;
+        self.definition_opener = None;
+        self.shell.about_open = false;
+        self.shell.attributes_open = false;
+        self.shell.menu.open_menu = None;
+        self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
+        self.attribute_error = None;
+        self.dialog_feedback = None;
+        self.export.reset();
+        self.import = ImportState::default();
+        self.chart.reset();
+        if let Some(wbs) = self.project.wbs.as_ref() {
+            self.table.reset(wbs);
+        } else {
+            self.table.clear_project();
+        }
+        crate::startup::sync_attribute_editor(false);
+        (self.sync_focus)(self.shell);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum OpenPhase {
     #[default]

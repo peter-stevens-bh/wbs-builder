@@ -307,7 +307,7 @@ impl WorkspaceState {
             && !self.shell.about_open
             && self.shell.menu.open_menu.is_none()
             && self.table.context_menu.is_none()
-            && !self.org_chart_menu.is_open()
+            && !self.chart.menu_is_open()
             && !self.table.is_resizing()
             && !self.table.is_dragging()
             && !self.modal_editor_open()

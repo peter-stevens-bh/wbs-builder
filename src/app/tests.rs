@@ -975,6 +975,17 @@ fn new_prompts_are_cyclic_escapable_and_restore_focus_on_every_exit() {
     );
     assert!(forward.units() >= 1);
     assert!(backward.units() >= 1);
+    // Native prompts keep accepting navigation keys with modifiers.
+    let modified_forward = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Tab),
+        keyboard::Modifiers::CTRL,
+    );
+    let modified_backward = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+        keyboard::Modifiers::SHIFT,
+    );
+    assert!(modified_forward.units() >= 1);
+    assert!(modified_backward.units() >= 1);
     let _ = app.handle_key(
         keyboard::Key::Named(keyboard::key::Named::Escape),
         keyboard::Modifiers::default(),
@@ -2835,12 +2846,12 @@ fn org_chart_click_double_click_and_hold_behaviors() {
         org_chart::Event::CardPressed(source),
     )));
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&source_code));
-    assert!(app.workspace.org_chart_pressed.is_some());
+    assert!(app.workspace.chart.has_pending_hold());
 
     let _ = app.update(Message::View(ViewEvent::Tree(
         org_chart::Event::CardReleased(source),
     )));
-    assert!(app.workspace.org_chart_pressed.is_none());
+    assert!(!app.workspace.chart.has_pending_hold());
     assert!(app.workspace.table.drag_presentation().is_none());
 
     let _ = app.update(Message::View(ViewEvent::Tree(
@@ -2855,7 +2866,7 @@ fn org_chart_click_double_click_and_hold_behaviors() {
     let _ = app.update(Message::View(ViewEvent::Tree(
         org_chart::Event::CardReleased(source),
     )));
-    assert!(app.workspace.org_chart_pressed.is_none());
+    assert!(!app.workspace.chart.has_pending_hold());
 }
 
 #[test]
@@ -2875,13 +2886,14 @@ fn org_chart_double_click_editor_does_not_resume_a_stale_hold() {
             ] {
                 let _ = app.update(crate::view::route_event(ViewEvent::Tree(event)));
             }
-            app.workspace.org_chart_pressed.as_mut().unwrap().1 =
-                std::time::Instant::now() - Duration::from_millis(600);
+            app.workspace
+                .chart
+                .set_press_started(std::time::Instant::now() - Duration::from_millis(600));
             let _ = app.update(crate::view::route_event(ViewEvent::Tree(
                 org_chart::Event::EditPackage(source),
             )));
             assert!(app.workspace.modal_editor_open());
-            assert!(app.workspace.org_chart_pressed.is_none());
+            assert!(!app.workspace.chart.has_pending_hold());
             let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
                 ValueEvent::PackageInput {
                     attribute_id: attribute_id(&app, "Name"),
@@ -2913,7 +2925,7 @@ fn org_chart_double_click_editor_does_not_resume_a_stale_hold() {
             )));
             assert!(!app.workspace.modal_editor_open());
             let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
-            assert!(app.workspace.org_chart_pressed.is_none());
+            assert!(!app.workspace.chart.has_pending_hold());
             assert!(app.workspace.table.drag_presentation().is_none());
             if cancel {
                 assert_eq!(app.workspace.project.wbs, before);
@@ -2946,8 +2958,9 @@ fn org_chart_global_release_and_cursor_exit_cancel_pending_hold() {
         let _ = app.update(crate::view::route_event(ViewEvent::Tree(
             org_chart::Event::CardPressed(source),
         )));
-        app.workspace.org_chart_pressed.as_mut().unwrap().1 =
-            std::time::Instant::now() - Duration::from_millis(600);
+        app.workspace
+            .chart
+            .set_press_started(std::time::Instant::now() - Duration::from_millis(600));
         let release = events::forward_event(
             Event::Mouse(event),
             iced::event::Status::Captured,
@@ -2956,7 +2969,7 @@ fn org_chart_global_release_and_cursor_exit_cancel_pending_hold() {
         .unwrap();
         let _ = app.update(release);
         let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
-        assert!(app.workspace.org_chart_pressed.is_none());
+        assert!(!app.workspace.chart.has_pending_hold());
         assert!(app.workspace.table.drag_presentation().is_none());
     }
 }
@@ -2970,20 +2983,22 @@ fn org_chart_genuine_hold_starts_pointer_move_only_after_threshold() {
     let _ = app.update(crate::view::route_event(ViewEvent::Tree(
         org_chart::Event::CardPressed(source),
     )));
-    app.workspace.org_chart_pressed.as_mut().unwrap().1 =
-        std::time::Instant::now() + Duration::from_secs(60);
+    app.workspace
+        .chart
+        .set_press_started(std::time::Instant::now() + Duration::from_secs(60));
     let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
     assert!(app.workspace.table.drag_presentation().is_none());
-    assert!(app.workspace.org_chart_pressed.is_some());
+    assert!(app.workspace.chart.has_pending_hold());
 
-    app.workspace.org_chart_pressed.as_mut().unwrap().1 =
-        std::time::Instant::now() - Duration::from_millis(600);
+    app.workspace
+        .chart
+        .set_press_started(std::time::Instant::now() - Duration::from_millis(600));
     let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
     let drag = app.workspace.table.drag_presentation().unwrap();
     assert_eq!(drag.source, source);
     assert_eq!(drag.mode, DragMode::Pointer);
     assert_eq!(app.workspace.table.selected.as_ref(), Some(&source_code));
-    assert!(app.workspace.org_chart_pressed.is_none());
+    assert!(!app.workspace.chart.has_pending_hold());
 }
 
 #[test]
@@ -2995,11 +3010,12 @@ fn org_chart_keyboard_edit_cancels_pending_pointer_hold() {
         let _ = app.update(crate::view::route_event(ViewEvent::Tree(
             org_chart::Event::CardPressed(source),
         )));
-        app.workspace.org_chart_pressed.as_mut().unwrap().1 =
-            std::time::Instant::now() - Duration::from_millis(600);
+        app.workspace
+            .chart
+            .set_press_started(std::time::Instant::now() - Duration::from_millis(600));
         let _ = app.handle_key(keyboard::Key::Named(key), keyboard::Modifiers::empty());
         assert!(app.workspace.modal_editor_open());
-        assert!(app.workspace.org_chart_pressed.is_none());
+        assert!(!app.workspace.chart.has_pending_hold());
         let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
             ValueEvent::Cancel,
         )));
@@ -3023,7 +3039,7 @@ fn org_chart_focused_card_activation_starts_keyboard_not_pointer_move() {
         app.workspace.table.drag_presentation().unwrap().mode,
         DragMode::Keyboard
     );
-    assert!(app.workspace.org_chart_pressed.is_none());
+    assert!(!app.workspace.chart.has_pending_hold());
     let _ = app.update(Message::Workspace(workspace::Message::PollOrgChartHold));
     assert_eq!(
         app.workspace.table.drag_presentation().unwrap().mode,
@@ -3613,11 +3629,11 @@ fn selected_row_menu_outcome_routes_to_active_view() {
         match mode {
             ViewMode::Grid => {
                 assert!(app.workspace.table.context_menu.is_some());
-                assert!(!app.workspace.org_chart_menu.is_open());
+                assert!(!app.workspace.chart.menu_is_open());
             }
             ViewMode::Tree => {
                 assert!(app.workspace.table.context_menu.is_none());
-                assert_eq!(app.workspace.org_chart_menu.target(), Some(target_id));
+                assert_eq!(app.workspace.chart.menu_target(), Some(target_id));
             }
         }
     }
