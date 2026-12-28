@@ -100,6 +100,8 @@ mod browser {
             on_handed_off: &wasm_bindgen::JsValue,
             on_error: &wasm_bindgen::JsValue,
         );
+        #[wasm_bindgen(js_name = wbsDownloadMarkdown)]
+        fn download_markdown_bridge(bytes: &js_sys::Uint8Array, name: &str) -> bool;
     }
 
     /// Installs the browser panic hook and keyboard integration.
@@ -422,6 +424,11 @@ mod browser {
         });
     }
 
+    pub(super) fn download_markdown(markdown: String, name: String) -> bool {
+        let bytes = js_sys::Uint8Array::from(markdown.as_bytes());
+        download_markdown_bridge(&bytes, &name)
+    }
+
     pub(super) fn take_native_save_result() -> Option<NativeSaveResult> {
         let result = NATIVE_SAVE_RESULT.with(|result| result.borrow_mut().take());
         if result.is_some() {
@@ -547,6 +554,11 @@ pub(crate) fn handoff_browser_file(
     format: wbs_builder_core::persistence::NativeFileFormat,
 ) {
     browser::handoff_native_file(request, bytes, name, format);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn download_markdown(markdown: String, name: String) -> bool {
+    browser::download_markdown(markdown, name)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

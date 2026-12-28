@@ -6,6 +6,7 @@ const {
   selectNative,
   selectWorkbook,
   handoffBlob,
+  handoffMarkdown,
   saveWithHandle,
   saveWithPicker,
 } = require("./bootstrap.js");
@@ -265,6 +266,38 @@ test("Blob handoff is explicit and leaves persistence verification unclaimed", (
   assert.equal(links[0].download, "plan.yaml");
   assert.deepEqual(result, { outcome: "handed-off" });
   assert(events.some(event => event[0] === "click"));
+  assert(events.some(event => event[0] === "revoke"));
+});
+
+test("Markdown download uses Markdown MIME, the supplied name, and only reports handoff", () => {
+  const events = [];
+  const environment = {
+    Blob: class {
+      constructor(parts, options) {
+        events.push(["blob", [...parts[0]], options.type]);
+      }
+    },
+    URL: {
+      createObjectURL: () => "blob:markdown",
+      revokeObjectURL: url => events.push(["revoke", url]),
+    },
+    document: {
+      createElement: () => ({
+        click() { events.push(["click", this.download]); },
+        remove() {},
+      }),
+    },
+    setTimeout: callback => callback(),
+  };
+  const result = handoffMarkdown(environment, new Uint8Array([35, 32, 88]), "plan.md");
+
+  assert.deepEqual(result, { outcome: "handed-off" });
+  assert.deepEqual(events[0], [
+    "blob",
+    [35, 32, 88],
+    "text/markdown;charset=utf-8",
+  ]);
+  assert(events.some(event => event[0] === "click" && event[1] === "plan.md"));
   assert(events.some(event => event[0] === "revoke"));
 });
 

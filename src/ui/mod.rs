@@ -35,7 +35,7 @@ impl MenuId {
     pub(crate) fn commands(self) -> &'static [CommandId] {
         use CommandId::*;
         match self {
-            Self::File => &[New, Open, Import, Save, SaveAs, Close],
+            Self::File => &[New, Open, Import, Save, SaveAs, Export, Close],
             Self::Edit => &[Undo, Redo, Attributes],
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::View => &[ToggleExpanded, ToggleTree],
@@ -53,6 +53,10 @@ pub(crate) enum CommandId {
     Import,
     Save,
     SaveAs,
+    Export,
+    ExportMarkdown,
+    ExportTree,
+    ExportMermaid,
     Close,
     Undo,
     Redo,
@@ -72,6 +76,10 @@ impl CommandId {
             Self::Import => "Import",
             Self::Save => "Save",
             Self::SaveAs => "Save As",
+            Self::Export => "Export",
+            Self::ExportMarkdown => "Markdown",
+            Self::ExportTree => "Tree",
+            Self::ExportMermaid => "Mermaid",
             Self::Close => "Close",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
@@ -95,6 +103,10 @@ impl CommandId {
             | Self::Open
             | Self::Save
             | Self::SaveAs
+            | Self::Export
+            | Self::ExportMarkdown
+            | Self::ExportTree
+            | Self::ExportMermaid
             | Self::Close => true,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             Self::ToggleExpanded => true,
@@ -112,6 +124,15 @@ pub(crate) enum FocusTarget {
     AddAttribute,
     #[cfg(target_os = "windows")]
     Window(WindowControl),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ExportLevel {
+    #[default]
+    Root,
+    Export,
+    Markdown,
+    Tree,
 }
 
 #[cfg(target_os = "windows")]
@@ -165,6 +186,7 @@ pub(crate) enum Action {
     Tab(bool),
     FocusEntered(bool),
     FocusLeft,
+    ExportBack,
 }
 
 pub(crate) const ATTRIBUTE_EDITOR_INPUT_ID: &str = "attribute-editor";

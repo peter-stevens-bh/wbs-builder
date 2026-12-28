@@ -1039,6 +1039,7 @@ fn file_close_empty_clean_dirty_cancel_and_discard_routes_are_complete() {
             CommandId::Import,
             CommandId::Save,
             CommandId::SaveAs,
+            CommandId::Export,
             CommandId::Close,
         ]
     );
@@ -2255,6 +2256,140 @@ fn attribute_app() -> App {
     .to_vec()));
     assert!(app.workspace.project.wbs.is_some());
     app
+}
+
+fn begin_mermaid_export(app: &mut App) -> iced::Task<Message> {
+    let mut task = iced::Task::none();
+    for action in [
+        Action::Toggle(MenuId::File),
+        Action::Execute(CommandId::Export),
+        Action::Execute(CommandId::ExportMarkdown),
+        Action::Execute(CommandId::ExportTree),
+        Action::Execute(CommandId::ExportMermaid),
+    ] {
+        task = app.update(Message::View(ViewEvent::Action(action)));
+    }
+    task
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn mermaid_export_commits_valid_draft_and_preserves_project_file_state() {
+    use crate::app::workspace::mermaid_export::Completion;
+    use std::path::PathBuf;
+    use wbs_builder_core::persistence::NativeFileFormat;
+
+    for mode in [ViewMode::Grid, ViewMode::Tree] {
+        let mut app = row_insertion_app();
+        app.workspace.shell.view_mode = mode;
+        let code = HierarchyCode::parse("1.1").unwrap();
+        app.workspace.table.selected = Some(code.clone());
+        let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+            package_id: package_id(&app, &code),
+            attribute_id: attribute_id(&app, "Name"),
+        })));
+        let _ = app.update(Message::View(ViewEvent::ValueEditor(
+            ValueEvent::AttributeInput("Good".into()),
+        )));
+        let association = crate::app::workspace::native_file::FileAssociation::native(
+            PathBuf::from("project.json"),
+            NativeFileFormat::Json,
+        );
+        app.workspace
+            .native_file
+            .associate_for_test(PathBuf::from("project.json"), NativeFileFormat::Json);
+        let was_dirty = app.workspace.native_file.dirty();
+
+        let _ = begin_mermaid_export(&mut app);
+
+        assert!(app.workspace.value_editor.draft.is_none());
+        assert_eq!(
+            app.workspace
+                .project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&code, "Name"),
+            Some("Good")
+        );
+        assert!(app.workspace.mermaid_export.active_request.is_some());
+        assert_eq!(app.workspace.native_file.association(), Some(&association));
+        assert_eq!(app.workspace.native_file.dirty(), was_dirty);
+        assert!(app.workspace.project.can_undo());
+
+        let request = app.workspace.mermaid_export.active_request.unwrap();
+        let project = app.workspace.project.wbs.clone();
+        let _ = app.update(Message::Workspace(
+            workspace::Message::MermaidExportCompleted(request, Ok(Completion::Saved)),
+        ));
+        assert_eq!(app.workspace.project.wbs, project);
+        assert_eq!(app.workspace.native_file.association(), Some(&association));
+        assert_eq!(app.workspace.native_file.dirty(), was_dirty);
+        assert_eq!(
+            app.workspace.export_feedback.as_deref(),
+            Some("Mermaid Markdown exported.")
+        );
+    }
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn invalid_inline_edit_blocks_mermaid_export_and_preserves_the_draft() {
+    let mut app = row_insertion_app();
+    let code = HierarchyCode::parse("1.1").unwrap();
+    app.workspace.table.selected = Some(code.clone());
+    let _ = app.update(Message::View(ViewEvent::Table(TableEvent::EditAttribute {
+        package_id: package_id(&app, &code),
+        attribute_id: attribute_id(&app, "Name"),
+    })));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("longer than six characters".into()),
+    )));
+
+    let focus = begin_mermaid_export(&mut app);
+
+    assert!(app.workspace.mermaid_export.active_request.is_none());
+    assert!(focus.units() >= 1);
+    assert_eq!(
+        app.workspace
+            .value_editor
+            .draft
+            .as_ref()
+            .map(|draft| draft.value.as_str()),
+        Some("longer than six characters")
+    );
+    assert!(app.workspace.attribute_error.is_some());
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn mermaid_export_cancel_error_and_stale_results_do_not_mutate_project_state() {
+    use crate::app::workspace::mermaid_export::Completion;
+
+    for (completion, expected) in [
+        (Ok(Completion::Cancelled), "Export cancelled."),
+        (
+            Err("disk full".to_owned()),
+            "Mermaid export failed: disk full",
+        ),
+    ] {
+        let mut app = attribute_app();
+        let project = app.workspace.project.wbs.clone();
+        let dirty = app.workspace.native_file.dirty();
+        let _ = begin_mermaid_export(&mut app);
+        let request = app.workspace.mermaid_export.active_request.unwrap();
+        let _ = app.update(Message::Workspace(
+            workspace::Message::MermaidExportCompleted(request + 1, Ok(Completion::Saved)),
+        ));
+        assert_eq!(app.workspace.mermaid_export.active_request, Some(request));
+        let _ = app.update(Message::Workspace(
+            workspace::Message::MermaidExportCompleted(request, completion),
+        ));
+        assert_eq!(app.workspace.project.wbs, project);
+        assert_eq!(app.workspace.native_file.dirty(), dirty);
+        assert_eq!(app.workspace.native_file.association(), None);
+        assert_eq!(app.workspace.export_feedback.as_deref(), Some(expected));
+    }
 }
 
 fn row_insertion_app() -> App {

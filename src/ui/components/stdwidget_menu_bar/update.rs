@@ -3,7 +3,7 @@
 use super::{Message, Outcome, State};
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::{Action, CommandId, FocusTarget, MenuId, ShellState, ViewMode};
+use crate::ui::{Action, CommandId, ExportLevel, FocusTarget, MenuId, ShellState, ViewMode};
 use iced::keyboard;
 
 /// Defines menu state updates and keyboard interpretation.
@@ -80,7 +80,20 @@ impl MenuBar for State {
         use keyboard::{Key, key::Named};
         let action = match key.as_ref() {
             Key::Named(Named::Tab) => Action::Tab(modifiers.shift()),
+            Key::Named(Named::ArrowLeft) if self.export_level != ExportLevel::Root => {
+                Action::ExportBack
+            }
             Key::Named(Named::ArrowLeft) => Action::MoveMenu(true),
+            Key::Named(Named::ArrowRight)
+                if matches!(
+                    self.focused_target,
+                    Some(FocusTarget::Command(
+                        CommandId::Export | CommandId::ExportMarkdown | CommandId::ExportTree
+                    ))
+                ) =>
+            {
+                Action::Activate
+            }
             Key::Named(Named::ArrowRight) => Action::MoveMenu(false),
             Key::Named(Named::ArrowUp) => Action::MoveCommand(true),
             Key::Named(Named::ArrowDown) => Action::MoveCommand(false),
@@ -117,6 +130,7 @@ fn reduce_state(state: &mut State, context: &mut Context<'_>, action: Action) {
         Action::Toggle(menu) => toggle_menu(state, menu),
         Action::MoveMenu(reverse) => move_menu(state, reverse),
         Action::MoveCommand(reverse) => move_command(state, reverse),
+        Action::ExportBack => export_back(state),
         Action::Activate => match state.focused_target {
             Some(FocusTarget::Menu(menu)) => reduce_state(state, context, Action::Toggle(menu)),
             Some(FocusTarget::Command(command)) => {
@@ -133,6 +147,7 @@ fn reduce_state(state: &mut State, context: &mut Context<'_>, action: Action) {
         Action::Tab(reverse) => tab(state, context, reverse),
         Action::FocusEntered(reverse) => {
             state.open_menu = None;
+            state.export_level = ExportLevel::Root;
             state.focused_target = Some(FocusTarget::Menu(if reverse {
                 MenuId::Help
             } else {
@@ -141,6 +156,7 @@ fn reduce_state(state: &mut State, context: &mut Context<'_>, action: Action) {
         }
         Action::FocusLeft => {
             state.open_menu = None;
+            state.export_level = ExportLevel::Root;
             state.focused_target = None;
         }
         Action::CloseAbout | Action::CloseAttributes => {}
@@ -187,6 +203,7 @@ fn toggle_menu(state: &mut State, menu: MenuId) {
     if state.open_menu == Some(menu) {
         close_menu(state);
     } else {
+        state.export_level = ExportLevel::Root;
         state.open_menu = Some(menu);
         state.focused_target = Some(first_menu_target(menu));
     }
@@ -196,6 +213,7 @@ fn move_menu(state: &mut State, reverse: bool) {
     let current = active_menu(state).unwrap_or(MenuId::File);
     let next = MenuId::ALL[step(current.index(), 4, reverse)];
     if state.open_menu.is_some() {
+        state.export_level = ExportLevel::Root;
         state.open_menu = Some(next);
         state.focused_target = Some(first_menu_target(next));
     } else {
@@ -205,7 +223,18 @@ fn move_menu(state: &mut State, reverse: bool) {
 
 fn move_command(state: &mut State, reverse: bool) {
     if let Some(menu) = state.open_menu {
-        let commands = menu.commands();
+        let submenu;
+        let commands = if menu == MenuId::File {
+            submenu = match state.export_level {
+                ExportLevel::Root => menu.commands().to_vec(),
+                ExportLevel::Export => vec![CommandId::ExportMarkdown],
+                ExportLevel::Markdown => vec![CommandId::ExportTree],
+                ExportLevel::Tree => vec![CommandId::ExportMermaid],
+            };
+            submenu.as_slice()
+        } else {
+            menu.commands()
+        };
         if commands.is_empty() {
             return;
         }
@@ -223,7 +252,27 @@ fn move_command(state: &mut State, reverse: bool) {
 }
 
 fn execute_command(state: &mut State, context: &mut Context<'_>, command: CommandId) {
-    if command == CommandId::Attributes && state.open_menu == Some(MenuId::Edit) {
+    if command == CommandId::Export && state.open_menu == Some(MenuId::File) {
+        state.export_level = ExportLevel::Export;
+        state.focused_target = Some(FocusTarget::Command(CommandId::ExportMarkdown));
+    } else if command == CommandId::ExportMarkdown
+        && state.open_menu == Some(MenuId::File)
+        && state.export_level == ExportLevel::Export
+    {
+        state.export_level = ExportLevel::Markdown;
+        state.focused_target = Some(FocusTarget::Command(CommandId::ExportTree));
+    } else if command == CommandId::ExportTree
+        && state.open_menu == Some(MenuId::File)
+        && state.export_level == ExportLevel::Markdown
+    {
+        state.export_level = ExportLevel::Tree;
+        state.focused_target = Some(FocusTarget::Command(CommandId::ExportMermaid));
+    } else if command == CommandId::ExportMermaid
+        && state.open_menu == Some(MenuId::File)
+        && state.export_level == ExportLevel::Tree
+    {
+        close_menu(state);
+    } else if command == CommandId::Attributes && state.open_menu == Some(MenuId::Edit) {
         state.open_menu = None;
         *context.attributes_open = true;
         state.focused_target = Some(FocusTarget::AttributesClose);
@@ -263,6 +312,7 @@ fn tab(state: &mut State, _context: &mut Context<'_>, reverse: bool) {
     }
     let menu = active_menu(state);
     state.open_menu = None;
+    state.export_level = ExportLevel::Root;
     state.focused_target = menu.and_then(|menu| {
         let next = if reverse {
             menu.index().checked_sub(1)
@@ -325,7 +375,26 @@ pub(crate) fn tab_exits(state: ShellState, reverse: bool) -> bool {
 
 fn close_menu(state: &mut State) {
     if let Some(menu) = state.open_menu.take() {
+        state.export_level = ExportLevel::Root;
         state.focused_target = Some(FocusTarget::Menu(menu));
+    }
+}
+
+fn export_back(state: &mut State) {
+    match state.export_level {
+        ExportLevel::Root => {}
+        ExportLevel::Export => {
+            state.export_level = ExportLevel::Root;
+            state.focused_target = Some(FocusTarget::Command(CommandId::Export));
+        }
+        ExportLevel::Markdown => {
+            state.export_level = ExportLevel::Export;
+            state.focused_target = Some(FocusTarget::Command(CommandId::ExportMarkdown));
+        }
+        ExportLevel::Tree => {
+            state.export_level = ExportLevel::Markdown;
+            state.focused_target = Some(FocusTarget::Command(CommandId::ExportTree));
+        }
     }
 }
 
@@ -354,6 +423,48 @@ mod tests {
                 .key_action(&Key::Named(Named::ArrowDown), Modifiers::CTRL)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn export_submenu_supports_forward_activation_and_back_navigation() {
+        let mut shell = ShellState::default();
+        reduce(&mut shell, Action::Toggle(MenuId::File));
+        reduce(&mut shell, Action::Execute(CommandId::Export));
+        assert_eq!(shell.menu.export_level, ExportLevel::Export);
+        assert_eq!(
+            shell.menu.focused_target,
+            Some(FocusTarget::Command(CommandId::ExportMarkdown))
+        );
+        reduce(&mut shell, Action::Execute(CommandId::ExportMarkdown));
+        assert_eq!(shell.menu.export_level, ExportLevel::Markdown);
+        assert_eq!(
+            shell.menu.focused_target,
+            Some(FocusTarget::Command(CommandId::ExportTree))
+        );
+        reduce(&mut shell, Action::Execute(CommandId::ExportTree));
+        assert_eq!(shell.menu.export_level, ExportLevel::Tree);
+        assert_eq!(
+            shell.menu.focused_target,
+            Some(FocusTarget::Command(CommandId::ExportMermaid))
+        );
+        reduce(&mut shell, Action::ExportBack);
+        assert_eq!(shell.menu.export_level, ExportLevel::Markdown);
+        reduce(&mut shell, Action::Execute(CommandId::ExportTree));
+        reduce(&mut shell, Action::Execute(CommandId::ExportMermaid));
+        assert_eq!(shell.menu.open_menu, None);
+        assert_eq!(shell.menu.export_level, ExportLevel::Root);
+    }
+
+    #[test]
+    fn leaving_the_menu_clears_the_export_submenu_path() {
+        let mut shell = ShellState::default();
+        reduce(&mut shell, Action::Toggle(MenuId::File));
+        reduce(&mut shell, Action::Execute(CommandId::Export));
+        reduce(&mut shell, Action::Tab(false));
+        assert_eq!(shell.menu.open_menu, None);
+        assert_eq!(shell.menu.export_level, ExportLevel::Root);
+        reduce(&mut shell, Action::Toggle(MenuId::File));
+        assert_eq!(shell.menu.export_level, ExportLevel::Root);
     }
 
     #[cfg(target_os = "windows")]

@@ -227,12 +227,26 @@ fn window_control(
 }
 
 fn menu_panel(state: ViewState, menu: MenuId, can_undo: bool) -> Element<'static, Event> {
-    let commands = menu
-        .commands()
+    let commands: Vec<_> = if menu == MenuId::File {
+        match state.menu.export_level {
+            crate::ui::ExportLevel::Root => menu.commands().to_vec(),
+            crate::ui::ExportLevel::Export => vec![CommandId::ExportMarkdown],
+            crate::ui::ExportLevel::Markdown => vec![CommandId::ExportTree],
+            crate::ui::ExportLevel::Tree => vec![CommandId::ExportMermaid],
+        }
+    } else {
+        menu.commands().to_vec()
+    };
+    let commands = commands
         .iter()
         .fold(column![].spacing(4), |items, &command| {
             let focused = state.menu.focused_target == Some(FocusTarget::Command(command));
-            let status = command_status(command, state);
+            let available = command_available(command, can_undo, state.has_wbs);
+            let status = if command == CommandId::Export && !state.has_wbs {
+                "Unavailable"
+            } else {
+                command_status(command, state)
+            };
             let status_text = text(status).size(12);
             let status_text = if status == CHECKMARK {
                 status_text.font(Font::with_name("Iced-Icons"))
@@ -251,13 +265,36 @@ fn menu_panel(state: ViewState, menu: MenuId, can_undo: bool) -> Element<'static
                     .width(Fill)
                     .padding([10, 12])
                     .style(move |_, status| control_style(status, focused, false))
-                    .on_press_maybe(
-                        (command.enabled() && (command != CommandId::Undo || can_undo))
-                            .then_some(Event::Action(Action::Execute(command))),
-                    ),
+                    .on_press_maybe(available.then_some(Event::Action(Action::Execute(command)))),
             )
         });
+    let commands =
+        if state.menu.export_level == crate::ui::ExportLevel::Root || menu != MenuId::File {
+            commands
+        } else {
+            let parent = match state.menu.export_level {
+                crate::ui::ExportLevel::Root => "",
+                crate::ui::ExportLevel::Export => "Export",
+                crate::ui::ExportLevel::Markdown => "Markdown",
+                crate::ui::ExportLevel::Tree => "Tree",
+            };
+            column![
+                button(text(format!("‹ {parent}")).size(12))
+                    .width(Fill)
+                    .padding([6, 10])
+                    .style(|_, status| control_style(status, false, false))
+                    .on_press(Event::Action(Action::ExportBack)),
+                commands
+            ]
+            .spacing(4)
+        };
     opaque(container(commands).padding(8).width(208).style(panel_style))
+}
+
+fn command_available(command: CommandId, can_undo: bool, has_wbs: bool) -> bool {
+    command.enabled()
+        && (command != CommandId::Undo || can_undo)
+        && (command != CommandId::Export || has_wbs)
 }
 
 /// Returns the status indicator displayed beside a menu command.
@@ -277,12 +314,19 @@ pub(crate) fn command_status(command: CommandId, _state: ViewState) -> &'static 
 
 #[cfg(test)]
 mod tests {
-    use super::overlay_top;
+    use super::{command_available, overlay_top};
+    use crate::ui::CommandId;
 
     #[test]
     fn menu_overlay_top_includes_the_preceding_row_height() {
         assert_eq!(overlay_top(64.0, 0.0), 64.0);
         assert_eq!(overlay_top(64.0, 24.0), 88.0);
         assert_eq!(overlay_top(40.0, 24.0), 64.0);
+    }
+
+    #[test]
+    fn mermaid_export_is_available_only_for_existing_projects() {
+        assert!(!command_available(CommandId::Export, false, false));
+        assert!(command_available(CommandId::Export, false, true));
     }
 }

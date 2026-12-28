@@ -3,6 +3,8 @@
 mod chart;
 mod definitions_editor;
 pub(super) mod import;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod mermaid_export;
 mod movement;
 pub(crate) mod native_file;
 mod table;
@@ -42,6 +44,8 @@ pub(crate) enum Message {
     PollImport,
     NativeFile(native_file::Event),
     PollNativeFile,
+    #[cfg(not(target_arch = "wasm32"))]
+    MermaidExportCompleted(u64, Result<mermaid_export::Completion, String>),
 }
 
 pub(super) enum ActionOutcome {
@@ -68,6 +72,9 @@ pub(crate) struct WorkspaceState {
     pub(super) definition_opener: Option<DefinitionOpener>,
     pub(crate) import: ImportState,
     pub(crate) native_file: native_file::State,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) mermaid_export: MermaidExportState,
+    pub(crate) export_feedback: Option<String>,
     pub(crate) value_editor: stdwidget_value_editor::State,
     pub(crate) attribute_error: Option<String>,
     pub(crate) dialog_feedback: Option<&'static str>,
@@ -75,6 +82,13 @@ pub(crate) struct WorkspaceState {
     pub(crate) org_chart_hovered: Option<crate::model::WorkPackageId>,
     pub(crate) org_chart_pressed: Option<(crate::model::WorkPackageId, Instant)>,
     pub(crate) org_chart_menu: org_chart::ChartMenuState,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+pub(crate) struct MermaidExportState {
+    next_request: u64,
+    pub(crate) active_request: Option<u64>,
 }
 
 /// Defines workspace routing, project coordination, and undo behavior.
@@ -119,6 +133,9 @@ impl WorkspaceState {
             definition_opener: None,
             import: ImportState::default(),
             native_file: native_file::State::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            mermaid_export: MermaidExportState::default(),
+            export_feedback: None,
             value_editor: stdwidget_value_editor::State::default(),
             attribute_error: None,
             dialog_feedback: None,
@@ -126,6 +143,17 @@ impl WorkspaceState {
             org_chart_hovered: None,
             org_chart_pressed: None,
             org_chart_menu: org_chart::ChartMenuState::default(),
+        }
+    }
+
+    fn mermaid_export_running(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.mermaid_export.active_request.is_some()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
         }
     }
 
@@ -142,6 +170,9 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> ActionOutcome {
+        if self.mermaid_export_running() {
+            return ActionOutcome::Handled(Task::none());
+        }
         if let Some(prompt) = self.native_file.new_prompt() {
             use keyboard::key::Named;
             let task = match key.as_ref() {
@@ -380,6 +411,7 @@ impl WorkspaceState {
     pub(super) fn handle_view_action(&mut self, action: Action) -> ActionOutcome {
         if self.native_file.is_active()
             || self.native_file.error().is_some()
+            || self.mermaid_export_running()
             || self.modal_editor_open()
         {
             ActionOutcome::Handled(Task::none())
@@ -407,6 +439,9 @@ impl WorkspaceState {
         if self.native_file.is_active() {
             return ActionOutcome::Handled(Task::none());
         }
+        if self.mermaid_export_running() {
+            return ActionOutcome::Handled(Task::none());
+        }
         if action == Action::FocusLeft {
             self.table.stop_resize();
         }
@@ -424,6 +459,15 @@ impl WorkspaceState {
         } else {
             action
         };
+        if action == Action::Execute(CommandId::ExportMermaid)
+            && self.shell.menu.open_menu == Some(MenuId::File)
+            && self.shell.menu.export_level == crate::ui::ExportLevel::Tree
+        {
+            return ActionOutcome::Handled(self.start_mermaid_export());
+        }
+        if action == Action::Execute(CommandId::Export) && self.project.wbs.is_none() {
+            return ActionOutcome::Handled(Task::none());
+        }
         let mut pending = Task::none();
         if action == Action::Execute(CommandId::Attributes)
             && self.shell.menu.open_menu == Some(MenuId::Edit)
@@ -656,6 +700,7 @@ impl WorkspaceState {
         self.value_editor = stdwidget_value_editor::State::default();
         self.attribute_error = None;
         self.dialog_feedback = None;
+        self.export_feedback = None;
         self.org_chart_menu.reset();
         self.org_chart_hovered = None;
         self.org_chart_pressed = None;
@@ -711,6 +756,7 @@ impl WorkspaceState {
         self.value_editor = stdwidget_value_editor::State::default();
         self.attribute_error = None;
         self.dialog_feedback = None;
+        self.export_feedback = None;
         self.table.clear_project();
         self.org_chart_menu.reset();
         self.org_chart_hovered = None;
@@ -874,6 +920,70 @@ impl WorkspaceState {
         iced::widget::operation::focus(crate::ui::components::stdwidget_menu_bar::FILE_MENU_ID)
     }
 
+    fn start_mermaid_export(&mut self) -> Task<Message> {
+        self.shell
+            .apply_menu_action(Action::Execute(CommandId::ExportMermaid));
+        (self.sync_focus)(self.shell);
+        self.export_feedback = None;
+
+        if self.value_editor.draft.is_some() && !self.commit_attribute() {
+            return iced::widget::operation::focus(crate::ui::ATTRIBUTE_EDITOR_INPUT_ID);
+        }
+        let Some(wbs) = self.project.wbs.as_ref() else {
+            return Task::none();
+        };
+        let markdown = crate::view::mermaid::serialize(wbs);
+        let suggested_name = self
+            .native_file
+            .associated_display_name()
+            .map(|name| format!("{name}.md"))
+            .unwrap_or_else(|| "work-breakdown-structure.md".to_owned());
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.export_feedback = Some(
+                if crate::startup::download_markdown(markdown, suggested_name) {
+                    "Markdown download handed to the browser; saving is not verified.".to_owned()
+                } else {
+                    "Markdown download could not be started.".to_owned()
+                },
+            );
+            Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.mermaid_export.next_request = self
+                .mermaid_export
+                .next_request
+                .checked_add(1)
+                .expect("Mermaid export request counter exhausted");
+            let request = self.mermaid_export.next_request;
+            self.mermaid_export.active_request = Some(request);
+            Task::perform(
+                mermaid_export::save_as(markdown, suggested_name),
+                move |result| Message::MermaidExportCompleted(request, result),
+            )
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn complete_mermaid_export(
+        &mut self,
+        request: u64,
+        result: Result<mermaid_export::Completion, String>,
+    ) {
+        if self.mermaid_export.active_request != Some(request) {
+            eprintln!("Ignoring stale Mermaid export completion {request}.");
+            return;
+        }
+        self.mermaid_export.active_request = None;
+        self.export_feedback = Some(match result {
+            Ok(mermaid_export::Completion::Saved) => "Mermaid Markdown exported.".to_owned(),
+            Ok(mermaid_export::Completion::Cancelled) => "Export cancelled.".to_owned(),
+            Err(error) => format!("Mermaid export failed: {error}"),
+        });
+    }
+
     fn complete_native_decode(
         &mut self,
         request: u64,
@@ -921,6 +1031,7 @@ impl WorkspaceState {
         self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
         self.attribute_error = None;
         self.dialog_feedback = None;
+        self.export_feedback = None;
         self.import = ImportState::default();
         self.org_chart_menu.reset();
         self.org_chart_hovered = None;
@@ -976,6 +1087,14 @@ impl Workspace for WorkspaceState {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.mermaid_export_running()
+                && !matches!(message, Message::MermaidExportCompleted(_, _))
+            {
+                return Task::none();
+            }
+        }
         if self.table.is_dragging()
             && !matches!(
                 &message,
@@ -1353,6 +1472,11 @@ impl Workspace for WorkspaceState {
                     crate::ui::components::stdwidget_menu_bar::FILE_MENU_ID,
                 )
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::MermaidExportCompleted(request, result) => {
+                self.complete_mermaid_export(request, result);
+                Task::none()
+            }
             Message::PollNativeFile => {
                 if let Some((request, result)) = crate::startup::take_native_file_result() {
                     self.update(Message::NativeFile(native_file::Event::PickerCompleted(
@@ -1387,6 +1511,7 @@ impl Workspace for WorkspaceState {
             && !self.shell.attributes_open
             && !self.shell.about_open
             && !self.modal_editor_open()
+            && !self.mermaid_export_running()
     }
 
     fn apply_definitions(

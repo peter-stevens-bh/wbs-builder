@@ -25,7 +25,7 @@ Score each dimension 0, 1, or 2:
 
 - **0-3: Lightweight** when a matching repository skill directly covers the
   work, one independently testable step is clear, and no material decision or
-  hard-escalation trigger remains.
+  hard-escalation trigger remains, or when user explicitly requests lightweight handling.
 - **4-10: Full Spec Kit.**
 - Standardized implementation with a score of 4-10 still uses the matching skill,
   but only inside the full Spec Kit route.
@@ -64,7 +64,7 @@ Direct skill coverage means the skill:
 
 ## Hard escalation
 
-Always use full Spec Kit for:
+SpecKit is only used after approval by the user for:
 
 - new domain models, persistence, schema, or compatibility migrations;
 - authentication, authorization, privacy, policy, compliance, or security;

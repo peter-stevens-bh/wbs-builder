@@ -29,6 +29,7 @@ pub(crate) mod dirty_close;
 pub(crate) mod dirty_new;
 pub(crate) mod dirty_open;
 pub(crate) mod file_error;
+pub(crate) mod mermaid;
 pub(crate) mod org_chart;
 
 #[derive(Debug, Clone)]
@@ -132,8 +133,10 @@ fn shell(
     };
     #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]
     let bar_height = ORIGINAL_BAR_HEIGHT;
+    let mut menu_state: stdwidget_menu_bar::ViewState = state.into();
+    menu_state.has_wbs = wbs.is_some();
     let menu = stdwidget_menu_bar::MenuBarView {
-        state: state.into(),
+        state: menu_state,
         menu_width,
         bar_height,
         overlay_offset: document_name_overlay_offset(document_name.as_deref()),
@@ -211,10 +214,12 @@ fn shell(
     if let Some(document_name) = document_name {
         shell_content = shell_content.push(document_name_row(document_name));
     }
-    shell_content = shell_content
-        .push(bar)
-        .push(workspace_content)
-        .push(footer(workspace.dialog_feedback));
+    shell_content = shell_content.push(bar).push(workspace_content).push(footer(
+        workspace
+            .export_feedback
+            .clone()
+            .or_else(|| workspace.dialog_feedback.map(str::to_owned)),
+    ));
     let base = container(shell_content)
         .width(Fill)
         .height(Fill)
@@ -364,13 +369,17 @@ where
     .into()
 }
 
-fn footer(feedback: Option<&'static str>) -> Element<'static, Event> {
+fn footer(feedback: Option<String>) -> Element<'static, Event> {
+    let status = feedback.unwrap_or_else(|| "A space to build your next plan".to_owned());
+    let status_color = if status.contains("failed") || status.contains("could not") {
+        Style::ERROR
+    } else {
+        Style::MUTED
+    };
     container(row![
         text("Foundation").size(12).color(Style::MUTED),
         Space::new().width(Fill),
-        text(feedback.unwrap_or("A space to build your next plan"))
-            .size(12)
-            .color(Style::MUTED),
+        text(status).size(12).color(status_color),
     ])
     .padding([12, 24])
     .width(Fill)

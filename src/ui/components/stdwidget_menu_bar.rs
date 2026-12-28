@@ -2,7 +2,7 @@
 
 #[cfg(target_os = "windows")]
 use crate::ui::WindowControl;
-use crate::ui::{Action, FocusTarget, MenuId, ShellState, ViewMode};
+use crate::ui::{Action, ExportLevel, FocusTarget, MenuId, ShellState, ViewMode};
 
 mod update;
 mod view;
@@ -19,6 +19,7 @@ pub(crate) use view::{EDIT_MENU_ID, FILE_MENU_ID};
 pub(crate) struct State {
     pub(crate) open_menu: Option<MenuId>,
     pub(crate) focused_target: Option<FocusTarget>,
+    pub(crate) export_level: ExportLevel,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +43,7 @@ pub(crate) enum Outcome {
 pub(crate) struct ViewState {
     pub(crate) menu: State,
     pub(crate) view_mode: ViewMode,
+    pub(crate) has_wbs: bool,
     pub(crate) expanded: bool,
 }
 
@@ -50,6 +52,7 @@ impl From<ShellState> for ViewState {
         Self {
             menu: shell.menu,
             view_mode: shell.view_mode,
+            has_wbs: false,
             #[cfg(any(target_os = "windows", target_arch = "wasm32"))]
             expanded: shell.expanded,
             #[cfg(not(any(target_os = "windows", target_arch = "wasm32")))]

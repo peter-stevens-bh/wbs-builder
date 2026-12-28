@@ -5,7 +5,8 @@ pub(crate) mod context_menu;
 pub(crate) use context_menu::{ChartContextMenu, ChartMenuState, ContextMenuEvent};
 
 use crate::model::{
-    AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData, WorkPackageId,
+    AttributeDefinition, AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
+    WorkPackageId,
 };
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::style::Style;
@@ -188,19 +189,12 @@ fn content(
     for (from, to) in chart.connectors {
         drawing = drawing.push(connector(from, to));
     }
-    let first = first_visible(wbs);
-    let first_kind = wbs
-        .definitions()
-        .as_slice()
-        .iter()
-        .find(|definition| Some(definition.id) == first)
-        .map(|definition| &definition.kind);
+    let first = first_visible_definition(wbs);
     for node in chart.nodes {
         drawing = drawing.push(chart_node(
             wbs,
             node,
             first,
-            first_kind,
             drag,
             selected.as_ref(),
             hovered,
@@ -209,12 +203,13 @@ fn content(
     drawing.into()
 }
 
-fn first_visible(wbs: &WorkBreakdownStructure) -> Option<AttributeId> {
+pub(super) fn first_visible_definition(
+    wbs: &WorkBreakdownStructure,
+) -> Option<&AttributeDefinition> {
     wbs.definitions()
         .as_slice()
         .iter()
         .find(|definition| definition.visible)
-        .map(|definition| definition.id)
 }
 
 fn connector(from: Point, to: Point) -> Element<'static, Event> {
@@ -230,13 +225,12 @@ fn connector(from: Point, to: Point) -> Element<'static, Event> {
 fn chart_node<Renderer: TextRenderer + 'static>(
     wbs: &WorkBreakdownStructure,
     node: ChartNode,
-    first: Option<AttributeId>,
-    kind: Option<&crate::model::AttributeType>,
+    first: Option<&AttributeDefinition>,
     drag: Option<crate::ui::components::stdwidget_wbs_table::DragPresentation>,
     selected: Option<&HierarchyCode>,
     hovered: Option<WorkPackageId>,
 ) -> Element<'static, Event, Theme, Renderer> {
-    let label = package_label(&node.package, first, kind);
+    let label = package_label(&node.package, first);
     let code = container(
         text(node.package.hierarchy_code.to_string())
             .size(12)
@@ -354,20 +348,26 @@ pub(crate) fn chart_card_scope_id(id: WorkPackageId) -> String {
 
 fn package_label<Renderer: TextRenderer + 'static>(
     package: &WorkPackageData,
-    first: Option<AttributeId>,
-    kind: Option<&crate::model::AttributeType>,
+    first: Option<&AttributeDefinition>,
 ) -> Element<'static, Event, Theme, Renderer> {
-    let value = package_label_text(package, first);
-    let label = match kind {
-        Some(kind) => crate::ui::number_locale::display(kind, value)
-            .unwrap_or_else(|error| format!("Display error: {error}")),
-        None => value.to_owned(),
-    };
+    let label = format_package_value(package, first);
     container(text(label).size(14).color(Style::INK))
         .center_x(Fill)
         .center_y(Fill)
         .clip(true)
         .into()
+}
+
+pub(super) fn format_package_value(
+    package: &WorkPackageData,
+    first: Option<&AttributeDefinition>,
+) -> String {
+    let value = package_label_text(package, first.map(|definition| definition.id));
+    match first {
+        Some(definition) => crate::ui::number_locale::display(&definition.kind, value)
+            .unwrap_or_else(|error| format!("Display error: {error}")),
+        None => String::new(),
+    }
 }
 
 fn package_label_text(package: &WorkPackageData, first: Option<AttributeId>) -> &str {
@@ -493,13 +493,19 @@ mod tests {
         definitions.set_visible(0, false).unwrap();
         wbs.apply_definitions(definitions.clone()).unwrap();
         assert_eq!(
-            package_label_text(&wbs.root().content, first_visible(&wbs)),
+            package_label_text(
+                &wbs.root().content,
+                first_visible_definition(&wbs).map(|definition| definition.id)
+            ),
             "Details"
         );
         definitions.set_visible(1, false).unwrap();
         wbs.apply_definitions(definitions).unwrap();
         assert_eq!(
-            package_label_text(&wbs.root().content, first_visible(&wbs)),
+            package_label_text(
+                &wbs.root().content,
+                first_visible_definition(&wbs).map(|definition| definition.id)
+            ),
             ""
         );
     }
@@ -544,7 +550,7 @@ mod tests {
         let id = node.package.id();
         let cursor = mouse::Cursor::Available(node.bounds.center());
         let mut card: Element<'_, Event, Theme, ()> =
-            chart_node(&wbs, node, None, None, None, None, None);
+            chart_node(&wbs, node, None, None, None, None);
         let mut tree = Tree::new(&card);
         let layout = card.as_widget_mut().layout(
             &mut tree,
@@ -643,7 +649,7 @@ mod tests {
             let expected = node.bounds;
             let id = Id::from(chart_card_scope_id(node.package.id()));
             let mut card: Element<'_, Event, Theme, ()> =
-                chart_node(&wbs, node, None, None, None, None, None);
+                chart_node(&wbs, node, None, None, None, None);
             let mut tree = Tree::new(&card);
             let layout = card.as_widget_mut().layout(
                 &mut tree,

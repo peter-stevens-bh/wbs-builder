@@ -169,7 +169,15 @@
   }
 
   function handoffBlob(environment, bytes, filename, format) {
-    const blob = new environment.Blob([bytes], { type: mimeForFormat(format) });
+    return handoffDownload(environment, bytes, filename, mimeForFormat(format));
+  }
+
+  function handoffMarkdown(environment, bytes, filename) {
+    return handoffDownload(environment, bytes, filename, "text/markdown;charset=utf-8");
+  }
+
+  function handoffDownload(environment, bytes, filename, mimeType) {
+    const blob = new environment.Blob([bytes], { type: mimeType });
     const url = environment.URL.createObjectURL(blob);
     const link = environment.document.createElement("a");
     link.href = url;
@@ -192,6 +200,7 @@
       selectNative,
       selectWorkbook,
       handoffBlob,
+      handoffMarkdown,
       saveWithHandle,
       saveWithPicker,
       fileSystemAccessAvailable,
@@ -256,6 +265,15 @@
       onHandedOff();
     } catch (error) {
       onError(error && error.message ? error.message : "The download could not be started.");
+    }
+  };
+  window.wbsDownloadMarkdown = (bytes, name) => {
+    try {
+      handoffMarkdown(window, bytes, name);
+      return true;
+    } catch (error) {
+      console.error("WBS Builder: Markdown download could not be started.", error);
+      return false;
     }
   };
 
