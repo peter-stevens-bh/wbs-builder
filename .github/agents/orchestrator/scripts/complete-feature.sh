@@ -98,6 +98,22 @@ else
     exit 1
 fi
 
+feature_tip="$(git rev-parse --verify "refs/heads/$branch^{commit}")"
+master_tip="$(git rev-parse --verify 'refs/heads/master^{commit}')"
+base="$(git merge-base --all "$master_tip" "$feature_tip")" || {
+    echo "Error: master and '$branch' have no merge base." >&2
+    exit 1
+}
+if [[ "$base" == *$'\n'* ]]; then
+    echo "Error: master and '$branch' have multiple merge bases; squash cannot proceed safely." >&2
+    exit 1
+fi
+if ! merge_preflight="$(git merge-tree --write-tree "$master_tip" "$feature_tip")"; then
+    echo "Error: merge preflight failed; resolve conflicts before completing '$branch'." >&2
+    printf '%s\n' "$merge_preflight" >&2
+    exit 1
+fi
+
 if [ "$DRY_RUN" = true ]; then
     printf '{"BRANCH":"%s","TARGET":"master","READY":true}\n' "$branch"
     exit 0
@@ -111,7 +127,32 @@ if [ -n "$master_pending" ]; then
     exit 1
 fi
 
-git merge --no-ff "$branch" -m "Merge $branch feature"$'\n\n'"Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+if [ "$(git rev-parse HEAD)" != "$master_tip" ]; then
+    echo "Error: master changed during completion; retry before squashing." >&2
+    exit 1
+fi
+
+subject="${branch//-/ } implemented"
+squashed="$(
+    printf '%s\n\n%s\n' "$subject" \
+        "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" |
+        git commit-tree "$feature_tip^{tree}" -p "$base"
+)"
+git update-ref -m "squash $branch for feature completion" \
+    "refs/heads/$branch" "$squashed" "$feature_tip" || {
+    echo "Error: '$branch' changed during completion; squash was not applied." >&2
+    exit 1
+}
+
+if ! git merge --no-ff "$branch" -m "Merge $branch feature"$'\n\n'"Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"; then
+    if git update-ref -m "restore $branch after failed completion" \
+        "refs/heads/$branch" "$feature_tip" "$squashed"; then
+        echo "Error: merge failed; '$branch' was restored to its original tip. Inspect the master worktree before retrying." >&2
+    else
+        echo "Error: merge failed and '$branch' changed; its original tip was $feature_tip." >&2
+    fi
+    exit 1
+fi
 
 remaining="$(git status --porcelain --untracked-files=all)"
 if [ -n "$remaining" ]; then

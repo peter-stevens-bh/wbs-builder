@@ -421,8 +421,14 @@ bash .github/agents/orchestrator/scripts/complete-feature.sh --confirm-complete
 
 The script is intentionally strict: it requires a clean feature branch, explicit
 completion confirmation, matching Complete evidence, feature commits ahead of
-`master`, and a clean `master` after merge. Use `--dry-run` to inspect readiness
-without switching or merging.
+`master`, a conflict-free merge preflight, and a clean `master` after merge.
+After the final changes are committed, it rewrites the local feature branch as
+one commit with the complete branch name's hyphens replaced by spaces, followed
+by ` implemented`, then merges it into `master`. Use `--dry-run` to inspect
+readiness without rewriting, switching, or merging. The squash rewrites feature
+history; coordinate any published branch with collaborators. The script does
+not push or force-push. For example, `022-emoticon-attribute` becomes
+`022 emoticon attribute implemented`.
 
 - Commit after each completed action or independently reviewable stage.
 - Stage and commit only the files changed by that action; preserve unrelated
