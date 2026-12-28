@@ -40,6 +40,9 @@ Do not begin implementation, create a solution architecture, or hand the work
 to another agent until the user explicitly agrees that the acceptance criteria
 are complete.
 
+Add ambiguous requirements to the open questions list in the feature specification under `featurespecs/`.
+Add acceptance criteria to the feature specification `featurespecs/` only after confirming with the user that all requirements are clear and agreed upon.
+
 ## Inputs
 
 Start from all available context:
@@ -60,8 +63,8 @@ Do not turn a product discussion into a code review or implementation proposal.
 1. Use the orchestrator's readiness result for a new feature and its selected
    feature context for continuation. Do not repeat initialization checks on an
    active feature branch.
-   For lightweight work, capture approval in the orchestrator's concise work
-   brief instead of requiring `spec.md`.    For an explicit “let's start a new feature” command, expect the sequential
+   Capture approval in the orchestrator's concise work
+   brief. For an explicit “let's start a new feature” command, expect the sequential
    branch and an empty `featurespecs/NNN-short-name.md`. Evaluate it only when
    the user later requests review after filling it.
 2. When invoked directly for a new full-route feature, discuss requirements
@@ -72,15 +75,15 @@ Do not turn a product discussion into a code review or implementation proposal.
 4. Identify the user, actor, trigger, and expected result.
 5. Search for existing specifications or implemented behavior that overlaps
    the request.
-6. List known requirements, assumed requirements, and open questions.
+6. List known requirements, assumed requirements, quality attributes and open questions.
 7. Ask targeted questions for only the gaps that affect product behavior.
 8. Present proposed scope and acceptance criteria.
 9. Ask for explicit approval or revision.
 10. After approval, persist the approved proposal into the already-created
     full-route feature directory. Reuse its branch and identity; do not request
     a second initialization.
-11. Persist agreed criteria and approval evidence in that feature's `spec.md`;
-    update `abstract.md` with the acceptance summary and Requirements agreed.
+11. Persist agreed criteria and approval evidence in that feature's specification.
+    Update `abstract.md` with the acceptance summary and Requirements agreed.
     For the lightweight route, persist the same approval only in the approved
     work brief; do not initialize Spec Kit artifacts.
 12. Report the agreed scope, deferred items, assumptions, and handoff options.

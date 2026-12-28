@@ -4,6 +4,7 @@ mod boolean;
 mod choice;
 mod currency;
 mod date;
+mod emoticon;
 mod integer;
 mod number;
 mod text;
@@ -13,6 +14,9 @@ use choice::ChoiceSettingsError;
 pub use choice::{ChoiceSettings, ChoiceSettingsDraft, ChoiceType};
 pub use currency::{CurrencySettings, CurrencySettingsDraft};
 pub use date::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft, DateType};
+pub use emoticon::{
+    EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId, EmoticonSettings, EmoticonType,
+};
 use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
 use number::NumberSettingsError;
