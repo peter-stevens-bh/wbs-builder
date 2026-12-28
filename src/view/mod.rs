@@ -216,7 +216,7 @@ fn shell(
     }
     shell_content = shell_content.push(bar).push(workspace_content).push(footer(
         workspace
-            .mermaid_export
+            .export
             .feedback()
             .map(str::to_owned)
             .or_else(|| workspace.dialog_feedback.map(str::to_owned)),

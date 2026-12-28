@@ -2272,10 +2272,22 @@ fn begin_mermaid_export(app: &mut App) -> iced::Task<Message> {
     task
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn mermaid_completion(
+    request: u64,
+    completion: Result<crate::app::workspace::export::Completion, String>,
+) -> Message {
+    Message::Workspace(workspace::Message::Export(
+        workspace::export::Event::Mermaid(workspace::export::MermaidEvent::Completed(
+            request, completion,
+        )),
+    ))
+}
+
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn mermaid_export_commits_valid_draft_and_preserves_project_file_state() {
-    use crate::app::workspace::export::mermaid::{Completion, Event};
+    use crate::app::workspace::export::Completion;
     use std::path::PathBuf;
     use wbs_builder_core::persistence::NativeFileFormat;
 
@@ -2313,21 +2325,19 @@ fn mermaid_export_commits_valid_draft_and_preserves_project_file_state() {
                 .attribute(&code, "Name"),
             Some("Good")
         );
-        assert!(app.workspace.mermaid_export.active_request().is_some());
+        assert!(app.workspace.export.active_request().is_some());
         assert_eq!(app.workspace.native_file.association(), Some(&association));
         assert_eq!(app.workspace.native_file.dirty(), was_dirty);
         assert!(app.workspace.project.can_undo());
 
-        let request = app.workspace.mermaid_export.active_request().unwrap();
+        let request = app.workspace.export.active_request().unwrap();
         let project = app.workspace.project.wbs.clone();
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            Event::Completed(request, Ok(Completion::Saved)),
-        )));
+        let _ = app.update(mermaid_completion(request, Ok(Completion::Saved)));
         assert_eq!(app.workspace.project.wbs, project);
         assert_eq!(app.workspace.native_file.association(), Some(&association));
         assert_eq!(app.workspace.native_file.dirty(), was_dirty);
         assert_eq!(
-            app.workspace.mermaid_export.feedback(),
+            app.workspace.export.feedback(),
             Some("Mermaid Markdown exported.")
         );
     }
@@ -2349,7 +2359,7 @@ fn invalid_inline_edit_blocks_mermaid_export_and_preserves_the_draft() {
 
     let focus = begin_mermaid_export(&mut app);
 
-    assert!(app.workspace.mermaid_export.active_request().is_none());
+    assert!(app.workspace.export.active_request().is_none());
     assert!(focus.units() >= 1);
     assert_eq!(
         app.workspace
@@ -2365,7 +2375,7 @@ fn invalid_inline_edit_blocks_mermaid_export_and_preserves_the_draft() {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn mermaid_export_cancel_error_and_stale_results_do_not_mutate_project_state() {
-    use crate::app::workspace::export::mermaid::{Completion, Event};
+    use crate::app::workspace::export::Completion;
 
     for (completion, expected) in [
         (Ok(Completion::Cancelled), "Export cancelled."),
@@ -2378,69 +2388,56 @@ fn mermaid_export_cancel_error_and_stale_results_do_not_mutate_project_state() {
         let project = app.workspace.project.wbs.clone();
         let dirty = app.workspace.native_file.dirty();
         let _ = begin_mermaid_export(&mut app);
-        let request = app.workspace.mermaid_export.active_request().unwrap();
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            Event::Completed(request + 1, Ok(Completion::Saved)),
-        )));
-        assert_eq!(app.workspace.mermaid_export.active_request(), Some(request));
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            Event::Completed(request, completion),
-        )));
+        let request = app.workspace.export.active_request().unwrap();
+        let _ = app.update(mermaid_completion(request + 1, Ok(Completion::Saved)));
+        assert_eq!(app.workspace.export.active_request(), Some(request));
+        let _ = app.update(mermaid_completion(request, completion));
         assert_eq!(app.workspace.project.wbs, project);
         assert_eq!(app.workspace.native_file.dirty(), dirty);
         assert_eq!(app.workspace.native_file.association(), None);
-        assert_eq!(app.workspace.mermaid_export.feedback(), Some(expected));
+        assert_eq!(app.workspace.export.feedback(), Some(expected));
     }
 }
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn mermaid_export_reset_invalidates_old_routed_completion_without_reusing_identity() {
-    use crate::app::workspace::export::mermaid::{Completion, Event};
+    use crate::app::workspace::export::Completion;
 
     let mut app = attribute_app();
     let wbs = app.workspace.project.wbs.clone().unwrap();
     let _ = begin_mermaid_export(&mut app);
-    let old = app.workspace.mermaid_export.active_request().unwrap();
+    let old = app.workspace.export.active_request().unwrap();
     app.workspace.reset_after_close();
-    assert!(app.workspace.mermaid_export.active_request().is_none());
+    assert!(app.workspace.export.active_request().is_none());
     app.workspace.import(wbs).unwrap();
     let _ = begin_mermaid_export(&mut app);
-    let current = app.workspace.mermaid_export.active_request().unwrap();
+    let current = app.workspace.export.active_request().unwrap();
     assert!(current > old);
-    let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-        Event::Completed(old, Ok(Completion::Saved)),
-    )));
-    assert_eq!(app.workspace.mermaid_export.active_request(), Some(current));
-    assert_eq!(app.workspace.mermaid_export.feedback(), None);
-    let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-        Event::Completed(current, Ok(Completion::Cancelled)),
-    )));
-    assert_eq!(
-        app.workspace.mermaid_export.feedback(),
-        Some("Export cancelled.")
-    );
+    let _ = app.update(mermaid_completion(old, Ok(Completion::Saved)));
+    assert_eq!(app.workspace.export.active_request(), Some(current));
+    assert_eq!(app.workspace.export.feedback(), None);
+    let _ = app.update(mermaid_completion(current, Ok(Completion::Cancelled)));
+    assert_eq!(app.workspace.export.feedback(), Some("Export cancelled."));
 }
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn mermaid_export_blocks_workspace_and_menu_actions_until_completion() {
-    use crate::app::workspace::export::mermaid::{Completion, Event};
+    use crate::app::workspace::export::Completion;
 
     let mut app = row_insertion_app();
     let project = app.workspace.project.wbs.clone();
     let _ = begin_mermaid_export(&mut app);
-    let request = app.workspace.mermaid_export.active_request().unwrap();
+    let request = app.workspace.export.active_request().unwrap();
     let _ = app.update(Message::Workspace(workspace::Message::Undo));
     let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
         MenuId::File,
     ))));
     assert_eq!(app.workspace.project.wbs, project);
     assert_eq!(app.workspace.shell.menu.open_menu, None);
-    assert_eq!(app.workspace.mermaid_export.active_request(), Some(request));
-    let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-        Event::Completed(request, Ok(Completion::Cancelled)),
-    )));
+    assert_eq!(app.workspace.export.active_request(), Some(request));
+    let _ = app.update(mermaid_completion(request, Ok(Completion::Cancelled)));
     let _ = app.update(Message::View(ViewEvent::Action(Action::Toggle(
         MenuId::File,
     ))));
@@ -4343,17 +4340,15 @@ fn dialog_feedback_distinguishes_save_cancel_and_failed_save() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn assert_editor_feedback_replaces_mermaid_feedback(save: bool) {
-    use crate::app::workspace::export::mermaid::{Completion, Event};
+    use crate::app::workspace::export::Completion;
 
     for definitions in [true, false] {
         let mut app = attribute_app();
         let _ = begin_mermaid_export(&mut app);
-        let request = app.workspace.mermaid_export.active_request().unwrap();
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            Event::Completed(request, Ok(Completion::Saved)),
-        )));
+        let request = app.workspace.export.active_request().unwrap();
+        let _ = app.update(mermaid_completion(request, Ok(Completion::Saved)));
         assert_eq!(
-            app.workspace.mermaid_export.feedback(),
+            app.workspace.export.feedback(),
             Some("Mermaid Markdown exported.")
         );
 
@@ -4388,13 +4383,11 @@ fn assert_editor_feedback_replaces_mermaid_feedback(save: bool) {
             }
         };
         assert_eq!(app.workspace.dialog_feedback, Some(expected));
-        assert_eq!(app.workspace.mermaid_export.feedback(), None);
+        assert_eq!(app.workspace.export.feedback(), None);
 
         // A late duplicate completion must not reinstate the old feedback.
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            Event::Completed(request, Ok(Completion::Saved)),
-        )));
-        assert_eq!(app.workspace.mermaid_export.feedback(), None);
+        let _ = app.update(mermaid_completion(request, Ok(Completion::Saved)));
+        assert_eq!(app.workspace.export.feedback(), None);
         assert_eq!(app.workspace.dialog_feedback, Some(expected));
     }
 }
@@ -4414,15 +4407,13 @@ fn editor_cancelled_feedback_replaces_mermaid_feedback() {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn editor_escape_cancellation_replaces_mermaid_feedback() {
-    use crate::app::workspace::export::mermaid::{Completion, Event as MermaidEvent};
+    use crate::app::workspace::export::Completion;
 
     for definitions in [true, false] {
         let mut app = attribute_app();
         let _ = begin_mermaid_export(&mut app);
-        let request = app.workspace.mermaid_export.active_request().unwrap();
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            MermaidEvent::Completed(request, Ok(Completion::Saved)),
-        )));
+        let request = app.workspace.export.active_request().unwrap();
+        let _ = app.update(mermaid_completion(request, Ok(Completion::Saved)));
 
         if definitions {
             let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
@@ -4446,14 +4437,14 @@ fn editor_escape_cancellation_replaces_mermaid_feedback() {
                 "Work-package changes cancelled."
             })
         );
-        assert_eq!(app.workspace.mermaid_export.feedback(), None);
+        assert_eq!(app.workspace.export.feedback(), None);
     }
 }
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn native_file_save_feedback_replaces_mermaid_feedback() {
-    use crate::app::workspace::export::mermaid::{Completion, Event as MermaidEvent};
+    use crate::app::workspace::export::Completion;
     use crate::app::workspace::native_file::{
         Event as NativeFileEvent, FileAssociation, SaveCompletion,
     };
@@ -4472,10 +4463,8 @@ fn native_file_save_feedback_replaces_mermaid_feedback() {
     ] {
         let mut app = attribute_app();
         let _ = begin_mermaid_export(&mut app);
-        let mermaid_request = app.workspace.mermaid_export.active_request().unwrap();
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            MermaidEvent::Completed(mermaid_request, Ok(Completion::Saved)),
-        )));
+        let mermaid_request = app.workspace.export.active_request().unwrap();
+        let _ = app.update(mermaid_completion(mermaid_request, Ok(Completion::Saved)));
 
         let _ = app.update(Message::Workspace(workspace::Message::NativeFile(
             NativeFileEvent::SaveAs,
@@ -4486,12 +4475,10 @@ fn native_file_save_feedback_replaces_mermaid_feedback() {
         )));
 
         assert_eq!(app.workspace.dialog_feedback, Some(expected));
-        assert_eq!(app.workspace.mermaid_export.feedback(), None);
-        let _ = app.update(Message::Workspace(workspace::Message::MermaidExport(
-            MermaidEvent::Completed(mermaid_request, Ok(Completion::Saved)),
-        )));
+        assert_eq!(app.workspace.export.feedback(), None);
+        let _ = app.update(mermaid_completion(mermaid_request, Ok(Completion::Saved)));
         assert_eq!(app.workspace.dialog_feedback, Some(expected));
-        assert_eq!(app.workspace.mermaid_export.feedback(), None);
+        assert_eq!(app.workspace.export.feedback(), None);
     }
 }
 

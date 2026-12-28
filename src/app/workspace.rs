@@ -44,7 +44,7 @@ pub(crate) enum Message {
     NativeFile(native_file::Event),
     PollNativeFile,
     #[cfg(not(target_arch = "wasm32"))]
-    MermaidExport(export::mermaid::Event),
+    Export(export::Event),
 }
 
 pub(super) enum ActionOutcome {
@@ -71,7 +71,7 @@ pub(crate) struct WorkspaceState {
     pub(super) definition_opener: Option<DefinitionOpener>,
     pub(crate) import: ImportState,
     pub(crate) native_file: native_file::State,
-    pub(crate) mermaid_export: export::mermaid::State,
+    pub(crate) export: export::State,
     pub(crate) value_editor: stdwidget_value_editor::State,
     pub(crate) attribute_error: Option<String>,
     pub(crate) dialog_feedback: Option<&'static str>,
@@ -123,7 +123,7 @@ impl WorkspaceState {
             definition_opener: None,
             import: ImportState::default(),
             native_file: native_file::State::default(),
-            mermaid_export: export::mermaid::State::default(),
+            export: export::State::default(),
             value_editor: stdwidget_value_editor::State::default(),
             attribute_error: None,
             dialog_feedback: None,
@@ -134,12 +134,8 @@ impl WorkspaceState {
         }
     }
 
-    fn mermaid_export_running(&self) -> bool {
-        self.mermaid_export.is_running()
-    }
-
     fn set_dialog_feedback(&mut self, feedback: &'static str) {
-        self.mermaid_export.clear_feedback();
+        self.export.clear_feedback();
         self.dialog_feedback = Some(feedback);
     }
 
@@ -156,7 +152,7 @@ impl WorkspaceState {
         key: keyboard::Key,
         modifiers: keyboard::Modifiers,
     ) -> ActionOutcome {
-        if self.mermaid_export_running() {
+        if self.export.is_running() {
             return ActionOutcome::Handled(Task::none());
         }
         if let Some(prompt) = self.native_file.new_prompt() {
@@ -397,7 +393,7 @@ impl WorkspaceState {
     pub(super) fn handle_view_action(&mut self, action: Action) -> ActionOutcome {
         if self.native_file.is_active()
             || self.native_file.error().is_some()
-            || self.mermaid_export_running()
+            || self.export.is_running()
             || self.modal_editor_open()
         {
             ActionOutcome::Handled(Task::none())
@@ -425,7 +421,7 @@ impl WorkspaceState {
         if self.native_file.is_active() {
             return ActionOutcome::Handled(Task::none());
         }
-        if self.mermaid_export_running() {
+        if self.export.is_running() {
             return ActionOutcome::Handled(Task::none());
         }
         if action == Action::FocusLeft {
@@ -686,7 +682,7 @@ impl WorkspaceState {
         self.value_editor = stdwidget_value_editor::State::default();
         self.attribute_error = None;
         self.dialog_feedback = None;
-        self.mermaid_export.reset();
+        self.export.reset();
         self.org_chart_menu.reset();
         self.org_chart_hovered = None;
         self.org_chart_pressed = None;
@@ -742,7 +738,7 @@ impl WorkspaceState {
         self.value_editor = stdwidget_value_editor::State::default();
         self.attribute_error = None;
         self.dialog_feedback = None;
-        self.mermaid_export.reset();
+        self.export.reset();
         self.table.clear_project();
         self.org_chart_menu.reset();
         self.org_chart_hovered = None;
@@ -953,7 +949,7 @@ impl WorkspaceState {
         self.shell.menu.focused_target = Some(FocusTarget::Menu(MenuId::File));
         self.attribute_error = None;
         self.dialog_feedback = None;
-        self.mermaid_export.reset();
+        self.export.reset();
         self.import = ImportState::default();
         self.org_chart_menu.reset();
         self.org_chart_hovered = None;
@@ -1011,7 +1007,7 @@ impl Workspace for WorkspaceState {
     fn update(&mut self, message: Message) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.mermaid_export_running() && !matches!(message, Message::MermaidExport(_)) {
+            if self.export.is_running() && !matches!(message, Message::Export(_)) {
                 return Task::none();
             }
         }
@@ -1393,10 +1389,7 @@ impl Workspace for WorkspaceState {
                 )
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::MermaidExport(event) => self
-                .mermaid_export
-                .update(event)
-                .map(Message::MermaidExport),
+            Message::Export(event) => self.export.update(event).map(Message::Export),
             Message::PollNativeFile => {
                 if let Some((request, result)) = crate::startup::take_native_file_result() {
                     self.update(Message::NativeFile(native_file::Event::PickerCompleted(
@@ -1431,7 +1424,7 @@ impl Workspace for WorkspaceState {
             && !self.shell.attributes_open
             && !self.shell.about_open
             && !self.modal_editor_open()
-            && !self.mermaid_export_running()
+            && !self.export.is_running()
     }
 
     fn apply_definitions(
