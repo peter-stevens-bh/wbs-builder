@@ -12,6 +12,7 @@ pub(crate) mod stdwidget_dialog;
     reason = "Shared help is not mounted until dialog integration"
 )]
 pub(crate) mod stdwidget_dialog_help;
+pub(crate) mod stdwidget_emoticon_settings;
 pub(crate) mod stdwidget_integer_settings;
 pub(crate) mod stdwidget_menu_bar;
 pub(crate) mod stdwidget_number_settings;

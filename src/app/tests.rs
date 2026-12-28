@@ -1718,6 +1718,304 @@ fn child_settings_escape_does_not_cancel_the_attributes_draft() {
 }
 
 #[test]
+fn emoticon_child_apply_is_staged_and_parent_cancel_or_save_is_atomic_without_wbs() {
+    use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId};
+    use crate::ui::components::stdwidget_dialog::DialogAction;
+    use crate::ui::components::stdwidget_emoticon_settings as emoticon;
+
+    let id = EmoticonOptionId::new();
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Status").unwrap();
+    project
+        .definitions
+        .set_emoticon_settings(
+            0,
+            vec![EmoticonOption {
+                id,
+                emoticon: EMOTICON_PALETTE[0].into(),
+                description: "Blocked".into(),
+            }],
+            None,
+        )
+        .unwrap();
+    let original = project.definitions.clone();
+    let mut app = App::new(|| {}, |_| {}, project);
+
+    for save_parent in [false, true] {
+        let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::OpenTypeSettings(0),
+        )));
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::EmoticonSettings(emoticon::Event::Description(
+                id,
+                " Ready ".into(),
+            )),
+        )));
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::EmoticonSettings(emoticon::Event::Dialog(
+                DialogAction::Save,
+            )),
+        )));
+        assert_eq!(app.workspace.project.definitions, original);
+        let action = if save_parent {
+            definitions_editor::Event::Save
+        } else {
+            definitions_editor::Event::Cancel
+        };
+        let _ = app.update(Message::View(ViewEvent::Definition(action)));
+        assert!(!app.workspace.shell.attributes_open);
+        if !save_parent {
+            assert_eq!(app.workspace.project.definitions, original);
+        }
+    }
+    let AttributeType::Emoticon { options } = &app.workspace.project.definitions.as_slice()[0].kind
+    else {
+        panic!("expected Emoticon definition");
+    };
+    assert_eq!(options[0].id, id);
+    assert_eq!(options[0].description, "Ready");
+    assert!(app.workspace.project.wbs.is_none());
+}
+
+#[test]
+fn emoticon_failed_parent_save_keeps_staged_draft_and_project_unchanged() {
+    use crate::ui::components::stdwidget_dialog::DialogAction;
+    use crate::ui::components::stdwidget_emoticon_settings as emoticon;
+
+    let mut app = attribute_app();
+    let original_definitions = app.workspace.project.definitions.clone();
+    let original_wbs = app.workspace.project.wbs.clone();
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Kind(0, AttributeType::Emoticon { options: vec![] }),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::EmoticonSettings(emoticon::Event::Dialog(DialogAction::Save)),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(app.workspace.shell.attributes_open);
+    let draft = app.workspace.definitions_draft.as_ref().unwrap();
+    assert!(
+        draft
+            .error
+            .as_ref()
+            .is_some_and(|error| error.contains("nonempty"))
+    );
+    assert_eq!(app.workspace.project.definitions, original_definitions);
+    assert_eq!(app.workspace.project.wbs, original_wbs);
+}
+
+#[test]
+fn emoticon_parent_save_rechecks_usage_after_child_staging() {
+    use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId, WorkPackageSeed};
+    use crate::ui::components::stdwidget_dialog::DialogAction;
+    use crate::ui::components::stdwidget_emoticon_settings as emoticon;
+    use tree_struct::NodeBuilder;
+
+    let code = HierarchyCode::parse("1").unwrap();
+    let mut wbs = WorkBreakdownStructure::new(
+        NodeBuilder::new(WorkPackageSeed::new(code.clone(), vec![String::new()])).build(),
+        vec!["Status".into()],
+    )
+    .unwrap();
+    let removed = EmoticonOptionId::new();
+    let kept = EmoticonOptionId::new();
+    let mut definitions = wbs.definitions().clone();
+    definitions
+        .set_emoticon_settings(
+            0,
+            vec![
+                EmoticonOption {
+                    id: removed,
+                    emoticon: EMOTICON_PALETTE[0].into(),
+                    description: "Blocked".into(),
+                },
+                EmoticonOption {
+                    id: kept,
+                    emoticon: EMOTICON_PALETTE[2].into(),
+                    description: "Ready".into(),
+                },
+            ],
+            None,
+        )
+        .unwrap();
+    wbs.apply_definitions(definitions.clone()).unwrap();
+    let mut project = project::ProjectState::default();
+    project.definitions = definitions.clone();
+    project.wbs = Some(wbs);
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::EmoticonSettings(emoticon::Event::Remove(removed)),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::EmoticonSettings(emoticon::Event::Dialog(DialogAction::Save)),
+    )));
+    app.workspace
+        .project
+        .wbs
+        .as_mut()
+        .unwrap()
+        .set_attribute(&code, "Status", removed.to_string())
+        .unwrap();
+    let before = app.workspace.project.wbs.clone();
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(app.workspace.shell.attributes_open);
+    assert!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .error
+            .is_some()
+    );
+    assert_eq!(app.workspace.project.definitions, definitions);
+    assert_eq!(app.workspace.project.wbs, before);
+}
+
+#[test]
+fn emoticon_edit_of_used_option_keeps_work_package_identity() {
+    use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId, WorkPackageSeed};
+    use crate::ui::components::stdwidget_dialog::DialogAction;
+    use crate::ui::components::stdwidget_emoticon_settings as emoticon;
+    use crate::ui::components::stdwidget_wbs_table::WbsTable;
+    use tree_struct::NodeBuilder;
+
+    let code = HierarchyCode::parse("1").unwrap();
+    let mut wbs = WorkBreakdownStructure::new(
+        NodeBuilder::new(WorkPackageSeed::new(code.clone(), vec![String::new()])).build(),
+        vec!["Status".into()],
+    )
+    .unwrap();
+    let id = EmoticonOptionId::new();
+    let mut definitions = wbs.definitions().clone();
+    definitions
+        .set_emoticon_settings(
+            0,
+            vec![EmoticonOption {
+                id,
+                emoticon: EMOTICON_PALETTE[0].into(),
+                description: "Blocked".into(),
+            }],
+            None,
+        )
+        .unwrap();
+    wbs.apply_definitions(definitions.clone()).unwrap();
+    wbs.set_attribute(&code, "Status", id.to_string()).unwrap();
+    let mut project = project::ProjectState::default();
+    project.definitions = definitions;
+    project.wbs = Some(wbs);
+    let mut app = App::new(|| {}, |_| {}, project);
+    app.workspace
+        .table
+        .reset(app.workspace.project.wbs.as_ref().unwrap());
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    for event in [
+        emoticon::Event::Icon(id, EMOTICON_PALETTE[2].into()),
+        emoticon::Event::Description(id, "Ready".into()),
+        emoticon::Event::Dialog(DialogAction::Save),
+    ] {
+        let _ = app.update(Message::View(ViewEvent::Definition(
+            definitions_editor::Event::EmoticonSettings(event),
+        )));
+    }
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    assert!(!app.workspace.shell.attributes_open);
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
+        Some(id.to_string().as_str())
+    );
+    let AttributeType::Emoticon { options } = &app.workspace.project.definitions.as_slice()[0].kind
+    else {
+        panic!("expected Emoticon definition");
+    };
+    assert_eq!(options[0].id, id);
+    assert_eq!(options[0].emoticon, EMOTICON_PALETTE[2]);
+    assert_eq!(options[0].description, "Ready");
+}
+
+#[test]
+fn emoticon_picker_escape_is_routed_before_child_cancel() {
+    use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId};
+    use crate::ui::components::stdwidget_dialog::DialogAction;
+    use crate::ui::components::stdwidget_emoticon_settings as emoticon;
+
+    let id = EmoticonOptionId::new();
+    let mut project = project::ProjectState::default();
+    project.definitions.insert_text(0, "Status").unwrap();
+    project
+        .definitions
+        .set_emoticon_settings(
+            0,
+            vec![EmoticonOption {
+                id,
+                emoticon: EMOTICON_PALETTE[0].into(),
+                description: "Blocked".into(),
+            }],
+            None,
+        )
+        .unwrap();
+    let mut app = App::new(|| {}, |_| {}, project);
+    let _ = app.update(crate::view::route_event(ViewEvent::OpenAddAttribute));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::OpenTypeSettings(0),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::EmoticonSettings(emoticon::Event::Toggle(
+            emoticon::Picker::Icon(id),
+        )),
+    )));
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+        keyboard::Modifiers::empty(),
+    );
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(app.workspace.shell.attributes_open);
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::EmoticonSettings(emoticon::Event::Description(
+            id,
+            "Changed".into(),
+        )),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::EmoticonSettings(emoticon::Event::Dialog(DialogAction::Save)),
+    )));
+    let _ = app.update(Message::View(ViewEvent::Definition(
+        definitions_editor::Event::Save,
+    )));
+    let AttributeType::Emoticon { options } = &app.workspace.project.definitions.as_slice()[0].kind
+    else {
+        panic!("expected Emoticon definition");
+    };
+    assert_eq!(options[0].emoticon, EMOTICON_PALETTE[0]);
+    assert_eq!(options[0].description, "Changed");
+}
+
+#[test]
 fn captured_child_settings_escape_reaches_editor_without_closing_parent() {
     use iced::event::Status;
 

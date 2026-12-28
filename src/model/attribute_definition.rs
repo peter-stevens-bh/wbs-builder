@@ -854,7 +854,7 @@ impl AttributeType {
         }
     }
 
-    pub fn all() -> [Self; 7] {
+    pub fn all() -> [Self; 8] {
         [
             Self::text(),
             Self::yes_no(),
@@ -862,6 +862,9 @@ impl AttributeType {
             Self::number(),
             Self::currency(),
             Self::choice(),
+            Self::Emoticon {
+                options: Vec::new(),
+            },
             Self::date(),
         ]
     }
