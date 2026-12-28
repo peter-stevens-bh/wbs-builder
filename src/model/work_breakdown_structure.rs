@@ -10,6 +10,7 @@ use tree_struct::{IterDFS, Node, NodeBuilder, Tree};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttributeValidationError {
+    InvalidDefinition(String),
     EmptyName {
         index: usize,
     },
@@ -33,6 +34,9 @@ pub enum AttributeValidationError {
 impl fmt::Display for AttributeValidationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidDefinition(reason) => {
+                write!(formatter, "Attribute definition is invalid: {reason}")
+            }
             Self::EmptyName { index } => {
                 write!(formatter, "Attribute name at index {index} is empty.")
             }
@@ -336,8 +340,10 @@ impl WorkBreakdownStructure {
                     DefinitionError::DuplicateName(name) => {
                         AttributeValidationError::DuplicateName(name)
                     }
-                    DefinitionError::InvalidIndex(_) | DefinitionError::NameCount { .. } => {
-                        unreachable!("appending uses a valid index")
+                    DefinitionError::InvalidSettings { .. }
+                    | DefinitionError::InvalidIndex(_)
+                    | DefinitionError::NameCount { .. } => {
+                        unreachable!("appending uses valid data")
                     }
                 })?;
         }
@@ -449,13 +455,19 @@ impl WorkBreakdownStructure {
             }
             let mut violations = Vec::new();
             let mut reason = String::new();
+            let converting_to_emoticon = matches!(definition.kind, AttributeType::Emoticon { .. })
+                && self.definitions.as_slice().iter().any(|old| {
+                    old.id == definition.id && !matches!(old.kind, AttributeType::Emoticon { .. })
+                });
             let converting_to_date = matches!(definition.kind, AttributeType::Date { .. })
                 && self.definitions.as_slice().iter().any(|old| {
                     old.id == definition.id && !matches!(old.kind, AttributeType::Date { .. })
                 });
             for node in self.iter() {
                 if let Some(value) = node.content.attributes.get(&definition.id) {
-                    let error = if converting_to_date && !value.is_empty() {
+                    let error = if converting_to_emoticon && !value.is_empty() {
+                        Some("converting nonempty values to Emoticon is not supported.".to_owned())
+                    } else if converting_to_date && !value.is_empty() {
                         Some("converting nonempty values to Date is not yet supported.".to_owned())
                     } else {
                         definition.validate_value(value).err()
@@ -495,6 +507,25 @@ impl WorkBreakdownStructure {
                     new.name.clone(),
                 ));
             }
+            if matches!(new.kind, AttributeType::Emoticon { .. }) {
+                let mut violations = Vec::new();
+                let mut reason = String::new();
+                for node in self.iter() {
+                    if let Some(value) = node.content.attributes.get(&old.id)
+                        && let Err(error) = new.normalize_import_value(value)
+                    {
+                        violations.push(node.content.hierarchy_code.clone());
+                        reason = error;
+                    }
+                }
+                if !violations.is_empty() {
+                    return Err(AttributeValidationError::InvalidValue {
+                        name: new.name.clone(),
+                        codes: violations,
+                        reason,
+                    });
+                }
+            }
             mapping.insert(old.id, new.id);
         }
         self.replace_definitions(definitions, mapping, true);
@@ -511,7 +542,16 @@ impl WorkBreakdownStructure {
             let mut values: HashMap<_, _> = definitions
                 .as_slice()
                 .iter()
-                .map(|definition| (definition.id, definition.default_value.clone()))
+                .map(|definition| {
+                    let value = if !use_default_for_invalid
+                        && matches!(definition.kind, AttributeType::Emoticon { .. })
+                    {
+                        String::new()
+                    } else {
+                        definition.default_value.clone()
+                    };
+                    (definition.id, value)
+                })
                 .collect();
             for (old, value) in &package.attributes {
                 if let Some(new) = mapping.get(old)
@@ -520,7 +560,12 @@ impl WorkBreakdownStructure {
                         .iter()
                         .find(|definition| definition.id == *new)
                 {
-                    match definition.normalize_value(value) {
+                    let normalized = if use_default_for_invalid {
+                        definition.normalize_import_value(value)
+                    } else {
+                        definition.normalize_value(value)
+                    };
+                    match normalized {
                         Ok(value) => {
                             values.insert(*new, value);
                         }
@@ -547,9 +592,9 @@ impl WorkBreakdownStructure {
                 DefinitionError::DuplicateName(name) => {
                     AttributeValidationError::DuplicateName(name)
                 }
-                DefinitionError::InvalidIndex(_) | DefinitionError::NameCount { .. } => {
-                    unreachable!("appending uses a valid index")
-                }
+                DefinitionError::InvalidSettings { .. }
+                | DefinitionError::InvalidIndex(_)
+                | DefinitionError::NameCount { .. } => unreachable!("appending uses valid data"),
             })?;
         self.apply_definitions(definitions)
     }
@@ -1354,7 +1399,9 @@ fn renumber_move(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AttributeDefinition, WorkPackageId, WorkPackageSeed};
+    use crate::model::{
+        AttributeDefinition, EmoticonOption, EmoticonOptionId, WorkPackageId, WorkPackageSeed,
+    };
     use std::collections::HashMap;
     use tree_struct::NodeBuilder;
 
@@ -1369,6 +1416,27 @@ mod tests {
         HierarchyCode::parse(value).unwrap()
     }
 
+    fn option(id: &str, emoticon: &str, description: &str) -> EmoticonOption {
+        EmoticonOption {
+            id: EmoticonOptionId::from_persisted(id).unwrap(),
+            emoticon: emoticon.into(),
+            description: description.into(),
+        }
+    }
+
+    fn emoticon_definitions(
+        name: &str,
+        options: Vec<EmoticonOption>,
+        default_option_id: Option<EmoticonOptionId>,
+    ) -> AttributeDefinitions {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, name).unwrap();
+        definitions
+            .set_emoticon_settings(0, options, default_option_id)
+            .unwrap();
+        definitions
+    }
+
     fn sample_wbs() -> WorkBreakdownStructure {
         let tree = NodeBuilder::new(package("1"))
             .child(NodeBuilder::new(package("1.1")))
@@ -1376,6 +1444,169 @@ mod tests {
             .child(NodeBuilder::new(package("1.4")))
             .build();
         WorkBreakdownStructure::new(tree, vec!["Name".to_owned(), "Details".to_owned()]).unwrap()
+    }
+
+    #[test]
+    fn emoticon_defaults_apply_only_to_new_packages_not_existing_packages() {
+        let default_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000201").unwrap();
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["Root".into()])).build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        let mut definitions = wbs.definitions().clone();
+        definitions.insert_text(1, "Status").unwrap();
+        definitions
+            .set_emoticon_settings(
+                1,
+                vec![option(
+                    "00000000-0000-4000-8000-000000000201",
+                    "✅",
+                    "Ready",
+                )],
+                Some(default_id),
+            )
+            .unwrap();
+
+        wbs.apply_definitions(definitions).unwrap();
+        assert_eq!(wbs.attribute(&code("1"), "Status"), Some(""));
+        let inserted = wbs.insert_first_child(&code("1")).unwrap();
+        assert_eq!(
+            wbs.attribute(&inserted.inserted_code, "Status"),
+            Some(default_id.to_string().as_str())
+        );
+    }
+
+    #[test]
+    fn emoticon_conversion_requires_empty_values_and_option_removal_is_atomic() {
+        let ready_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000201").unwrap();
+        let blocked_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000202").unwrap();
+        let mut populated = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["legacy".into()])).build(),
+            vec!["Status".into()],
+        )
+        .unwrap();
+        let mut candidate = populated.definitions().clone();
+        candidate
+            .set_emoticon_settings(
+                0,
+                vec![
+                    option("00000000-0000-4000-8000-000000000201", "✅", "Ready"),
+                    option("00000000-0000-4000-8000-000000000202", "🛑", "Blocked"),
+                ],
+                Some(ready_id),
+            )
+            .unwrap();
+        let before = populated.clone();
+        assert!(populated.apply_definitions(candidate).is_err());
+        assert_eq!(populated, before);
+
+        let mut empty = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec![String::new()])).build(),
+            vec!["Status".into()],
+        )
+        .unwrap();
+        let mut candidate = empty.definitions().clone();
+        candidate
+            .set_emoticon_settings(
+                0,
+                vec![
+                    option("00000000-0000-4000-8000-000000000201", "✅", "Ready"),
+                    option("00000000-0000-4000-8000-000000000202", "🛑", "Blocked"),
+                ],
+                Some(ready_id),
+            )
+            .unwrap();
+        empty.apply_definitions(candidate.clone()).unwrap();
+        empty
+            .set_attribute(&code("1"), "Status", blocked_id.to_string())
+            .unwrap();
+
+        let mut removed_in_use = candidate.clone();
+        removed_in_use
+            .set_emoticon_settings(
+                0,
+                vec![option(
+                    "00000000-0000-4000-8000-000000000201",
+                    "✅",
+                    "Ready",
+                )],
+                Some(ready_id),
+            )
+            .unwrap();
+        let before = empty.clone();
+        assert!(empty.apply_definitions(removed_in_use).is_err());
+        assert_eq!(empty, before);
+
+        let mut attempt_to_remove_default = candidate;
+        let before = attempt_to_remove_default.clone();
+        assert!(
+            attempt_to_remove_default
+                .set_emoticon_settings(
+                    0,
+                    vec![option(
+                        "00000000-0000-4000-8000-000000000202",
+                        "🛑",
+                        "Blocked",
+                    )],
+                    Some(ready_id),
+                )
+                .is_err()
+        );
+        assert_eq!(attempt_to_remove_default, before);
+    }
+
+    #[test]
+    fn emoticon_workbook_import_matches_descriptions_and_rejects_unmatched_values_atomically() {
+        let ready_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000201").unwrap();
+        let blocked_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000202").unwrap();
+        let definitions = emoticon_definitions(
+            "Status",
+            vec![
+                option("00000000-0000-4000-8000-000000000201", "✅", "Ready"),
+                option("00000000-0000-4000-8000-000000000202", "🛑", "Blocked"),
+            ],
+            Some(ready_id),
+        );
+
+        let mut imported = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["rEaDy".into()]))
+                .child(NodeBuilder::new(WorkPackageSeed::new(
+                    code("1.1"),
+                    vec!["BLOCKED".into()],
+                )))
+                .child(NodeBuilder::new(WorkPackageSeed::new(
+                    code("1.2"),
+                    vec![String::new()],
+                )))
+                .build(),
+            vec!["Status".into()],
+        )
+        .unwrap();
+        imported.reconcile_definitions(definitions.clone()).unwrap();
+        assert_eq!(
+            imported.attribute(&code("1"), "Status"),
+            Some(ready_id.to_string().as_str())
+        );
+        assert_eq!(
+            imported.attribute(&code("1.1"), "Status"),
+            Some(blocked_id.to_string().as_str())
+        );
+        assert_eq!(imported.attribute(&code("1.2"), "Status"), Some(""));
+
+        let mut invalid = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code("1"), vec!["unknown".into()])).build(),
+            vec!["Status".into()],
+        )
+        .unwrap();
+        let before = invalid.clone();
+        assert!(invalid.reconcile_definitions(definitions).is_err());
+        assert_eq!(invalid, before);
     }
 
     fn package_id(wbs: &WorkBreakdownStructure, value: &str) -> WorkPackageId {

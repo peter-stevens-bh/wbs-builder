@@ -459,6 +459,10 @@ impl State {
                     SettingsDialog::Text(index, text_settings::State::new(row.definition.clone()));
                 text_settings::MINIMUM_INPUT_ID
             }
+            AttributeType::Emoticon { .. } => {
+                self.notice = Some("Emoticon settings are not yet available.");
+                return Outcome::None;
+            }
         };
         self.selected = Some(index);
         self.menu = None;
@@ -648,6 +652,59 @@ impl<'a> AttributeEditorView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emoticon_settings_reports_unavailability_without_changing_draft() {
+        use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId};
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        definitions.insert_text(1, "Notes").unwrap();
+        let option_id = EmoticonOptionId::new();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id: option_id,
+                    emoticon: EMOTICON_PALETTE[0].into(),
+                    description: "Blocked".into(),
+                }],
+                Some(option_id),
+            )
+            .unwrap();
+        let original = definitions.clone();
+        let mut state = State::new(&definitions);
+        state.update(Event::Name(1, "Draft notes".into()));
+        state.notice = Some("Settings staged. Save Attributes to apply them.");
+        let draft = state
+            .rows
+            .iter()
+            .map(|row| row.definition.clone())
+            .collect::<Vec<_>>();
+
+        assert!(matches!(
+            state.update(Event::OpenTypeSettings(0)),
+            Outcome::None
+        ));
+        assert_eq!(
+            state.notice,
+            Some("Emoticon settings are not yet available.")
+        );
+        assert!(matches!(state.active_settings, SettingsDialog::Closed));
+        assert_eq!(
+            state
+                .rows
+                .iter()
+                .map(|row| row.definition.clone())
+                .collect::<Vec<_>>(),
+            draft
+        );
+        assert_eq!(definitions, original);
+        assert!(matches!(
+            state.update(Event::OpenTypeSettings(1)),
+            Outcome::FocusControl(text_settings::MINIMUM_INPUT_ID)
+        ));
+    }
 
     #[test]
     fn active_settings_blocks_other_dialogs_and_preserves_its_draft() {

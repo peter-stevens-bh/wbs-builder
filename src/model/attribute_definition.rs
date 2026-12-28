@@ -94,6 +94,8 @@ pub struct AttributeDefinition {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AttributeDefinitions {
+    // Raw definitions enter through replace_all or strict persistence restoration;
+    // mutators do not expose mutable definitions.
     definitions: Vec<AttributeDefinition>,
 }
 
@@ -102,6 +104,7 @@ pub enum DefinitionError {
     InvalidIndex(usize),
     EmptyName,
     DuplicateName(String),
+    InvalidSettings { name: String, reason: String },
     NameCount { expected: usize, actual: usize },
 }
 
@@ -112,6 +115,12 @@ impl fmt::Display for DefinitionError {
             Self::EmptyName => write!(formatter, "Attribute name cannot be empty."),
             Self::DuplicateName(name) => {
                 write!(formatter, "Attribute name '{name}' appears more than once.")
+            }
+            Self::InvalidSettings { name, reason } => {
+                write!(
+                    formatter,
+                    "Attribute '{name}' has invalid settings: {reason}"
+                )
             }
             Self::NameCount { expected, actual } => write!(
                 formatter,
@@ -192,7 +201,7 @@ impl AttributeDefinitions {
         &self.definitions
     }
 
-    /// Replaces the ordered definitions after validating every name.
+    /// Atomically replaces ordered definitions, validating names and applicable settings.
     pub fn replace_all(
         &mut self,
         definitions: Vec<AttributeDefinition>,
@@ -211,7 +220,7 @@ impl AttributeDefinitions {
                 return Err(DefinitionError::DuplicateName(name.to_owned()));
             }
         }
-        self.definitions = definitions
+        let mut definitions: Vec<AttributeDefinition> = definitions
             .into_iter()
             .zip(names)
             .map(|(mut definition, name)| {
@@ -222,6 +231,28 @@ impl AttributeDefinitions {
                 definition
             })
             .collect();
+        for definition in &mut definitions {
+            normalize_definition_settings(definition).map_err(|reason| {
+                DefinitionError::InvalidSettings {
+                    name: definition.name.clone(),
+                    reason,
+                }
+            })?;
+        }
+        self.definitions = definitions;
+        Ok(())
+    }
+
+    /// Validates and canonicalizes Emoticon settings without changing state on failure.
+    ///
+    /// Collections created and modified through this API already satisfy this invariant.
+    pub fn validate_and_normalize_emoticon_settings(&mut self) -> Result<(), String> {
+        let mut definitions = self.definitions.clone();
+        for definition in &mut definitions {
+            normalize_definition_settings(definition)
+                .map_err(|reason| format!("'{}': {reason}", definition.name))?;
+        }
+        self.definitions = definitions;
         Ok(())
     }
 
@@ -504,6 +535,32 @@ impl AttributeDefinitions {
         Ok(())
     }
 
+    /// Validates and applies Emoticon options and an optional default option.
+    pub fn set_emoticon_settings(
+        &mut self,
+        index: usize,
+        options: Vec<EmoticonOption>,
+        default_option_id: Option<EmoticonOptionId>,
+    ) -> Result<(), String> {
+        let definition = self
+            .definitions
+            .get_mut(index)
+            .ok_or_else(|| format!("Invalid attribute index {index}."))?;
+        let mut emoticon = EmoticonType::default();
+        emoticon
+            .load_settings(EmoticonSettings {
+                options,
+                default_option_id,
+            })
+            .map_err(|error| format!("'{}': {error}", definition.name))?;
+        let (options, default_value) = emoticon.settings().into_definition_parts();
+        let mut candidate = definition.clone();
+        candidate.kind = AttributeType::Emoticon { options };
+        candidate.default_value = default_value;
+        *definition = candidate;
+        Ok(())
+    }
+
     /// Atomically renames the ordered definitions after validating all names.
     pub fn rename_all(&mut self, names: &[String]) -> Result<(), DefinitionError> {
         if names.len() != self.definitions.len() {
@@ -561,6 +618,16 @@ impl AttributeDefinitions {
     }
 }
 
+fn normalize_definition_settings(definition: &mut AttributeDefinition) -> Result<(), String> {
+    if let AttributeType::Emoticon { options } = &definition.kind {
+        let (options, default_value) =
+            emoticon::normalize_definition_settings(options.clone(), &definition.default_value)?;
+        definition.kind = AttributeType::Emoticon { options };
+        definition.default_value = default_value;
+    }
+    Ok(())
+}
+
 fn restore_definition(
     mut definition: AttributeDefinition,
 ) -> Result<AttributeDefinition, DefinitionRestorationError> {
@@ -580,6 +647,7 @@ fn restore_definition(
             if !definition.default_value.is_empty() {
                 return Err("Text attributes cannot have a persisted default value.".into());
             }
+
             let default_value = text.normalize_value(&definition.default_value)?;
             Ok((
                 AttributeType::Text {
@@ -686,6 +754,11 @@ fn restore_definition(
                 settings.default_value,
             ))
         }
+        AttributeType::Emoticon { options } => {
+            let (options, default_value) =
+                emoticon::normalize_definition_settings(options, &definition.default_value)?;
+            Ok((AttributeType::Emoticon { options }, default_value))
+        }
     })()
     .map_err(|reason| DefinitionRestorationError::InvalidDefinition { id, name, reason })?;
     (definition.kind, definition.default_value) = restored;
@@ -726,6 +799,9 @@ pub enum AttributeType {
     },
     Choice {
         choices: Vec<String>,
+    },
+    Emoticon {
+        options: Vec<EmoticonOption>,
     },
 }
 
@@ -798,6 +874,9 @@ impl AttributeType {
             Self::Number { .. } => Self::number(),
             Self::Currency { .. } => Self::currency(),
             Self::Choice { .. } => Self::choice(),
+            Self::Emoticon { .. } => Self::Emoticon {
+                options: Vec::new(),
+            },
             Self::Date { .. } => Self::date(),
         }
     }
@@ -812,6 +891,7 @@ impl fmt::Display for AttributeType {
             Self::Number { .. } => "Number",
             Self::Currency { .. } => "Currency",
             Self::Choice { .. } => "Choice",
+            Self::Emoticon { .. } => "Emoticon",
             Self::Date { .. } => "Date",
         })
     }
@@ -841,6 +921,7 @@ impl AttributeDefinition {
             return;
         }
         let previous_is_text = matches!(&self.kind, AttributeType::Text { .. });
+        let previous_is_emoticon = matches!(&self.kind, AttributeType::Emoticon { .. });
         let previous_is_boolean = matches!(self.kind, AttributeType::YesNo);
         let next_is_numeric = matches!(
             kind,
@@ -870,6 +951,9 @@ impl AttributeDefinition {
             self.default_value.clear();
         }
         if previous_is_text || matches!(&kind, AttributeType::Text { .. }) {
+            self.default_value.clear();
+        }
+        if previous_is_emoticon || matches!(&kind, AttributeType::Emoticon { .. }) {
             self.default_value.clear();
         }
         if matches!(kind, AttributeType::YesNo) && self.default_value.is_empty() {
@@ -913,7 +997,18 @@ impl AttributeDefinition {
             AttributeType::Choice { choices } => {
                 return ChoiceType::normalize_choices(choices, value);
             }
+            AttributeType::Emoticon { options } => {
+                return emoticon::normalize_value(options, value);
+            }
         }
+    }
+
+    /// Normalizes a workbook value, matching Emoticon values by description.
+    pub fn normalize_import_value(&self, value: &str) -> Result<String, String> {
+        if let AttributeType::Emoticon { options } = &self.kind {
+            return emoticon::normalize_import_value(options, &self.default_value, value);
+        }
+        self.normalize_value(value)
     }
 }
 
@@ -921,7 +1016,8 @@ impl AttributeDefinition {
 mod tests {
     use super::{
         AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, CurrencyFormat,
-        DatePresentation, DefinitionError, DefinitionRestorationError,
+        DatePresentation, DefinitionError, DefinitionRestorationError, EmoticonOption,
+        EmoticonOptionId,
     };
     use rust_decimal::Decimal;
     use std::str::FromStr;
@@ -1130,6 +1226,22 @@ mod tests {
             ),
             (
                 definition(
+                    AttributeType::Emoticon {
+                        options: vec![EmoticonOption {
+                            id: EmoticonOptionId::from_persisted(
+                                "00000000-0000-4000-8000-000000000201",
+                            )
+                            .unwrap(),
+                            emoticon: "✅".into(),
+                            description: " Ready ".into(),
+                        }],
+                    },
+                    "00000000-0000-4000-8000-000000000201",
+                ),
+                "00000000-0000-4000-8000-000000000201",
+            ),
+            (
+                definition(
                     AttributeType::Date {
                         presentation: DatePresentation::default(),
                         min: Some("2024-01-01".into()),
@@ -1186,6 +1298,17 @@ mod tests {
             ),
             definition(AttributeType::Choice { choices: vec![] }, ""),
             definition(
+                AttributeType::Emoticon {
+                    options: vec![EmoticonOption {
+                        id: EmoticonOptionId::new(),
+                        emoticon: "✅".into(),
+                        description: "Ready".into(),
+                    }],
+                },
+                "not-a-uuid",
+            ),
+            definition(AttributeType::Emoticon { options: vec![] }, ""),
+            definition(
                 AttributeType::Date {
                     presentation: DatePresentation::Custom("MM/dd/yyyy".into()),
                     min: None,
@@ -1197,6 +1320,20 @@ mod tests {
         for candidate in invalid {
             assert!(AttributeDefinitions::from_persisted(vec![candidate]).is_err());
         }
+    }
+
+    #[test]
+    fn replacing_definitions_preserves_other_types_existing_validation_behavior() {
+        let mut numeric = AttributeDefinition::text("Count".into());
+        numeric.kind = AttributeType::Integer {
+            min: Some(5),
+            max: Some(1),
+        };
+        numeric.default_value = "not a number".into();
+        let mut definitions = AttributeDefinitions::default();
+        definitions.replace_all(vec![numeric.clone()]).unwrap();
+        assert_eq!(definitions.as_slice(), &[numeric.clone()]);
+        assert!(AttributeDefinitions::from_persisted(vec![numeric]).is_err());
     }
 
     #[test]
@@ -1248,11 +1385,146 @@ mod tests {
             );
             assert_eq!(definitions, before);
         }
+
         assert!(
             definitions
                 .set_choice_settings(0, vec!["Open".into()], "missing".into())
                 .is_err()
         );
+        assert_eq!(definitions, before);
+    }
+
+    #[test]
+    fn emoticon_settings_validate_defaults_preserve_ids_and_import_by_description() {
+        let option_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000201").unwrap();
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id: option_id,
+                    emoticon: "✅".into(),
+                    description: " Ready ".into(),
+                }],
+                Some(option_id),
+            )
+            .unwrap();
+        assert_eq!(
+            definitions.as_slice()[0].default_value,
+            option_id.to_string()
+        );
+        assert_eq!(
+            definitions.as_slice()[0]
+                .normalize_value(&option_id.to_string())
+                .unwrap(),
+            option_id.to_string()
+        );
+        assert_eq!(
+            definitions.as_slice()[0]
+                .normalize_import_value(" rEaDy ")
+                .unwrap(),
+            option_id.to_string()
+        );
+        assert_eq!(
+            definitions.as_slice()[0]
+                .normalize_import_value(" ")
+                .unwrap(),
+            ""
+        );
+
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id: option_id,
+                    emoticon: "🟢".into(),
+                    description: "Good".into(),
+                }],
+                Some(option_id),
+            )
+            .unwrap();
+        assert_eq!(
+            definitions.as_slice()[0]
+                .normalize_value(&option_id.to_string())
+                .unwrap(),
+            option_id.to_string()
+        );
+        let before = definitions.clone();
+        assert!(
+            definitions
+                .set_emoticon_settings(0, vec![], Some(option_id))
+                .is_err()
+        );
+        assert_eq!(definitions, before);
+        assert!(
+            definitions
+                .set_emoticon_settings(
+                    0,
+                    vec![EmoticonOption {
+                        id: option_id,
+                        emoticon: "🟢".into(),
+                        description: "Good".into(),
+                    }],
+                    Some(EmoticonOptionId::new()),
+                )
+                .is_err()
+        );
+        assert_eq!(definitions, before);
+    }
+
+    #[test]
+    fn emoticon_settings_remain_normalized_after_collection_operations() {
+        let option_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000202").unwrap();
+        let mut definitions = AttributeDefinitions::default();
+        let status_id = definitions.insert_text(0, "Status").unwrap();
+        let owner_id = definitions.insert_text(1, "Owner").unwrap();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id: option_id,
+                    emoticon: "✅".into(),
+                    description: " Ready ".into(),
+                }],
+                Some(option_id),
+            )
+            .unwrap();
+
+        // Collection mutations must preserve the normalized emoticon settings and default.
+        definitions
+            .rename_all(&["Current Status".into(), "Owner".into()])
+            .unwrap();
+        definitions.move_definition(0, 1).unwrap();
+        let reconciled_ids = definitions
+            .reconcile_workbook(&["Current Status".into(), "Owner".into(), "New".into()])
+            .unwrap();
+
+        assert_eq!(reconciled_ids[0], status_id);
+        assert_eq!(reconciled_ids[1], owner_id);
+        let status = &definitions.as_slice()[1];
+        assert_eq!(status.name, "Current Status");
+        assert_eq!(
+            status.kind,
+            AttributeType::Emoticon {
+                options: vec![EmoticonOption {
+                    id: option_id,
+                    emoticon: "✅".into(),
+                    description: "Ready".into(),
+                }],
+            }
+        );
+        assert_eq!(status.default_value, option_id.to_string());
+        assert_eq!(
+            status.normalize_value(&status.default_value).unwrap(),
+            option_id.to_string()
+        );
+        let before = definitions.clone();
+        definitions
+            .validate_and_normalize_emoticon_settings()
+            .unwrap();
         assert_eq!(definitions, before);
     }
 
@@ -1401,6 +1673,16 @@ mod tests {
             definitions.reconcile_workbook(&["New".into(), "New".into()]),
             Err(DefinitionError::DuplicateName("New".into()))
         );
+        assert!(matches!(
+            definitions.replace_all(vec![AttributeDefinition {
+                id: AttributeId::new(),
+                name: "Status".into(),
+                kind: AttributeType::Emoticon { options: vec![] },
+                visible: true,
+                default_value: String::new(),
+            }]),
+            Err(DefinitionError::InvalidSettings { .. })
+        ));
         assert_eq!(definitions, before);
     }
 }

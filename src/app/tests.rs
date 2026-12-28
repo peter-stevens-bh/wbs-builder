@@ -2258,6 +2258,283 @@ fn failed_import_preserves_existing_work_packages() {
     assert_eq!(app.workspace.import.status, ImportStatus::Error);
 }
 
+#[test]
+fn definition_boundary_rejects_malformed_emoticons_without_changing_projects() {
+    use crate::model::{AttributeDefinition, EmoticonOption, EmoticonOptionId};
+
+    for with_wbs in [false, true] {
+        let mut project = if with_wbs {
+            project::ProjectState::new_untitled()
+        } else {
+            project::ProjectState::default()
+        };
+        let mut initial = project.definitions.clone();
+        initial.insert_text(0, "Status").unwrap();
+        project.apply_definitions(initial, &[]).unwrap();
+        if with_wbs {
+            project
+                .save_edit(&project::Edit::Single {
+                    code: HierarchyCode::parse("1").unwrap(),
+                    name: "Status".into(),
+                    value: "previous".into(),
+                })
+                .unwrap();
+        }
+        let before_wbs = project.wbs.clone();
+        let before_definitions = project.definitions.clone();
+        let before_undo = project.can_undo();
+        let option_id = EmoticonOptionId::new();
+        let valid_option = EmoticonOption {
+            id: option_id,
+            emoticon: "✅".into(),
+            description: "Ready".into(),
+        };
+        let malformed = [
+            (vec![], String::new()),
+            (vec![valid_option.clone()], "not-a-uuid".into()),
+            (
+                vec![valid_option.clone()],
+                EmoticonOptionId::new().to_string(),
+            ),
+            (vec![valid_option.clone(), valid_option], String::new()),
+        ];
+        for (options, default_value) in malformed {
+            let mut raw = AttributeDefinition::text("Status".into());
+            raw.id = before_definitions.as_slice()[0].id;
+            raw.kind = AttributeType::Emoticon { options };
+            raw.default_value = default_value;
+            let mut staged = project.definitions.clone();
+            let result = staged
+                .replace_all(vec![raw])
+                .map_err(|error| error.to_string())
+                .and_then(|()| project.apply_definitions(staged, &[]));
+            assert!(result.is_err());
+            assert_eq!(project.wbs, before_wbs);
+            assert_eq!(project.definitions, before_definitions);
+            assert_eq!(project.can_undo(), before_undo);
+        }
+        if with_wbs {
+            assert!(project.undo().unwrap());
+            assert_eq!(
+                project
+                    .wbs
+                    .as_ref()
+                    .unwrap()
+                    .attribute(&HierarchyCode::parse("1").unwrap(), "Status"),
+                Some("")
+            );
+        }
+    }
+}
+
+#[test]
+fn normalized_definitions_are_applied_and_persisted_with_or_without_wbs() {
+    use crate::model::{AttributeDefinition, EmoticonOption, EmoticonOptionId};
+    use wbs_builder_core::persistence::{NativeFileFormat, decode, encode, validate_document};
+
+    for with_wbs in [false, true] {
+        let mut project = if with_wbs {
+            project::ProjectState::new_untitled()
+        } else {
+            project::ProjectState::default()
+        };
+        let option_id =
+            EmoticonOptionId::from_persisted("00000000-0000-4000-8000-00000000abcd").unwrap();
+        let mut raw = AttributeDefinition::text(" Status ".into());
+        raw.kind = AttributeType::Emoticon {
+            options: vec![EmoticonOption {
+                id: option_id,
+                emoticon: "✅".into(),
+                description: " Ready ".into(),
+            }],
+        };
+        raw.default_value = option_id.to_string().to_uppercase();
+        let mut staged = project.definitions.clone();
+        staged.replace_all(vec![raw]).unwrap();
+        project.apply_definitions(staged, &[]).unwrap();
+        let definition = &project.definitions.as_slice()[0];
+        assert_eq!(definition.name, "Status");
+        assert_eq!(definition.default_value, option_id.to_string());
+        let AttributeType::Emoticon { options } = &definition.kind else {
+            panic!("expected emoticon definition");
+        };
+        assert_eq!(options[0].description, "Ready");
+        if let Some(wbs) = &project.wbs {
+            assert_eq!(wbs.definitions(), &project.definitions);
+        }
+        for format in [
+            NativeFileFormat::Json,
+            NativeFileFormat::Xml,
+            NativeFileFormat::Yaml,
+        ] {
+            let bytes = encode(format, &project.native_document()).unwrap();
+            let restored = validate_document(decode(format, &bytes).unwrap()).unwrap();
+            assert_eq!(restored.definitions(), &project.definitions);
+            assert_eq!(restored.wbs(), project.wbs.as_ref());
+        }
+    }
+}
+
+#[test]
+fn unmatched_emoticon_workbook_import_preserves_project_values_and_undo_history() {
+    use crate::model::{EmoticonOption, EmoticonOptionId};
+
+    let ready_id =
+        EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000201").unwrap();
+    let blocked_id =
+        EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000202").unwrap();
+    let mut wbs = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(
+            HierarchyCode::parse("1").unwrap(),
+            vec![String::new()],
+        ))
+        .build(),
+        vec!["Status".into()],
+    )
+    .unwrap();
+    let mut definitions = wbs.definitions().clone();
+    definitions
+        .set_emoticon_settings(
+            0,
+            vec![
+                EmoticonOption {
+                    id: ready_id,
+                    emoticon: "✅".into(),
+                    description: "Ready".into(),
+                },
+                EmoticonOption {
+                    id: blocked_id,
+                    emoticon: "🛑".into(),
+                    description: "Blocked".into(),
+                },
+            ],
+            Some(ready_id),
+        )
+        .unwrap();
+    wbs.apply_definitions(definitions.clone()).unwrap();
+    wbs.set_attribute(
+        &HierarchyCode::parse("1").unwrap(),
+        "Status",
+        ready_id.to_string(),
+    )
+    .unwrap();
+
+    let mut project = project::ProjectState {
+        wbs: Some(wbs),
+        definitions,
+        undo_history: crate::model::EditHistory::default(),
+    };
+    project
+        .save_edit(&project::Edit::Single {
+            code: HierarchyCode::parse("1").unwrap(),
+            name: "Status".into(),
+            value: blocked_id.to_string(),
+        })
+        .unwrap();
+    let before_wbs = project.wbs.clone();
+    let before_definitions = project.definitions.clone();
+    assert!(project.can_undo());
+    let incoming = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(
+            HierarchyCode::parse("1").unwrap(),
+            vec!["unmatched".into()],
+        ))
+        .build(),
+        vec!["Status".into()],
+    )
+    .unwrap();
+
+    assert!(project.import(incoming).is_err());
+    assert_eq!(project.wbs, before_wbs);
+    assert_eq!(project.definitions, before_definitions);
+    assert!(project.can_undo());
+}
+
+#[test]
+fn removing_an_unused_emoticon_option_prunes_incompatible_undo_entries() {
+    use crate::model::{EmoticonOption, EmoticonOptionId};
+
+    let ready_id =
+        EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000201").unwrap();
+    let blocked_id =
+        EmoticonOptionId::from_persisted("00000000-0000-4000-8000-000000000202").unwrap();
+    let mut wbs = WorkBreakdownStructure::new(
+        tree_struct::NodeBuilder::new(crate::model::WorkPackageSeed::new(
+            HierarchyCode::parse("1").unwrap(),
+            vec![String::new()],
+        ))
+        .build(),
+        vec!["Status".into()],
+    )
+    .unwrap();
+    let mut definitions = wbs.definitions().clone();
+    definitions
+        .set_emoticon_settings(
+            0,
+            vec![
+                EmoticonOption {
+                    id: ready_id,
+                    emoticon: "✅".into(),
+                    description: "Ready".into(),
+                },
+                EmoticonOption {
+                    id: blocked_id,
+                    emoticon: "🛑".into(),
+                    description: "Blocked".into(),
+                },
+            ],
+            Some(ready_id),
+        )
+        .unwrap();
+    wbs.apply_definitions(definitions.clone()).unwrap();
+    wbs.set_attribute(
+        &HierarchyCode::parse("1").unwrap(),
+        "Status",
+        ready_id.to_string(),
+    )
+    .unwrap();
+    let mut project = project::ProjectState {
+        wbs: Some(wbs),
+        definitions,
+        undo_history: crate::model::EditHistory::default(),
+    };
+
+    for value in [blocked_id.to_string(), ready_id.to_string()] {
+        project
+            .save_edit(&project::Edit::Single {
+                code: HierarchyCode::parse("1").unwrap(),
+                name: "Status".into(),
+                value,
+            })
+            .unwrap();
+    }
+    assert!(project.can_undo());
+
+    let mut remaining = project.definitions.clone();
+    remaining
+        .set_emoticon_settings(
+            0,
+            vec![EmoticonOption {
+                id: ready_id,
+                emoticon: "✅".into(),
+                description: "Ready".into(),
+            }],
+            Some(ready_id),
+        )
+        .unwrap();
+    project.apply_definitions(remaining, &[]).unwrap();
+
+    assert!(!project.can_undo());
+    assert_eq!(
+        project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&HierarchyCode::parse("1").unwrap(), "Status"),
+        Some(ready_id.to_string().as_str())
+    );
+}
+
 fn attribute_app() -> App {
     let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
     app.workspace.apply_import_result(Ok(include_bytes!(concat!(

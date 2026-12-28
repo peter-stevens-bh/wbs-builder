@@ -62,6 +62,64 @@ pub struct EmoticonSettings {
     pub default_option_id: Option<EmoticonOptionId>,
 }
 
+impl EmoticonSettings {
+    pub(super) fn into_definition_parts(self) -> (Vec<EmoticonOption>, String) {
+        (
+            self.options,
+            self.default_option_id
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
+        )
+    }
+}
+
+/// Validates the raw settings used by collection replacement and restoration.
+pub(super) fn normalize_definition_settings(
+    options: Vec<EmoticonOption>,
+    default_value: &str,
+) -> Result<(Vec<EmoticonOption>, String), String> {
+    let default_option_id = parse_default_option_id(default_value)
+        .map_err(|error| format!("invalid default option ID: {error}"))?;
+    let mut emoticon = EmoticonType::default();
+    emoticon.load_settings(EmoticonSettings {
+        options,
+        default_option_id,
+    })?;
+    Ok(emoticon.settings.into_definition_parts())
+}
+
+fn parse_default_option_id(value: &str) -> Result<Option<EmoticonOptionId>, uuid::Error> {
+    if value.is_empty() {
+        Ok(None)
+    } else {
+        EmoticonOptionId::from_persisted(value).map(Some)
+    }
+}
+
+pub(super) fn normalize_value(options: &[EmoticonOption], value: &str) -> Result<String, String> {
+    let mut emoticon = EmoticonType::default();
+    emoticon.load_settings(EmoticonSettings {
+        options: options.to_vec(),
+        default_option_id: None,
+    })?;
+    emoticon.normalize_value(value)
+}
+
+pub(super) fn normalize_import_value(
+    options: &[EmoticonOption],
+    default_value: &str,
+    value: &str,
+) -> Result<String, String> {
+    let default_option_id =
+        parse_default_option_id(default_value).map_err(|error| error.to_string())?;
+    let mut emoticon = EmoticonType::default();
+    emoticon.load_settings(EmoticonSettings {
+        options: options.to_vec(),
+        default_option_id,
+    })?;
+    emoticon.normalize_import_value(value)
+}
+
 /// Emoticon attribute behavior independent of the user interface.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EmoticonType {
@@ -145,6 +203,22 @@ impl EmoticonType {
             .map(|option| option.id.to_string())
             .ok_or_else(|| "value is not a configured emoticon option.".to_owned())
     }
+
+    /// Matches a workbook cell to an option by its case-insensitive description.
+    pub(super) fn normalize_import_value(&self, value: &str) -> Result<String, String> {
+        let description = value.trim();
+        if description.is_empty() {
+            return Ok(String::new());
+        }
+        let mapper = icu_casemap::CaseMapper::new();
+        let folded = mapper.fold_string(description);
+        self.settings
+            .options
+            .iter()
+            .find(|option| mapper.fold_string(&option.description) == folded)
+            .map(|option| option.id.to_string())
+            .ok_or_else(|| format!("'{description}' does not match an emoticon description."))
+    }
 }
 
 impl AttributeDefinitionType for EmoticonType {
@@ -182,6 +256,26 @@ mod tests {
             emoticon: icon.into(),
             description: description.into(),
         }
+    }
+
+    #[test]
+    fn definition_settings_conversion_validates_and_canonicalizes() {
+        let ready = option("✅", " Ready ");
+        let id = ready.id;
+        let (options, default_value) =
+            normalize_definition_settings(vec![ready.clone()], &id.to_string().to_uppercase())
+                .unwrap();
+        assert_eq!(options[0].description, "Ready");
+        assert_eq!(default_value, id.to_string());
+        assert_eq!(
+            normalize_import_value(&options, &default_value, " ready ").unwrap(),
+            id.to_string()
+        );
+        assert!(normalize_definition_settings(vec![ready.clone()], "not-an-id").is_err());
+        assert!(
+            normalize_definition_settings(vec![ready], &EmoticonOptionId::new().to_string())
+                .is_err()
+        );
     }
 
     #[test]
