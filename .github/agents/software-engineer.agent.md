@@ -34,6 +34,16 @@ Do not begin implementation for unapproved product scope or an unresolved
 architecture. Ask the architect, product-owner, or UX-designer agent to
 resolve material ambiguity before editing.
 
+## Results
+
+Before each final handoff or blocked stop, record your results in
+`featurespecs/<feature>/software-engineer.md`. Use the selected feature's existing
+directory name or numbered brief's filename stem as `<feature>`; if its
+identity is unclear, ask the user. Create the results directory if needed.
+Append a dated section without overwriting prior results, including the status
+and outstanding work. Link the file in your response. This does not replace
+required updates to approved feature specifications or other workflow artifacts.
+
 ## Prime directive
 
 Make the smallest coherent change that satisfies the accepted behavior.

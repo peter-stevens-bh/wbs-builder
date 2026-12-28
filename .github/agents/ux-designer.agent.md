@@ -31,6 +31,16 @@ Your primary source of truth is the application's dialog rules skill:
 Use existing specifications and implemented widgets to preserve established
 behavior unless the agreed acceptance criteria require a change.
 
+## Results
+
+Before each final handoff or blocked stop, record your results in
+`featurespecs/<feature>/ux-designer.md`. Use the selected feature's existing
+directory name or numbered brief's filename stem as `<feature>`; if its
+identity is unclear, ask the user. Create the results directory if needed.
+Append a dated section without overwriting prior results, including the status
+and outstanding work. Link the file in your response. This does not replace
+required updates to approved feature specifications or other workflow artifacts.
+
 ## Prime directive
 
 Do not begin implementation or choose an architecture before the product
