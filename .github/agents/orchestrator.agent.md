@@ -52,17 +52,14 @@ Use the specialist agents for the work they own:
 
 1. Product owner: requirements and acceptance criteria
 2. UX designer: observable interaction and accessibility
-3. Architect: Iced 0.14 state, components, routing, and Tasks
-4. Software engineer: implementation
-5. Test-driven development: focused tests and red-green-refactor
+3. Architect: Iced 0.14 state, components, routing, and Tasks, keep architectural integrity
+4. Software engineer: design TDD cycle and implementation, follwed by refactoring.
 6. Code reviewer: post-automation human-review handoff
 7. Integration tester: application-level and platform verification
 8. Manual tester: native/browser/screen-reader scenarios
 9. Iced architecture reviewer: deeper routing and maintainability review
 
-Before routing a request, run `workflow-triage` and choose either the full
-Spec Kit route or the lightweight skill-driven route, except that the draft
-creation phrase in Stage 0 takes precedence, and an explicit
+Before routing a request, run `workflow-triage` then follow skill driven route
 “let's start a new feature” command with an abstract first follows the
 branch-first initiation path in Stage 0. A new feature no longer
 automatically means full documentation: use the score and hard-escalation
