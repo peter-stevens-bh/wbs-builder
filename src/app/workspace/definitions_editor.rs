@@ -93,7 +93,7 @@ impl WorkspaceState {
                 false,
             )),
             definitions_editor::Outcome::Cancel => {
-                self.dialog_feedback = Some("Attribute changes cancelled.");
+                self.set_dialog_feedback("Attribute changes cancelled.");
                 self.handle_modal_action(Action::CloseAttributes)
             }
             definitions_editor::Outcome::Save(definitions, removed) => {
@@ -104,7 +104,7 @@ impl WorkspaceState {
                     return Task::none();
                 }
                 self.attribute_error = None;
-                self.dialog_feedback = Some("Attributes saved.");
+                self.set_dialog_feedback("Attributes saved.");
                 self.handle_modal_action(Action::CloseAttributes)
             }
         }

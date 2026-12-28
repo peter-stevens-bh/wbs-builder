@@ -216,8 +216,9 @@ fn shell(
     }
     shell_content = shell_content.push(bar).push(workspace_content).push(footer(
         workspace
-            .export_feedback
-            .clone()
+            .mermaid_export
+            .feedback()
+            .map(str::to_owned)
             .or_else(|| workspace.dialog_feedback.map(str::to_owned)),
     ));
     let base = container(shell_content)

@@ -1,14 +1,9 @@
-//! Platform-specific delivery for Mermaid Markdown exports.
+//! Native picker and file delivery for Mermaid Markdown exports.
 
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Completion {
-    Saved,
-    Cancelled,
-}
+use super::Completion;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn save_as(
     markdown: String,
     suggested_name: String,

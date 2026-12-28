@@ -183,7 +183,7 @@ impl WorkspaceState {
             Outcome::Save => self.save_attribute_on_enter(),
             Outcome::Cancel => {
                 if self.modal_editor_open() {
-                    self.dialog_feedback = Some("Work-package changes cancelled.");
+                    self.set_dialog_feedback("Work-package changes cancelled.");
                 }
                 self.close_attribute_editor();
                 Task::none()
@@ -247,7 +247,7 @@ impl WorkspaceState {
         match Workspace::save_attribute(self) {
             Ok(()) => {
                 if self.modal_editor_open() {
-                    self.dialog_feedback = Some("Work package saved.");
+                    self.set_dialog_feedback("Work package saved.");
                 }
                 self.close_attribute_editor();
                 true
@@ -268,7 +268,7 @@ impl WorkspaceState {
         match self.value_editor.key_action(&key, modifiers) {
             Some(KeyAction::Cancel) => {
                 if self.modal_editor_open() {
-                    self.dialog_feedback = Some("Work-package changes cancelled.");
+                    self.set_dialog_feedback("Work-package changes cancelled.");
                 }
                 self.close_attribute_editor();
                 Task::none()
