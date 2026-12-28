@@ -11,7 +11,10 @@ use self::settings_dialog::SettingsDialog;
 use crate::model::CurrencyFormat;
 #[cfg(test)]
 use crate::model::DateSettings;
-use crate::model::{AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType};
+use crate::model::{
+    AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, EmoticonOptionId,
+    WorkBreakdownStructure,
+};
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_currency_settings as currency_settings;
@@ -19,6 +22,7 @@ use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_dialog;
 #[cfg(test)]
 use crate::ui::components::stdwidget_dialog::DialogAction;
+use crate::ui::components::stdwidget_emoticon_settings as emoticon;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
 use crate::ui::components::stdwidget_text_settings as text_settings;
@@ -52,6 +56,8 @@ pub(crate) struct State {
     active_settings: SettingsDialog,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
+    emoticon_usage:
+        std::collections::HashMap<AttributeId, std::collections::HashSet<EmoticonOptionId>>,
     notice: Option<&'static str>,
     pub(crate) error: Option<String>,
 }
@@ -86,6 +92,7 @@ pub(crate) enum Event {
     NumberSettings(number_settings::Event),
     CurrencySettings(currency_settings::Event),
     DateSettings(date_settings::Event),
+    EmoticonSettings(emoticon::Event),
     Save,
     Cancel,
 }
@@ -145,6 +152,15 @@ impl State {
         Self::with_locale(definitions, NumberLocale::system())
     }
 
+    pub(crate) fn with_wbs(
+        definitions: &AttributeDefinitions,
+        wbs: Option<&WorkBreakdownStructure>,
+    ) -> Self {
+        let mut state = Self::new(definitions);
+        state.emoticon_usage = emoticon::usage(definitions, wbs);
+        state
+    }
+
     fn with_locale(
         definitions: &AttributeDefinitions,
         locale: Result<NumberLocale, String>,
@@ -170,6 +186,7 @@ impl State {
             active_settings: SettingsDialog::Closed,
             drag: None,
             locale,
+            emoticon_usage: Default::default(),
             notice: None,
             error: None,
         }
@@ -360,7 +377,14 @@ impl State {
         if index >= self.rows.len() {
             return Outcome::None;
         }
-        self.rows[index].definition.change_type(kind);
+        if !emoticon::retains_existing_settings(&self.rows[index].definition.kind, &kind) {
+            let kind = if matches!(kind, AttributeType::Emoticon { .. }) {
+                emoticon::initial_kind()
+            } else {
+                kind
+            };
+            self.rows[index].definition.change_type(kind);
+        }
         self.selected = Some(index);
         self.error = None;
         Outcome::None
@@ -458,6 +482,18 @@ impl State {
                 self.active_settings =
                     SettingsDialog::Text(index, text_settings::State::new(row.definition.clone()));
                 text_settings::MINIMUM_INPUT_ID
+            }
+            AttributeType::Emoticon { .. } => {
+                let used = self
+                    .emoticon_usage
+                    .get(&row.definition.id)
+                    .cloned()
+                    .unwrap_or_default();
+                self.active_settings = SettingsDialog::Emoticon(
+                    index,
+                    emoticon::State::new(row.definition.clone(), used),
+                );
+                emoticon::FIRST_PICKER_ID
             }
         };
         self.selected = Some(index);
@@ -578,6 +614,7 @@ impl DefinitionsEditor for State {
                     | Event::ChoiceSettings(_)
                     | Event::NumberSettings(_)
                     | Event::CurrencySettings(_)
+                    | Event::EmoticonSettings(_)
             )
         {
             return Outcome::None;
@@ -602,7 +639,8 @@ impl DefinitionsEditor for State {
             | Event::BooleanSettings(_)
             | Event::ChoiceSettings(_)
             | Event::NumberSettings(_)
-            | Event::CurrencySettings(_)) => self.update_settings_handler(event),
+            | Event::CurrencySettings(_)
+            | Event::EmoticonSettings(_)) => self.update_settings_handler(event),
             Event::MoveFocus(reverse) => self.update_move_focus_handler(reverse),
             Event::ConfirmRemove => self.update_confirm_remove_handler(),
             Event::CancelRemove => self.update_cancel_remove_handler(),
@@ -648,6 +686,92 @@ impl<'a> AttributeEditorView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emoticon_is_available_in_type_selector() {
+        assert!(
+            AttributeType::all()
+                .iter()
+                .any(|kind| matches!(kind, AttributeType::Emoticon { .. }))
+        );
+    }
+
+    #[test]
+    fn reselecting_emoticon_preserves_its_options_and_default() {
+        use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId};
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        let id = EmoticonOptionId::new();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id,
+                    emoticon: EMOTICON_PALETTE[0].into(),
+                    description: "Blocked".into(),
+                }],
+                Some(id),
+            )
+            .unwrap();
+        let mut draft = State::new(&definitions);
+        let original = draft.rows[0].definition.clone();
+        draft.update(Event::Kind(0, AttributeType::Emoticon { options: vec![] }));
+        assert_eq!(draft.rows[0].definition, original);
+    }
+
+    #[test]
+    fn emoticon_settings_cancel_keeps_existing_draft_unchanged() {
+        use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId};
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        definitions.insert_text(1, "Notes").unwrap();
+        let option_id = EmoticonOptionId::new();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id: option_id,
+                    emoticon: EMOTICON_PALETTE[0].into(),
+                    description: "Blocked".into(),
+                }],
+                Some(option_id),
+            )
+            .unwrap();
+        let original = definitions.clone();
+        let mut state = State::new(&definitions);
+        state.update(Event::Name(1, "Draft notes".into()));
+        state.notice = Some("Settings staged. Save Attributes to apply them.");
+        let draft = state
+            .rows
+            .iter()
+            .map(|row| row.definition.clone())
+            .collect::<Vec<_>>();
+
+        assert!(matches!(
+            state.update(Event::OpenTypeSettings(0)),
+            Outcome::FocusControl(emoticon::FIRST_PICKER_ID)
+        ));
+        state.update(Event::EmoticonSettings(emoticon::Event::Description(
+            option_id,
+            "Changed".into(),
+        )));
+        assert!(matches!(state.update(Event::Cancel), Outcome::FocusName(0)));
+        assert!(matches!(state.active_settings, SettingsDialog::Closed));
+        assert_eq!(
+            state
+                .rows
+                .iter()
+                .map(|row| row.definition.clone())
+                .collect::<Vec<_>>(),
+            draft
+        );
+        assert_eq!(definitions, original);
+        assert!(matches!(
+            state.update(Event::OpenTypeSettings(1)),
+            Outcome::FocusControl(text_settings::MINIMUM_INPUT_ID)
+        ));
+    }
 
     #[test]
     fn active_settings_blocks_other_dialogs_and_preserves_its_draft() {

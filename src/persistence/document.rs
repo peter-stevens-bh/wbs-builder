@@ -121,6 +121,9 @@ pub enum AttributeKindDocument {
     Choice {
         choices: Vec<String>,
     },
+    Emoticon {
+        options: Vec<EmoticonOptionDocument>,
+    },
     Date {
         presentation: DatePresentationDocument,
         #[serde(deserialize_with = "deserialize_required_option")]
@@ -128,6 +131,15 @@ pub enum AttributeKindDocument {
         #[serde(deserialize_with = "deserialize_required_option")]
         max: Option<String>,
     },
+}
+
+/// The persisted identity and presentation fields for one Emoticon option.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmoticonOptionDocument {
+    pub id: String,
+    pub emoticon: String,
+    pub description: String,
 }
 
 /// The portable representation of currency presentation.

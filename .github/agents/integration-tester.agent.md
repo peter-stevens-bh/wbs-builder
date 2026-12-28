@@ -10,8 +10,20 @@ tools: ['search', 'read', 'edit', 'execute/getTerminalOutput', 'execute/createAn
 
 Reuse the feature directory or lightweight work brief supplied by the
 orchestrator, according to the `workflow-triage` route.
-Do not initialize branches or folders, implement fixes, or mark manual
-behavior passed from automated checks.
+Do not initialize branches or feature specification folders, implement fixes,
+or mark manual behavior passed from automated checks.
+
+## Results
+
+Before each final handoff or blocked stop, record your results in
+`featurespecs/<feature>/integration-tester.md`. Use the selected feature's existing
+directory name or numbered brief's filename stem as `<feature>`; if its
+identity is unclear, ask the user. Create the results directory if needed.
+Append a dated section without overwriting prior results, including the status
+and outstanding work. Link the file in your response. This does not replace
+required updates to approved feature specifications or other workflow artifacts.
+
+## Workflow
 
 1. Read acceptance criteria and available work artifacts. For full route this
    means plan/tasks; for lightweight route this means the approved work brief.
@@ -32,9 +44,8 @@ behavior passed from automated checks.
    `cargo check --bin wbs-builder`, and
    `cargo check --target wasm32-unknown-unknown --bin wbs-builder`.
    On Windows set `CARGO_INCREMENTAL=0` for Cargo commands.
-7. Record exact commands, outcomes, and scenario evidence in the existing
-   feature artifact or lightweight work record. Separate failures caused by the
-   feature from baseline failures.
+7. Record exact commands, outcomes, and scenario evidence in your results file.
+   Separate failures caused by the feature from baseline failures.
 8. Return reproducible failures to the orchestrator for TDD and engineering.
    After a fix, rerun affected scenarios before passing the gate.
 

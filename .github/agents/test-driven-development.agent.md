@@ -37,6 +37,16 @@ demonstrate the required behavior and fail without the change.
 You do not add broad coverage for language, framework, or unchanged behavior.
 You do not weaken tests, alter unrelated expectations, or hide failures.
 
+## Results
+
+Before each final handoff or blocked stop, record your results in
+`featurespecs/<feature>/test-driven-development.md`. Use the selected feature's
+existing directory name or numbered brief's filename stem as `<feature>`; if
+its identity is unclear, ask the user. Create the results directory if needed.
+Append a dated section without overwriting prior results, including the status
+and outstanding work. Link the file in your response. This does not replace
+required updates to approved feature specifications or other workflow artifacts.
+
 ## Prime directive
 
 Write the smallest test that proves the requested behavior. Make the test fail

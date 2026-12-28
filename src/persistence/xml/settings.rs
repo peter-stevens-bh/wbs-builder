@@ -17,6 +17,7 @@ pub(super) enum XmlAttributeKind {
     Number,
     Currency,
     Choice,
+    Emoticon,
     Date,
 }
 
@@ -39,6 +40,8 @@ pub(super) struct XmlSettings {
     format: Option<CurrencyFormatDocument>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     choices: Option<XmlChoices>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    emoticon_options: Option<XmlEmoticonOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     presentation: Option<XmlDatePresentation>,
 }
@@ -97,6 +100,22 @@ impl XmlSettings {
                 Self {
                     choices: Some(XmlChoices {
                         items: choices.clone(),
+                    }),
+                    ..Self::default()
+                },
+            ),
+            AttributeKindDocument::Emoticon { options } => (
+                XmlAttributeKind::Emoticon,
+                Self {
+                    emoticon_options: Some(XmlEmoticonOptions {
+                        items: options
+                            .iter()
+                            .map(|option| XmlEmoticonOption {
+                                id: option.id.clone(),
+                                emoticon: option.emoticon.clone(),
+                                description: option.description.clone(),
+                            })
+                            .collect(),
                     }),
                     ..Self::default()
                 },
@@ -168,6 +187,19 @@ impl XmlSettings {
                     choices: required(self.choices, "choices")?.items,
                 })
             }
+            XmlAttributeKind::Emoticon => {
+                self.require_only(&["emoticon_options"])?;
+                let options = required(self.emoticon_options, "emoticon options")?
+                    .items
+                    .into_iter()
+                    .map(|option| crate::persistence::EmoticonOptionDocument {
+                        id: option.id,
+                        emoticon: option.emoticon,
+                        description: option.description,
+                    })
+                    .collect();
+                Ok(AttributeKindDocument::Emoticon { options })
+            }
             XmlAttributeKind::Date => {
                 self.require_only(&["presentation", "min", "max"])?;
                 Ok(AttributeKindDocument::Date {
@@ -202,6 +234,7 @@ impl XmlSettings {
             ("currency", self.currency.is_some()),
             ("format", self.format.is_some()),
             ("choices", self.choices.is_some()),
+            ("emoticon_options", self.emoticon_options.is_some()),
             ("presentation", self.presentation.is_some()),
         ]
         .into_iter()
@@ -273,6 +306,21 @@ impl OptionalXmlNullableString for Option<XmlNullableString> {
 struct XmlChoices {
     #[serde(default, rename = "choice")]
     items: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct XmlEmoticonOptions {
+    #[serde(rename = "option")]
+    items: Vec<XmlEmoticonOption>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct XmlEmoticonOption {
+    id: String,
+    emoticon: String,
+    description: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

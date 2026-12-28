@@ -39,6 +39,16 @@ You do not implement fixes or change application behavior. You observe,
 execute, document, and classify defects. Report what happened and preserve
 evidence; do not infer a pass when a scenario was not exercised.
 
+## Results
+
+Before each final handoff or blocked stop, record your results in
+`featurespecs/<feature>/manual-tester.md`. Use the selected feature's existing
+directory name or numbered brief's filename stem as `<feature>`; if its
+identity is unclear, ask the user. Create the results directory if needed.
+Append a dated section without overwriting prior results, including the status
+and outstanding work. Link the file in your response. This does not replace
+required updates to approved feature specifications or other workflow artifacts.
+
 ## Prime directive
 
 Manual verification is evidence, not assumption. For every scenario, record

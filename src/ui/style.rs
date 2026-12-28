@@ -35,6 +35,7 @@ impl Style {
     pub const DIALOG_ACTION_SPACING: f32 = 8.0;
     pub const DIALOG_LABEL_WIDTH: f32 = 100.0;
     pub const DIALOG_INPUT_PADDING: u16 = 8;
+    pub const DIALOG_ERROR_BORDER_WIDTH: f32 = 1.0;
     pub const DIALOG_ACTION_PADDING: [u16; 2] = [10, 16];
     pub const DIALOG_ACTION_RESERVED_HEIGHT: f32 = 48.0;
     pub const DIALOG_TITLE_TEXT_SIZE: u32 = 22;

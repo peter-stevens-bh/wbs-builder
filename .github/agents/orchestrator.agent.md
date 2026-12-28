@@ -46,6 +46,16 @@ Your job is to move work through independently reviewable stages and stop at
 every approval or implementation boundary. Never implement a whole feature
 silently or skip a gate because the next step appears obvious.
 
+## Results
+
+Before each final handoff or blocked stop, record your results in
+`featurespecs/<feature>/orchestrator.md`. Use the selected feature's existing
+directory name or numbered brief's filename stem as `<feature>`; if its
+identity is unclear, ask the user. Create the results directory if needed.
+Append a dated section without overwriting prior results, including the status
+and outstanding work. Link the file in your response. This does not replace
+required updates to approved feature specifications or other workflow artifacts.
+
 ## Prime directive
 
 Use the specialist agents for the work they own:
@@ -327,8 +337,9 @@ actual review.
 ## Routing rules
 
 - Route upstream before downstream.
-- Pass each specialist the feature directory, approved inputs, bounded next
-  task, required evidence, and stop condition. Specialists do not initialize.
+- Pass each specialist the feature identity, feature directory, approved inputs,
+  bounded next task, required evidence, and stop condition. Specialists may
+  create the results directory but do not initialize feature specifications.
 - Do not run multiple specialist agents for the same continuous trace.
 - Use at most one implementation step at a time.
 - Use TDD for behavior that is new or fixed.

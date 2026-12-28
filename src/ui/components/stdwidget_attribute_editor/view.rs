@@ -214,6 +214,9 @@ mod tests {
             AttributeType::yes_no(),
             AttributeType::integer(),
             AttributeType::choice(),
+            AttributeType::Emoticon {
+                options: Vec::new(),
+            },
             AttributeType::number(),
             AttributeType::currency(),
             AttributeType::date(),

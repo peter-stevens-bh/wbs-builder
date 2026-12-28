@@ -11,7 +11,8 @@ pub use attribute_definition::{
     AttributeDefinition, AttributeDefinitionType, AttributeDefinitions, AttributeId, AttributeType,
     BooleanSettings, BooleanSettingsDraft, BooleanType, ChoiceSettings, ChoiceSettingsDraft,
     ChoiceType, CurrencyFormat, CurrencySettings, CurrencySettingsDraft, DateFormat,
-    DatePresentation, DateSettings, DateSettingsDraft, DateType, DefinitionError, IntegerSettings,
+    DatePresentation, DateSettings, DateSettingsDraft, DateType, DefinitionError, EMOTICON_PALETTE,
+    EmoticonOption, EmoticonOptionId, EmoticonSettings, EmoticonType, IntegerSettings,
     IntegerSettingsDraft, IntegerType, NumberSettings, NumberSettingsDraft, NumberType,
     TextSettings, TextSettingsDraft, TextType,
 };

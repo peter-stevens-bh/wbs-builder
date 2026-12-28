@@ -5,7 +5,7 @@ use crate::model::{
     WorkBreakdownStructure,
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
-use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
+use crate::ui::components::{stdwidget_choice, stdwidget_dialog, stdwidget_emoticon_picker};
 use crate::ui::style::{DialogStyleExt, Style, TextStyleExt, attribute_input_style};
 use iced::widget::{checkbox, column, container, text, text_input};
 use iced::{Element, keyboard};
@@ -411,7 +411,10 @@ fn package_editor_fields(
         let first_text = wbs.definitions().as_slice().iter().position(|definition| {
             !matches!(
                 definition.kind,
-                AttributeType::Date { .. } | AttributeType::YesNo | AttributeType::Choice { .. }
+                AttributeType::Date { .. }
+                    | AttributeType::YesNo
+                    | AttributeType::Choice { .. }
+                    | AttributeType::Emoticon { .. }
             )
         });
         for (index, (definition, value)) in
@@ -427,6 +430,30 @@ fn package_editor_fields(
                     text(format!("{display} (Date editing is not yet supported)"))
                         .size(14)
                         .color_muted(),
+                ]
+                .spacing_field_detail();
+                if let Some(error) = error {
+                    field = field.push(text(error.to_owned()).dialog_error());
+                }
+                fields = fields.push(field);
+            } else if let AttributeType::Emoticon { options } = &definition.kind {
+                let choice = stdwidget_emoticon_picker::package(options, value, error.is_some())
+                    .map(move |event| match event {
+                        stdwidget_emoticon_picker::Event::Opened => Event::ChoiceOpened,
+                        stdwidget_emoticon_picker::Event::Selected(value) => Event::PackageInput {
+                            attribute_id,
+                            value,
+                        },
+                    });
+                let mut field = column![
+                    text(definition.name.clone()).size(14).color_ink(),
+                    stdwidget_dialog::observe_blur(
+                        choice,
+                        Event::PackageBlur {
+                            editor_id,
+                            attribute_id
+                        }
+                    ),
                 ]
                 .spacing_field_detail();
                 if let Some(error) = error {

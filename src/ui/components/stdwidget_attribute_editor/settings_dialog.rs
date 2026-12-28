@@ -1,8 +1,8 @@
 //! Adapts the active type-settings component to the attribute editor's parent events.
 
 use super::{
-    Event, boolean_settings, choice_settings, currency_settings, date_settings, integer_settings,
-    number_settings, stdwidget_dialog, text_settings,
+    Event, boolean_settings, choice_settings, currency_settings, date_settings, emoticon,
+    integer_settings, number_settings, stdwidget_dialog, text_settings,
 };
 use iced::Task;
 use iced::keyboard::{self, Key, key::Named};
@@ -24,6 +24,7 @@ pub(super) enum SettingsDialog {
     Number(usize, number_settings::State),
     Currency(usize, currency_settings::State),
     Date(usize, date_settings::State),
+    Emoticon(usize, emoticon::State),
 }
 
 impl SettingsDialog {
@@ -37,12 +38,18 @@ impl SettingsDialog {
             Self::Number(_, editor) => Some(editor.view().map(Event::NumberSettings)),
             Self::Currency(_, editor) => Some(editor.view().map(Event::CurrencySettings)),
             Self::Date(_, editor) => Some(editor.view().map(Event::DateSettings)),
+            Self::Emoticon(_, editor) => Some(editor.view().map(Event::EmoticonSettings)),
             Self::Closed => None,
         }
     }
 
     /// Converts an editor key event into the active child's dialog action.
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        if let Self::Emoticon(_, editor) = self {
+            return editor
+                .key_event(key, modifiers)
+                .map(Event::EmoticonSettings);
+        }
         let action = match key.as_ref() {
             Key::Named(Named::Escape) => DialogAction::Cancel,
             Key::Named(Named::Enter) if modifiers.control() => DialogAction::Save,
@@ -57,6 +64,7 @@ impl SettingsDialog {
             Self::Number(..) => Event::NumberSettings(number_settings::Event::Dialog(action)),
             Self::Currency(..) => Event::CurrencySettings(currency_settings::Event::Dialog(action)),
             Self::Date(..) => Event::DateSettings(date_settings::Event::Dialog(action)),
+            Self::Emoticon(..) => unreachable!("Emoticon keys are handled above"),
         })
     }
 
@@ -77,6 +85,7 @@ impl SettingsDialog {
                 currency_settings::move_focus(reverse).map(Event::CurrencySettings)
             }
             Self::Date(..) => date_settings::move_focus(reverse).map(Event::DateSettings),
+            Self::Emoticon(..) => emoticon::move_focus(reverse).map(Event::EmoticonSettings),
             Self::Closed => Task::none(),
         }
     }
@@ -146,6 +155,14 @@ impl SettingsDialog {
                 };
                 Some((*index, editor.update(event)))
             }
+            Self::Emoticon(index, editor) => {
+                let event = match event {
+                    Event::EmoticonSettings(event) => event,
+                    Event::Cancel => emoticon::Event::Dialog(DialogAction::Cancel),
+                    _ => return None,
+                };
+                Some((*index, editor.update(event)))
+            }
             Self::Closed => None,
         }
     }
@@ -160,7 +177,8 @@ impl SettingsDialog {
             | Self::Choice(index, _)
             | Self::Number(index, _)
             | Self::Currency(index, _)
-            | Self::Date(index, _) => Some(*index),
+            | Self::Date(index, _)
+            | Self::Emoticon(index, _) => Some(*index),
         }
     }
 }
