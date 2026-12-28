@@ -5,8 +5,8 @@ pub(crate) mod context_menu;
 pub(crate) use context_menu::{ChartContextMenu, ChartMenuState, ContextMenuEvent};
 
 use crate::model::{
-    AttributeDefinition, AttributeId, HierarchyCode, WorkBreakdownStructure, WorkPackageData,
-    WorkPackageId,
+    AttributeDefinition, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
+    WorkPackageData, WorkPackageId,
 };
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::style::Style;
@@ -364,6 +364,11 @@ pub(super) fn format_package_value(
 ) -> String {
     let value = package_label_text(package, first.map(|definition| definition.id));
     match first {
+        Some(AttributeDefinition {
+            kind: AttributeType::Emoticon { options },
+            ..
+        }) => crate::ui::components::stdwidget_emoticon_picker::display(options, value)
+            .unwrap_or_else(|error| format!("Display error: {error}")),
         Some(definition) => crate::ui::number_locale::display(&definition.kind, value)
             .unwrap_or_else(|error| format!("Display error: {error}")),
         None => String::new(),
@@ -428,6 +433,58 @@ mod tests {
     use crate::model::HierarchyCode;
     use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
+
+    #[test]
+    fn emoticon_card_displays_icon_and_tracks_option_edits() {
+        use crate::model::{EmoticonOption, EmoticonOptionId};
+        use tree_struct::NodeBuilder;
+
+        let code = HierarchyCode::parse("1").unwrap();
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(crate::model::WorkPackageSeed::new(
+                code.clone(),
+                vec![String::new()],
+            ))
+            .build(),
+            vec!["Status".into()],
+        )
+        .unwrap();
+        let id = EmoticonOptionId::new();
+        let mut definitions = wbs.definitions().clone();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id,
+                    emoticon: "✅".into(),
+                    description: "Ready".into(),
+                }],
+                None,
+            )
+            .unwrap();
+        wbs.apply_definitions(definitions.clone()).unwrap();
+        wbs.set_attribute(&code, "Status", id.to_string()).unwrap();
+        assert_eq!(
+            format_package_value(&wbs.root().content, first_visible_definition(&wbs)),
+            "✅"
+        );
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id,
+                    emoticon: "🛑".into(),
+                    description: "Blocked".into(),
+                }],
+                None,
+            )
+            .unwrap();
+        wbs.apply_definitions(definitions).unwrap();
+        assert_eq!(
+            format_package_value(&wbs.root().content, first_visible_definition(&wbs)),
+            "🛑"
+        );
+    }
 
     #[test]
     fn renamed_first_definition_keeps_the_tree_label() {

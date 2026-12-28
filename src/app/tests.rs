@@ -1885,6 +1885,111 @@ fn emoticon_parent_save_rechecks_usage_after_child_staging() {
 }
 
 #[test]
+fn emoticon_grid_and_tree_select_clear_and_preserve_drafts() {
+    use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId, WorkPackageSeed};
+    use crate::ui::components::stdwidget_wbs_table::WbsTable;
+    use tree_struct::NodeBuilder;
+
+    let code = HierarchyCode::parse("1").unwrap();
+    let mut wbs = WorkBreakdownStructure::new(
+        NodeBuilder::new(WorkPackageSeed::new(code.clone(), vec![String::new()])).build(),
+        vec!["Status".into()],
+    )
+    .unwrap();
+    let id = EmoticonOptionId::new();
+    let mut definitions = wbs.definitions().clone();
+    definitions
+        .set_emoticon_settings(
+            0,
+            vec![EmoticonOption {
+                id,
+                emoticon: EMOTICON_PALETTE[2].into(),
+                description: "Ready".into(),
+            }],
+            None,
+        )
+        .unwrap();
+    wbs.apply_definitions(definitions.clone()).unwrap();
+    let mut project = project::ProjectState::default();
+    project.definitions = definitions;
+    project.wbs = Some(wbs);
+    let mut app = App::new(|| {}, |_| {}, project);
+    app.workspace
+        .table
+        .reset(app.workspace.project.wbs.as_ref().unwrap());
+    let package_id = package_id(&app, &code);
+    let attribute_id = attribute_id(&app, "Status");
+    let selected = id.to_string();
+    for (value, expected) in [(selected.as_str(), selected.as_str()), ("", "")] {
+        let _ = app.update(Message::View(ViewEvent::Table(
+            TableEvent::ChooseAttribute {
+                package_id,
+                attribute_id,
+                value: value.into(),
+            },
+        )));
+        assert_eq!(
+            app.workspace
+                .project
+                .wbs
+                .as_ref()
+                .unwrap()
+                .attribute(&code, "Status"),
+            Some(expected)
+        );
+    }
+    let _ = app.update(Message::Undo);
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
+        Some(selected.as_str())
+    );
+
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(package_id),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            attribute_id,
+            value: String::new(),
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Cancel)));
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
+        Some(selected.as_str())
+    );
+    let _ = app.update(Message::View(ViewEvent::Tree(
+        org_chart::Event::EditPackage(package_id),
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::PackageInput {
+            attribute_id,
+            value: String::new(),
+        },
+    )));
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(ValueEvent::Save)));
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&code, "Status"),
+        Some("")
+    );
+}
+
+#[test]
 fn emoticon_edit_of_used_option_keeps_work_package_identity() {
     use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId, WorkPackageSeed};
     use crate::ui::components::stdwidget_dialog::DialogAction;

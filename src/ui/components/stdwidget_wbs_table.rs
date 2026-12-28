@@ -5,10 +5,10 @@ use crate::model::{
     WorkPackageData, WorkPackageId,
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
-use crate::ui::components::stdwidget_choice;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
+use crate::ui::components::{stdwidget_choice, stdwidget_emoticon_picker};
 use crate::ui::style::{Style, TextStyleExt, attribute_input_style, control_style, panel_style};
 use iced::advanced::Renderer as _;
 use iced::advanced::Widget;
@@ -1036,6 +1036,38 @@ fn attribute_cell(
     selected: Option<&HierarchyCode>,
     drag: DragRowState,
 ) -> Element<'static, Event> {
+    if let AttributeType::Emoticon { options } = kind {
+        let package_id = package.id();
+        let selected = selected == Some(&package.hierarchy_code);
+        let input = stdwidget_emoticon_picker::grid(options, &package.attributes()[&id]).map(
+            move |event| match event {
+                stdwidget_emoticon_picker::Event::Opened => Event::SelectRow {
+                    package_id,
+                    clicked_attribute_id: Some(id),
+                    focus_after: false,
+                },
+                stdwidget_emoticon_picker::Event::Selected(value) => Event::ChooseAttribute {
+                    package_id,
+                    attribute_id: id,
+                    value,
+                },
+            },
+        );
+        return mouse_area(
+            container(input)
+                .id(attribute_cell_scope_id(package_id, id))
+                .padding([8, 12])
+                .width(Fill)
+                .style(move |_| row_style(selected, drag)),
+        )
+        .on_press(Event::SelectRow {
+            package_id,
+            clicked_attribute_id: Some(id),
+            focus_after: false,
+        })
+        .on_right_press(Event::OpenRowMenu(package_id))
+        .into();
+    }
     if matches!(kind, AttributeType::Date { .. }) {
         let selected = selected == Some(&package.hierarchy_code);
         let value = crate::ui::number_locale::display(kind, &package.attributes()[&id])
