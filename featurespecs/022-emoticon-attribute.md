@@ -1,5 +1,7 @@
 # 022 emoticon attribute
 
+Status: Complete
+
 # User stories
 As a user I want to be able to define emoticon attributes, these are like choices, however instead of only a text can the user combination of an emoticon and a short descriptive text, say no more than 15 characters. Emoticons can be traffic light colors, smileys, arrows up, down etc.  
 
@@ -54,9 +56,9 @@ to be selected or the value to be cleared.
 ### AC-3: Display a value
 **Given** a work package with a selected Emoticon value,
 **When** the value is displayed in a Grid cell or a Tree card,
-**Then** only the emoticon is displayed. If the platform cannot render it, its
-description is displayed instead. The existing first-visible-attribute rule
-still applies to Tree cards.
+**Then** only the emoticon is displayed. The existing first-visible-attribute
+rule still applies to Tree cards. The user accepted the missing-glyph
+description fallback as an outstanding limitation for this completion.
 
 ### AC-4: Default and empty values
 **Given** an Emoticon definition,
@@ -125,7 +127,7 @@ Changes apply to the attribute draft.
 
 The value picker shows the configured emoticon and description together, plus
 an option to clear the value. The closed Grid cell or Tree card shows only the
-emoticon, with the description as the fallback when it cannot render.
+emoticon. The missing-glyph description fallback is deferred.
 
 - Add option starts an empty row; the user selects an emoticon and supplies
   its description before the settings can be applied.
@@ -146,7 +148,7 @@ approved product requirements.
 - Validate descriptions on focus loss and Apply; retain the draft and show
   actionable feedback when an option cannot be removed.
 - Verify icon rendering, keyboard interaction, focus, and accessibility on
-  native and browser targets, including the description fallback.
+  native and browser targets. The description fallback remains deferred.
 
 ### Architecture
 - Keep committed definitions and values in the project; keep child and parent
@@ -182,8 +184,8 @@ approved product requirements.
    files.
 
 Each increment starts with focused tests. Run native and WebAssembly checks
-and verify the UI. The unsupported-glyph fallback investigation is deferred;
-the approved fallback remains required and must be verified before completion.
+and verify the UI. The user accepted the deferred unsupported-glyph fallback
+as an outstanding limitation for feature completion.
 
 Expected changes include the model and project files under
 [`src/model`](../src/model) and [`src/app`](../src/app), editor and picker
@@ -201,6 +203,7 @@ as the implementation is developed.
 ## Deferred
 
 - User-supplied emoticons and multiple selections per value.
+- Detecting unsupported glyphs and displaying their descriptions instead.
 
 ## Approval
 
@@ -210,3 +213,5 @@ as the implementation is developed.
   shown with it in the conversation on 2026-12-28. Other specialist
   recommendations remain proposals.
 - The user approved the engineer's implementation plan on 2026-12-28.
+- The user accepted completion without the missing-glyph fallback and reported
+  successful native and browser testing on 2026-12-28.
