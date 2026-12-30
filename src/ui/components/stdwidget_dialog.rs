@@ -6,13 +6,70 @@ use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
     widget::{self, Operation, Tree, operation, tree},
 };
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, container, row, scrollable, stack, text, text_input};
 use iced::{
-    Border, Color, Element, Event, Fill, Length, Rectangle, Size, Task, Theme, Vector, keyboard,
+    Border, Color, Element, Event, Fill, Length, Point, Rectangle, Size, Task, Theme, Vector,
+    keyboard,
 };
 use std::any::Any;
+use std::sync::Arc;
 
 pub(crate) const NO_ACTIVE_INPUT_ID: &str = "no-active-input";
+
+pub(crate) const HELP_WIDTH: f32 = 300.0;
+pub(crate) const HELP_TOP_SPACING: f32 = 6.0;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HelpContent {
+    pub(crate) accessible_name: String,
+    pub(crate) lines: Vec<String>,
+}
+
+impl HelpContent {
+    pub(crate) fn new(accessible_name: impl Into<String>, lines: Vec<String>) -> Self {
+        Self {
+            accessible_name: accessible_name.into(),
+            lines,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HelpEvent {
+    Toggle,
+    Open,
+    Dismiss,
+}
+
+pub(crate) struct DialogHelp<'a, Message> {
+    pub(crate) content: HelpContent,
+    pub(crate) open: bool,
+    pub(crate) on_event: Arc<dyn Fn(HelpEvent) -> Message + 'a>,
+}
+
+impl<'a, Message> Clone for DialogHelp<'a, Message> {
+    fn clone(&self) -> Self {
+        Self {
+            content: self.content.clone(),
+            open: self.open,
+            on_event: Arc::clone(&self.on_event),
+        }
+    }
+}
+
+impl<'a, Message> DialogHelp<'a, Message> {
+    pub(crate) fn new(
+        content: HelpContent,
+        open: bool,
+        on_event: impl Fn(HelpEvent) -> Message + 'a,
+    ) -> Self {
+        Self {
+            content,
+            open,
+            on_event: Arc::new(on_event),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DialogAction {
@@ -673,6 +730,98 @@ pub(crate) fn panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
     reading_panel(scope, width, max_height, reading, actions)
 }
 
+pub(crate) fn fixed_help_bounds(trigger: Rectangle, help_height: f32) -> Rectangle {
+    Rectangle::new(
+        Point::new(
+            trigger.x + trigger.width - HELP_WIDTH,
+            trigger.y + trigger.height + HELP_TOP_SPACING,
+        ),
+        Size::new(HELP_WIDTH, help_height),
+    )
+}
+
+pub(crate) fn clipped_help_bounds(viewport: Rectangle, fixed: Rectangle) -> Rectangle {
+    fixed.intersection(&viewport).unwrap_or_else(|| Rectangle {
+        x: fixed.x,
+        y: fixed.y,
+        width: 0.0,
+        height: 0.0,
+    })
+}
+
+pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 'a>(
+    scope: &'static str,
+    width: f32,
+    max_height: f32,
+    title: &'static str,
+    content: impl Into<Element<'a, Message, Theme, Renderer>>,
+    actions: impl Into<Element<'a, Message, Theme, Renderer>>,
+    help: Option<DialogHelp<'a, Message>>,
+) -> Element<'a, Message, Theme, Renderer> {
+    if help.is_none() {
+        let reading = scrollable(content).width(Fill).height(Length::Shrink);
+        return reading_panel(scope, width, max_height, reading, actions);
+    }
+
+    let header: Element<'a, Message, Theme, Renderer> = match help.as_ref() {
+        Some(help) => row![
+            text(title),
+            Space::new().width(Fill),
+            button(text("?")).on_press((help.on_event)(HelpEvent::Toggle)),
+        ]
+        .spacing(Style::DIALOG_ACTION_SPACING)
+        .align_y(iced::Alignment::Center)
+        .into(),
+        None => unreachable!("handled by the early None return"),
+    };
+
+    let reading = scrollable(content).width(Fill).height(Length::Shrink);
+    let reserved = f32::from(Style::DIALOG_PADDING) * 2.0
+        + Style::DIALOG_SECTION_SPACING
+        + Style::DIALOG_ACTION_RESERVED_HEIGHT
+        + 38.0;
+    let base = container(
+        column![
+            header,
+            container(reading).max_height((max_height - reserved).max(0.0)),
+            actions.into()
+        ]
+        .spacing_section(),
+    )
+    .id(scope)
+    .padding_dialog()
+    .width(width)
+    .max_height(max_height)
+    .height(Length::Shrink)
+    .style(panel_style)
+    .into();
+
+    match help {
+        Some(help) if help.open => {
+            let mut guidance = column![];
+            for line in &help.content.lines {
+                guidance = guidance.push(text(line.clone()));
+            }
+            let popover = container(guidance)
+                .width(HELP_WIDTH)
+                .padding(12)
+                .clip(true)
+                .style(panel_style);
+            let anchored = container(
+                row![Space::new().width(Fill), popover]
+                    .width(Fill)
+                    .height(Length::Shrink),
+            )
+            .width(Fill)
+            .height(Fill)
+            .padding([38.0, 24.0])
+            .clip(true);
+            stack![base, anchored].into()
+        }
+        _ => base,
+    }
+}
+
 pub(crate) fn reading_panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
     scope: &'static str,
     width: f32,
@@ -718,6 +867,139 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+
+    fn help_trigger_count(
+        dialog: &mut Element<'_, &'static str, Theme, ()>,
+        tree: &mut Tree,
+        node: &layout::Node,
+    ) -> usize {
+        let mut count = operation::focusable::count();
+        dialog.as_widget_mut().operate(
+            tree,
+            Layout::new(node),
+            &(),
+            &mut operation::black_box(&mut count),
+        );
+        match count.finish() {
+            operation::Outcome::Some(count) => count.total,
+            _ => 0,
+        }
+    }
+
+    fn direct_layout_child_count(node: &layout::Node) -> usize {
+        node.children().len()
+    }
+
+    #[test]
+    fn help_contract_none_preserves_panel_and_exposes_no_trigger() {
+        let mut existing: Element<'_, &'static str, Theme, ()> = panel(
+            "test-existing",
+            480.0,
+            520.0,
+            text("Body"),
+            save_cancel("save", "cancel"),
+        );
+        let mut existing_tree = Tree::new(&existing);
+        let existing_node = existing.as_widget_mut().layout(
+            &mut existing_tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        let mut dialog: Element<'_, &'static str, Theme, ()> = panel_with_help(
+            "test-no-help",
+            480.0,
+            520.0,
+            "Text Settings",
+            text("Body"),
+            save_cancel("save", "cancel"),
+            None,
+        );
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        assert_eq!(
+            help_trigger_count(&mut dialog, &mut tree, &node),
+            help_trigger_count(&mut existing, &mut existing_tree, &existing_node)
+        );
+        assert_eq!(direct_layout_child_count(&node), 1);
+    }
+
+    #[test]
+    fn help_contract_some_exposes_toggle_and_fixed_clipped_geometry() {
+        let config = DialogHelp::new(
+            HelpContent::new("Help: Text Settings", vec!["Enter the text".into()]),
+            false,
+            |event| match event {
+                HelpEvent::Toggle => "toggle",
+                HelpEvent::Open => "open",
+                HelpEvent::Dismiss => "dismiss",
+            },
+        );
+        assert_eq!(config.content.accessible_name, "Help: Text Settings");
+        assert!(!config.open);
+        assert_eq!((config.on_event)(HelpEvent::Toggle), "toggle");
+
+        let viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(500.0, 300.0));
+        let trigger = Rectangle::new(Point::new(440.0, 0.0), Size::new(32.0, 32.0));
+        let fixed = fixed_help_bounds(trigger, 180.0);
+        assert_eq!(
+            fixed,
+            Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 180.0))
+        );
+        assert_eq!(
+            clipped_help_bounds(viewport, fixed),
+            Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 180.0))
+                .intersection(&viewport)
+                .unwrap()
+        );
+        let short_viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(500.0, 50.0));
+        let clipped = clipped_help_bounds(short_viewport, fixed);
+        assert_eq!(
+            clipped,
+            Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 12.0))
+        );
+
+        let mut closed = config.clone();
+        closed.open = false;
+        let mut closed_dialog: Element<'_, &'static str, Theme, ()> = panel_with_help(
+            "test-with-help-closed",
+            480.0,
+            520.0,
+            "Text Settings",
+            text("Body"),
+            save_cancel("save", "cancel"),
+            Some(closed),
+        );
+        let mut closed_tree = Tree::new(&closed_dialog);
+        let closed_node = closed_dialog.as_widget_mut().layout(
+            &mut closed_tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        assert_eq!(direct_layout_child_count(&closed_node), 1);
+
+        let mut open = config.clone();
+        open.open = true;
+        let mut dialog: Element<'_, &'static str, Theme, ()> = panel_with_help(
+            "test-with-help",
+            480.0,
+            520.0,
+            "Text Settings",
+            text("Body"),
+            save_cancel("save", "cancel"),
+            Some(open),
+        );
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        assert_eq!(direct_layout_child_count(&node), 2);
+    }
 
     #[test]
     fn shared_actions_dispatch_and_report_save_failures() {
