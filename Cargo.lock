@@ -3760,6 +3760,7 @@ dependencies = [
  "calamine",
  "chrono",
  "iced",
+ "iced_runtime",
  "icu_calendar",
  "icu_casemap",
  "icu_datetime",

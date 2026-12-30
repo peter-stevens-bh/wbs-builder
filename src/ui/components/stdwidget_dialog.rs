@@ -1,5 +1,7 @@
 //! Shared content-sized dialog layout and actions.
 
+use crate::ui::components::help_tooltip;
+pub(crate) use crate::ui::components::help_tooltip::{DialogHelp, HelpContent, HelpEvent};
 use crate::ui::style::{DialogStyleExt, Style, attribute_input_style, control_style, panel_style};
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
@@ -8,68 +10,11 @@ use iced::advanced::{
 };
 use iced::widget::{Space, button, column, container, row, scrollable, stack, text, text_input};
 use iced::{
-    Border, Color, Element, Event, Fill, Length, Point, Rectangle, Size, Task, Theme, Vector,
-    keyboard,
+    Border, Color, Element, Event, Fill, Length, Rectangle, Size, Task, Theme, Vector, keyboard,
 };
 use std::any::Any;
-use std::sync::Arc;
 
 pub(crate) const NO_ACTIVE_INPUT_ID: &str = "no-active-input";
-
-pub(crate) const HELP_WIDTH: f32 = 300.0;
-pub(crate) const HELP_TOP_SPACING: f32 = 6.0;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct HelpContent {
-    pub(crate) accessible_name: String,
-    pub(crate) lines: Vec<String>,
-}
-
-impl HelpContent {
-    pub(crate) fn new(accessible_name: impl Into<String>, lines: Vec<String>) -> Self {
-        Self {
-            accessible_name: accessible_name.into(),
-            lines,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HelpEvent {
-    Toggle,
-    Open,
-    Dismiss,
-}
-
-pub(crate) struct DialogHelp<'a, Message> {
-    pub(crate) content: HelpContent,
-    pub(crate) open: bool,
-    pub(crate) on_event: Arc<dyn Fn(HelpEvent) -> Message + 'a>,
-}
-
-impl<'a, Message> Clone for DialogHelp<'a, Message> {
-    fn clone(&self) -> Self {
-        Self {
-            content: self.content.clone(),
-            open: self.open,
-            on_event: Arc::clone(&self.on_event),
-        }
-    }
-}
-
-impl<'a, Message> DialogHelp<'a, Message> {
-    pub(crate) fn new(
-        content: HelpContent,
-        open: bool,
-        on_event: impl Fn(HelpEvent) -> Message + 'a,
-    ) -> Self {
-        Self {
-            content,
-            open,
-            on_event: Arc::new(on_event),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DialogAction {
@@ -730,25 +675,6 @@ pub(crate) fn panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
     reading_panel(scope, width, max_height, reading, actions)
 }
 
-pub(crate) fn fixed_help_bounds(trigger: Rectangle, help_height: f32) -> Rectangle {
-    Rectangle::new(
-        Point::new(
-            trigger.x + trigger.width - HELP_WIDTH,
-            trigger.y + trigger.height + HELP_TOP_SPACING,
-        ),
-        Size::new(HELP_WIDTH, help_height),
-    )
-}
-
-pub(crate) fn clipped_help_bounds(viewport: Rectangle, fixed: Rectangle) -> Rectangle {
-    fixed.intersection(&viewport).unwrap_or_else(|| Rectangle {
-        x: fixed.x,
-        y: fixed.y,
-        width: 0.0,
-        height: 0.0,
-    })
-}
-
 pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 'a>(
     scope: &'static str,
     width: f32,
@@ -758,23 +684,11 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
     actions: impl Into<Element<'a, Message, Theme, Renderer>>,
     help: Option<DialogHelp<'a, Message>>,
 ) -> Element<'a, Message, Theme, Renderer> {
-    if help.is_none() {
-        let reading = scrollable(content).width(Fill).height(Length::Shrink);
-        return reading_panel(scope, width, max_height, reading, actions);
-    }
-
-    let header: Element<'a, Message, Theme, Renderer> = match help.as_ref() {
-        Some(help) => row![
-            text(title),
-            Space::new().width(Fill),
-            button(text("?")).on_press((help.on_event)(HelpEvent::Toggle)),
-        ]
-        .spacing(Style::DIALOG_ACTION_SPACING)
-        .align_y(iced::Alignment::Center)
-        .into(),
-        None => unreachable!("handled by the early None return"),
+    let Some(help) = help else {
+        return panel(scope, width, max_height, content, actions);
     };
 
+    let header = help_tooltip::header(title, &help);
     let reading = scrollable(content).width(Fill).height(Length::Shrink);
     let reserved = f32::from(Style::DIALOG_PADDING) * 2.0
         + Style::DIALOG_SECTION_SPACING
@@ -796,29 +710,10 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
     .style(panel_style)
     .into();
 
-    match help {
-        Some(help) if help.open => {
-            let mut guidance = column![];
-            for line in &help.content.lines {
-                guidance = guidance.push(text(line.clone()));
-            }
-            let popover = container(guidance)
-                .width(HELP_WIDTH)
-                .padding(12)
-                .clip(true)
-                .style(panel_style);
-            let anchored = container(
-                row![Space::new().width(Fill), popover]
-                    .width(Fill)
-                    .height(Length::Shrink),
-            )
-            .width(Fill)
-            .height(Fill)
-            .padding([38.0, 24.0])
-            .clip(true);
-            stack![base, anchored].into()
-        }
-        _ => base,
+    if help.open {
+        stack![base, help_tooltip::popover(&help.content)].into()
+    } else {
+        base
     }
 }
 
@@ -867,6 +762,7 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+    use iced::Point;
 
     fn help_trigger_count(
         dialog: &mut Element<'_, &'static str, Theme, ()>,
@@ -944,19 +840,19 @@ mod tests {
 
         let viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(500.0, 300.0));
         let trigger = Rectangle::new(Point::new(440.0, 0.0), Size::new(32.0, 32.0));
-        let fixed = fixed_help_bounds(trigger, 180.0);
+        let fixed = help_tooltip::fixed_help_bounds(trigger, 180.0);
         assert_eq!(
             fixed,
             Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 180.0))
         );
         assert_eq!(
-            clipped_help_bounds(viewport, fixed),
+            help_tooltip::clipped_help_bounds(viewport, fixed),
             Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 180.0))
                 .intersection(&viewport)
                 .unwrap()
         );
         let short_viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(500.0, 50.0));
-        let clipped = clipped_help_bounds(short_viewport, fixed);
+        let clipped = help_tooltip::clipped_help_bounds(short_viewport, fixed);
         assert_eq!(
             clipped,
             Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 12.0))
@@ -999,6 +895,325 @@ mod tests {
             &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
         );
         assert_eq!(direct_layout_child_count(&node), 2);
+    }
+
+    fn make_dialog(open: bool) -> Element<'static, &'static str, Theme, ()> {
+        panel_with_help(
+            "help-pointer-test",
+            480.0,
+            520.0,
+            "Settings",
+            Space::new().height(200),
+            save_cancel("save", "cancel"),
+            Some(DialogHelp::new(
+                HelpContent::new("Help", vec!["Guidance".into()]),
+                open,
+                |event| match event {
+                    HelpEvent::Toggle => "toggle",
+                    HelpEvent::Open => "open",
+                    HelpEvent::Dismiss => "dismiss",
+                },
+            )),
+        )
+    }
+
+    // Test-only model of the proposed sibling observer. It deliberately wraps
+    // the real help panel; it is not production event handling.
+    struct GroupedObserver {
+        content: Element<'static, &'static str, Theme, ()>,
+    }
+
+    impl Widget<&'static str, Theme, ()> for GroupedObserver {
+        fn tag(&self) -> tree::Tag {
+            self.content.as_widget().tag()
+        }
+        fn state(&self) -> tree::State {
+            self.content.as_widget().state()
+        }
+        fn children(&self) -> Vec<Tree> {
+            self.content.as_widget().children()
+        }
+        fn diff(&self, tree: &mut Tree) {
+            self.content.as_widget().diff(tree);
+        }
+        fn size(&self) -> Size<Length> {
+            self.content.as_widget().size()
+        }
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &(),
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            self.content.as_widget_mut().layout(tree, renderer, limits)
+        }
+        fn update(
+            &mut self,
+            tree: &mut Tree,
+            event: &Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            renderer: &(),
+            clipboard: &mut dyn Clipboard,
+            shell: &mut Shell<'_, &'static str>,
+            viewport: &Rectangle,
+        ) {
+            self.content.as_widget_mut().update(
+                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+        }
+        fn draw(
+            &self,
+            tree: &Tree,
+            renderer: &mut (),
+            theme: &Theme,
+            style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            self.content
+                .as_widget()
+                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
+        fn overlay<'b>(
+            &'b mut self,
+            tree: &'b mut Tree,
+            layout: Layout<'b>,
+            renderer: &(),
+            viewport: &Rectangle,
+            translation: Vector,
+        ) -> Option<overlay::Element<'b, &'static str, Theme, ()>> {
+            let mut children = vec![overlay::Element::new(Box::new(Observer))];
+            children.extend(self.content.as_widget_mut().overlay(
+                tree,
+                layout,
+                renderer,
+                viewport,
+                translation,
+            ));
+            Some(overlay::Group::with_children(children).overlay())
+        }
+    }
+
+    struct Observer;
+    impl overlay::Overlay<&'static str, Theme, ()> for Observer {
+        fn layout(&mut self, _: &(), bounds: Size) -> layout::Node {
+            layout::Node::new(bounds)
+        }
+        fn draw(
+            &self,
+            _: &mut (),
+            _: &Theme,
+            _: &renderer::Style,
+            _: Layout<'_>,
+            _: mouse::Cursor,
+        ) {
+        }
+        fn update(
+            &mut self,
+            event: &Event,
+            _: Layout<'_>,
+            _: mouse::Cursor,
+            _: &(),
+            _: &mut dyn Clipboard,
+            shell: &mut Shell<'_, &'static str>,
+        ) {
+            if matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            ) {
+                shell.publish("dismiss");
+            }
+        }
+    }
+
+    #[test]
+    fn grouped_observer_sees_nested_overlay_target_at_runtime() {
+        use iced::advanced::clipboard;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+
+        fn dialog() -> Element<'static, &'static str, Theme, ()> {
+            let target = button(text("Target"))
+                .width(120)
+                .height(30)
+                .on_press("target");
+            let nested = iced::widget::float(iced::widget::float(target).scale(1.01)).scale(1.01);
+            panel_with_help(
+                "nested-overlay-test",
+                480.0,
+                520.0,
+                "Settings",
+                nested,
+                save_cancel("save", "cancel"),
+                Some(DialogHelp::new(
+                    HelpContent::new("Help", vec!["Guidance".into()]),
+                    true,
+                    |event| match event {
+                        HelpEvent::Toggle => "toggle",
+                        HelpEvent::Open => "open",
+                        HelpEvent::Dismiss => "dismiss",
+                    },
+                )),
+            )
+        }
+
+        // Locate the actual button bounds in the panel's scrollable body.
+        fn find(node: Layout<'_>) -> Option<Rectangle> {
+            if (node.bounds().width - 120.0).abs() < 0.1
+                && (node.bounds().height - 30.0).abs() < 0.1
+            {
+                return Some(node.bounds());
+            }
+            node.children().find_map(find)
+        }
+        let mut results = Vec::new();
+        for same_batch in [true, false] {
+            let mut content = dialog();
+            let mut tree = Tree::new(&content);
+            let node = content.as_widget_mut().layout(
+                &mut tree,
+                &(),
+                &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+            );
+            let bounds = find(Layout::new(&node)).expect("target layout");
+            let point = Point::new(bounds.center_x(), bounds.center_y());
+            let element = Element::new(GroupedObserver { content });
+            let mut renderer = ();
+            let mut ui = UserInterface::build(
+                element,
+                Size::new(1000.0, 1000.0),
+                Cache::new(),
+                &mut renderer,
+            );
+            let mut messages = Vec::new();
+            let events = [
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ];
+            if same_batch {
+                ui.update(
+                    &events,
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+            } else {
+                ui.update(
+                    &events[..1],
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                let cache = ui.into_cache();
+                ui = UserInterface::build(
+                    Element::new(GroupedObserver { content: dialog() }),
+                    Size::new(1000.0, 1000.0),
+                    cache,
+                    &mut renderer,
+                );
+                ui.update(
+                    &events[1..],
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+            }
+            results.push(messages);
+        }
+        assert_eq!(
+            results,
+            [vec!["dismiss", "target"], vec!["dismiss", "target"]]
+        );
+    }
+
+    #[test]
+    fn help_panel_outside_save_and_trigger_clicks_dispatch_once() {
+        use iced::advanced::clipboard;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+
+        fn layout(dialog: &mut Element<'_, &str, Theme, ()>, tree: &mut Tree) -> layout::Node {
+            dialog.as_widget_mut().layout(
+                tree,
+                &(),
+                &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+            )
+        }
+
+        fn click(trigger: bool, same_batch: bool) -> Vec<&'static str> {
+            let mut dialog = make_dialog(true);
+            let mut tree = Tree::new(&dialog);
+            let node = layout(&mut dialog, &mut tree);
+            let base = Layout::new(&node).children().next().unwrap();
+            let column = base.children().next().unwrap();
+            let section = column.children().nth(if trigger { 0 } else { 2 }).unwrap();
+            let bounds = section
+                .children()
+                .nth(if trigger { 2 } else { 1 })
+                .unwrap()
+                .bounds();
+            let point = Point::new(bounds.center_x(), bounds.center_y());
+            let mut messages = Vec::new();
+            let mut renderer = ();
+            let mut ui = UserInterface::build(
+                dialog,
+                Size::new(1000.0, 1000.0),
+                Cache::new(),
+                &mut renderer,
+            );
+            let events = [
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ];
+            let mut clipboard = clipboard::Null;
+            if same_batch {
+                ui.update(
+                    &events,
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard,
+                    &mut messages,
+                );
+            } else {
+                ui.update(
+                    &events[..1],
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard,
+                    &mut messages,
+                );
+                let cache = ui.into_cache();
+                ui = UserInterface::build(
+                    make_dialog(!messages.contains(&"dismiss")),
+                    Size::new(1000.0, 1000.0),
+                    cache,
+                    &mut renderer,
+                );
+                ui.update(
+                    &events[1..],
+                    mouse::Cursor::Available(point),
+                    &mut renderer,
+                    &mut clipboard,
+                    &mut messages,
+                );
+            }
+            messages
+        }
+
+        let results: Vec<_> = [true, false]
+            .into_iter()
+            .map(|same_batch| (click(true, same_batch), click(false, same_batch)))
+            .collect();
+        assert_eq!(
+            results,
+            [
+                (vec!["toggle"], vec!["dismiss", "save"]),
+                (vec!["toggle"], vec!["dismiss", "save"]),
+            ]
+        );
     }
 
     #[test]
