@@ -58,3 +58,22 @@ The save and restore matches must remain exhaustive. A new model or DTO variant
 should make the project fail to compile until the persistence behavior is
 explicitly implemented in both directions. Do not replace this with a runtime
 registry, downcasting, wildcard mapping, or a default serializer conversion.
+
+## Hyperlink and schema versions
+
+Schema 1 remains the wire format for documents that do not contain a
+Hyperlink definition. Schema 2 adds the strict, setting-free `hyperlink` kind:
+JSON/YAML use `settings: {}`, while XML uses `<kind>hyperlink</kind>` and an
+empty `<settings/>`. Its `default_value` must be empty. Schema 1 continues to
+read and write its original kinds; a Hyperlink in a schema-1 document is a
+schema error. Updated readers accept schema 2 with or without Hyperlink
+definitions, while older strict readers are not promised compatibility with
+schema-2 files.
+
+`NativeDocument::snapshot` chooses schema 2 whenever any definition is
+Hyperlink, including definition-only projects with no WBS; it otherwise
+retains schema 1. Hyperlink package values remain the existing string field
+and are preserved by persistence. Their canonical `H1:<description-bytes>:<url-bytes>:<hex-payload>`
+codec and HTTPS/value validation belong to the domain model, which validates
+each restored value before a project candidate can be installed. Persistence
+does not decode or normalize those strings itself.

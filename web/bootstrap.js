@@ -193,6 +193,36 @@
     return typeof host.showSaveFilePicker === "function";
   }
 
+  function openLink(host, url) {
+    let opened;
+    try {
+      opened = host.open("about:blank", "_blank");
+      if (!opened) return "The browser blocked the new window.";
+      opened.opener = null;
+      if (opened.opener !== null) {
+        opened.close();
+        return "The browser could not isolate the new window.";
+      }
+      opened.location.replace(url);
+      return "";
+    } catch (error) {
+      if (opened) opened.close();
+      return `The browser could not open the link: ${error}`;
+    }
+  }
+
+  function readClipboard(host, callback) {
+    try {
+      if (!host.navigator.clipboard || !host.navigator.clipboard.readText) {
+        callback(null);
+        return;
+      }
+      host.navigator.clipboard.readText().then(callback, () => callback(null));
+    } catch (_) {
+      callback(null);
+    }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       createController,
@@ -204,11 +234,15 @@
       saveWithHandle,
       saveWithPicker,
       fileSystemAccessAvailable,
+      openLink,
+      readClipboard,
     };
   }
 
   if (typeof window === "undefined") return;
 
+  window.wbsOpenLink = url => openLink(window, url);
+  window.wbsReadClipboard = callback => readClipboard(window, callback);
   window.addEventListener("contextmenu", suppressCanvasContextMenu);
 
   window.wbsSelectFile = (onBytes, onError) => {

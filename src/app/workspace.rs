@@ -293,6 +293,7 @@ impl WorkspaceState {
             if let Some(event) = self.table.key_event(&key, modifiers) {
                 return ActionOutcome::Handled(self.update(Message::Table(event)));
             }
+            return ActionOutcome::Handled(Task::none());
         }
         if self.shell.view_mode == ViewMode::Tree && self.table.drag_presentation().is_none() {
             use keyboard::key::Named;

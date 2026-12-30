@@ -133,27 +133,27 @@ fn populated_golden_fixture_round_trips_without_semantic_changes() {
 fn validates_schema_versions_on_decode_and_encode() {
     let unsupported = POPULATED_GOLDEN_FIXTURE.replace(
         "<schema_version>1</schema_version>",
-        "<schema_version>2</schema_version>",
+        "<schema_version>3</schema_version>",
     );
 
     assert_eq!(
         decode(unsupported.as_bytes()),
         Err(NativeFileError::Schema(
             NativeSchemaError::UnsupportedSchemaVersion {
-                found: 2,
-                supported: 1,
+                found: 3,
+                supported: 2,
             }
         ))
     );
 
     let mut document = decode(POPULATED_GOLDEN_FIXTURE.as_bytes()).unwrap();
-    document.schema_version = 2;
+    document.schema_version = 3;
     assert_eq!(
         encode(&document),
         Err(NativeFileError::Schema(
             NativeSchemaError::UnsupportedSchemaVersion {
-                found: 2,
-                supported: 1,
+                found: 3,
+                supported: 2,
             }
         ))
     );

@@ -168,6 +168,7 @@ fn maps_every_kind_bidirectionally_with_all_fields_and_nested_representations() 
             true,
             "00000000-0000-4000-8000-000000000201",
         ),
+        definition(13, "Reference", AttributeType::Hyperlink, false, ""),
     ];
     let documents = definitions
         .iter()
@@ -309,6 +310,13 @@ fn maps_every_kind_bidirectionally_with_all_fields_and_nested_representations() 
                 },
                 visible: true,
                 default_value: "00000000-0000-4000-8000-000000000201".into(),
+            },
+            AttributeDefinitionDocument {
+                id: "00000000-0000-4000-8000-000000000013".into(),
+                name: "Reference".into(),
+                kind: AttributeKindDocument::Hyperlink {},
+                visible: false,
+                default_value: String::new(),
             },
         ]
     );

@@ -136,6 +136,8 @@ impl Project for ProjectState {
         definitions: AttributeDefinitions,
         removed: &[AttributeId],
     ) -> Result<(), String> {
+        self.definitions
+            .validate_hyperlink_conversions(&definitions)?;
         if let Some(mut wbs) = self.wbs.clone() {
             wbs.apply_definitions_with_removals(definitions.clone(), removed)
                 .map_err(|error| error.to_string())?;
@@ -381,7 +383,7 @@ fn edit_changes(edit: &Edit, wbs: &WorkBreakdownStructure) -> Vec<CellEdit> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{HierarchyCode, WorkPackageSeed};
+    use crate::model::{AttributeDefinition, AttributeType, HierarchyCode, WorkPackageSeed};
     use tree_struct::NodeBuilder;
     use wbs_builder_core::persistence::{
         AttributeDefinitionDocument, AttributeKindDocument, CURRENT_SCHEMA_VERSION, NativeDocument,
@@ -971,6 +973,122 @@ mod tests {
         assert!(project.apply_definitions(changed, &[]).is_err());
         assert_eq!(project.wbs, old_wbs);
         assert_eq!(project.definitions, old_definitions);
+    }
+
+    #[test]
+    fn hyperlink_conversion_is_rejected_with_or_without_a_wbs() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Link").unwrap();
+        let mut changed = definitions.clone();
+        let mut rows = changed.as_slice().to_vec();
+        rows[0].change_type(AttributeType::Hyperlink);
+        changed.replace_all(rows).unwrap();
+
+        let mut empty = ProjectState {
+            definitions: definitions.clone(),
+            ..ProjectState::default()
+        };
+        assert!(empty.apply_definitions(changed.clone(), &[]).is_err());
+        assert_eq!(empty.definitions, definitions);
+
+        let code = HierarchyCode::parse("1").unwrap();
+        let wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code, vec![String::new()])).build(),
+            vec!["Link".into()],
+        )
+        .unwrap();
+        let mut populated = ProjectState::default();
+        populated.import(wbs).unwrap();
+        let before = populated.wbs.clone();
+        let old_definitions = populated.definitions.clone();
+        let mut rows = old_definitions.as_slice().to_vec();
+        rows[0].change_type(AttributeType::Hyperlink);
+        let mut candidate = old_definitions.clone();
+        candidate.replace_all(rows).unwrap();
+        assert!(populated.apply_definitions(candidate, &[]).is_err());
+        assert_eq!(populated.wbs, before);
+        assert_eq!(populated.definitions, old_definitions);
+    }
+
+    #[test]
+    fn new_hyperlinks_are_empty_and_matching_workbook_columns_are_rejected_atomically() {
+        let code = HierarchyCode::parse("1").unwrap();
+        let mut project = ProjectState::default();
+        let initial = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code.clone(), vec!["before".into()])).build(),
+            vec!["Name".into()],
+        )
+        .unwrap();
+        project.import(initial).unwrap();
+        project
+            .save_edit(&Edit::Single {
+                code: code.clone(),
+                name: "Name".into(),
+                value: "after".into(),
+            })
+            .unwrap();
+        let mut link = AttributeDefinition::text("Docs".into());
+        link.change_type(AttributeType::Hyperlink);
+        let mut second_link = AttributeDefinition::text("Reference".into());
+        second_link.change_type(AttributeType::Hyperlink);
+        let mut rows = project.definitions.as_slice().to_vec();
+        rows.push(link);
+        rows.push(second_link);
+        let mut candidate = project.definitions.clone();
+        candidate.replace_all(rows).unwrap();
+        project.apply_definitions(candidate, &[]).unwrap();
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&code, "Docs"),
+            Some("")
+        );
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&code, "Reference"),
+            Some("")
+        );
+        let link = crate::model::HyperlinkValue::new("Notes".into(), "https://example.com/".into())
+            .unwrap()
+            .encode();
+        project
+            .save_edit(&Edit::Single {
+                code: code.clone(),
+                name: "Docs".into(),
+                value: link.clone(),
+            })
+            .unwrap();
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&code, "Docs"),
+            Some(link.as_str())
+        );
+        let before_conversion = project.wbs.clone();
+        let mut rows = project.definitions.as_slice().to_vec();
+        rows[1].change_type(AttributeType::text());
+        let mut converted = project.definitions.clone();
+        converted.replace_all(rows).unwrap();
+        let error = project.apply_definitions(converted, &[]).unwrap_err();
+        assert!(error.contains("nonempty Hyperlink"), "{error}");
+        assert_eq!(project.wbs, before_conversion);
+        assert!(project.can_undo());
+        assert!(project.undo().unwrap());
+        assert_eq!(
+            project.wbs.as_ref().unwrap().attribute(&code, "Docs"),
+            Some("")
+        );
+
+        let before = project.wbs.clone();
+        let definitions = project.definitions.clone();
+        let incoming = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code, vec![String::new()])).build(),
+            vec!["Docs".into()],
+        )
+        .unwrap();
+        let error = project.import(incoming).unwrap_err();
+        assert!(
+            error.contains("Docs") && error.contains("Hyperlink"),
+            "{error}"
+        );
+        assert_eq!(project.wbs, before);
+        assert_eq!(project.definitions, definitions);
+        assert!(project.can_undo());
     }
 
     #[test]

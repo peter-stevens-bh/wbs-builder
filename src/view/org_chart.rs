@@ -8,7 +8,7 @@ use crate::model::{
     AttributeDefinition, AttributeId, AttributeType, HierarchyCode, WorkBreakdownStructure,
     WorkPackageData, WorkPackageId,
 };
-use crate::ui::components::stdwidget_dialog;
+use crate::ui::components::{stdwidget_dialog, stdwidget_hyperlink};
 use crate::ui::style::Style;
 use crate::ui::style::TextStyleExt;
 use iced::advanced::text::Renderer as TextRenderer;
@@ -26,11 +26,23 @@ const MARGIN: f32 = 16.0;
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     EditPackage(WorkPackageId),
+    EditHyperlink {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+    },
+    OpenHyperlink {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+    },
     CardPressed(WorkPackageId),
     CardReleased(WorkPackageId),
     OpenContextMenu(WorkPackageId),
     OpenSelectedContextMenu,
     ContextMenu(ContextMenuEvent),
+    ContextMenuAt {
+        session: u64,
+        event: ContextMenuEvent,
+    },
     HoverEntered(WorkPackageId),
     HoverExited(WorkPackageId),
     StartMove {
@@ -231,6 +243,40 @@ fn chart_node<Renderer: TextRenderer + 'static>(
     hovered: Option<WorkPackageId>,
 ) -> Element<'static, Event, Theme, Renderer> {
     let label = package_label(&node.package, first);
+    let label = if let Some(definition) = first
+        && matches!(definition.kind, AttributeType::Hyperlink)
+    {
+        let id = node.package.id();
+        let attribute_id = definition.id;
+        let edit = crate::ui::components::stdwidget_dialog::focusable_control_with_id(
+            mouse_area(label)
+                .on_press(Event::EditHyperlink {
+                    package_id: id,
+                    attribute_id,
+                })
+                .into(),
+            Event::EditHyperlink {
+                package_id: id,
+                attribute_id,
+            },
+            Some(chart_hyperlink_scope_id(id, attribute_id).into()),
+        );
+        iced::widget::row![
+            edit,
+            stdwidget_hyperlink::open_button(
+                Event::OpenHyperlink {
+                    package_id: id,
+                    attribute_id,
+                },
+                id,
+                attribute_id
+            )
+        ]
+        .align_y(iced::Alignment::Center)
+        .into()
+    } else {
+        label
+    };
     let code = container(
         text(node.package.hierarchy_code.to_string())
             .size(12)
@@ -331,19 +377,26 @@ fn chart_node<Renderer: TextRenderer + 'static>(
             .on_exit(Event::HoverExited(id));
     }
     let node_position = node.bounds.position();
-    let target = stdwidget_dialog::focusable_control_with_id(
+    let target = stdwidget_dialog::focusable_control_with_children(
         target.into(),
         Event::StartMove {
             source: id,
             mode: crate::ui::components::stdwidget_wbs_table::DragMode::Keyboard,
         },
-        Some(iced::widget::Id::from(chart_card_scope_id(id))),
+        iced::widget::Id::from(chart_card_scope_id(id)),
     );
     positioned(target, node_position)
 }
 
 pub(crate) fn chart_card_scope_id(id: WorkPackageId) -> String {
     format!("org-chart-card-{id}")
+}
+
+pub(crate) fn chart_hyperlink_scope_id(
+    package_id: WorkPackageId,
+    attribute_id: AttributeId,
+) -> String {
+    format!("org-chart-hyperlink-{package_id}-{attribute_id}")
 }
 
 fn package_label<Renderer: TextRenderer + 'static>(
@@ -565,6 +618,235 @@ mod tests {
             ),
             ""
         );
+    }
+
+    #[test]
+    fn hyperlink_card_label_is_pointer_and_keyboard_edit_target_even_when_blank() {
+        use crate::ui::components::stdwidget_wbs_table::DragMode;
+        use iced::advanced::{
+            Layout, Shell, clipboard, layout,
+            widget::Operation,
+            widget::{Tree, operation},
+        };
+        use iced::{keyboard, mouse};
+
+        let code = HierarchyCode::parse("1").unwrap();
+        let mut wbs = WorkBreakdownStructure::new(
+            NodeBuilder::new(WorkPackageSeed::new(code, vec![])).build(),
+            vec![],
+        )
+        .unwrap();
+        let mut definitions = wbs.definitions().clone();
+        let mut definition = crate::model::AttributeDefinition::text("Docs".into());
+        definition.change_type(AttributeType::Hyperlink);
+        definitions.replace_all(vec![definition.clone()]).unwrap();
+        wbs.apply_definitions(definitions).unwrap();
+        let package_id = wbs.root().content.id();
+        let id = definition.id;
+        let node = layout(&wbs).nodes.remove(0);
+        let mut card: Element<'_, Event, Theme, ()> =
+            chart_node(&wbs, node, first_visible_definition(&wbs), None, None, None);
+        let mut tree = Tree::new(&card);
+        let layout = card.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1200.0, 500.0)),
+        );
+        let viewport = Rectangle::with_size(layout.size());
+        let cursor = mouse::Cursor::Available(layout.bounds().center());
+        let mut messages = Vec::new();
+        card.as_widget_mut().update(
+            &mut tree,
+            &iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Layout::new(&layout),
+            cursor,
+            &(),
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &viewport,
+        );
+        assert_eq!(
+            messages.iter().filter(|event| matches!(
+            event,
+            Event::EditHyperlink { package_id: p, attribute_id } if *p == package_id && *attribute_id == id
+        )).count(),
+            1
+        );
+        for (focus_id, expected) in [
+            (chart_card_scope_id(package_id), false),
+            (chart_hyperlink_scope_id(package_id, id), true),
+            (stdwidget_hyperlink::open_control_id(package_id, id), false),
+        ] {
+            let mut query = operation::focusable::is_focused(focus_id.into());
+            card.as_widget_mut().operate(
+                &mut tree,
+                Layout::new(&layout),
+                &(),
+                &mut operation::black_box(&mut query),
+            );
+            assert!(
+                matches!(query.finish(), operation::Outcome::Some(actual) if actual == expected)
+            );
+        }
+
+        messages.clear();
+        let mut focus =
+            operation::focusable::focus::<()>(chart_hyperlink_scope_id(package_id, id).into());
+        card.as_widget_mut().operate(
+            &mut tree,
+            Layout::new(&layout),
+            &(),
+            &mut operation::black_box(&mut focus),
+        );
+        let key = keyboard::Key::Named(keyboard::key::Named::Space);
+        let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut shell = Shell::new(&mut messages);
+        card.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&layout),
+            cursor,
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+            &viewport,
+        );
+        assert!(shell.is_event_captured());
+        assert_eq!(
+            messages.iter().filter(|event| matches!(
+            event,
+            Event::EditHyperlink { package_id: p, attribute_id } if *p == package_id && *attribute_id == id
+        )).count(),
+            1
+        );
+        assert!(!messages.iter().any(|event| matches!(
+            event,
+            Event::StartMove {
+                mode: DragMode::Keyboard,
+                ..
+            }
+        )));
+
+        messages.clear();
+        let mut focus = operation::focusable::focus::<()>(
+            stdwidget_hyperlink::open_control_id(package_id, id).into(),
+        );
+        card.as_widget_mut().operate(
+            &mut tree,
+            Layout::new(&layout),
+            &(),
+            &mut operation::black_box(&mut focus),
+        );
+        card.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&layout),
+            cursor,
+            &(),
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &viewport,
+        );
+        assert!(matches!(
+            messages.as_slice(),
+            [Event::OpenHyperlink { package_id: p, attribute_id }]
+                if *p == package_id && *attribute_id == id
+        ));
+
+        struct FindBounds(iced::widget::Id, Option<Rectangle>);
+        impl Operation for FindBounds {
+            fn focusable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                bounds: Rectangle,
+                _state: &mut dyn operation::Focusable,
+            ) {
+                if id == Some(&self.0) {
+                    self.1 = Some(bounds);
+                }
+            }
+
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+        }
+        let mut open_bounds = FindBounds(
+            stdwidget_hyperlink::open_control_id(package_id, id).into(),
+            None,
+        );
+        card.as_widget_mut()
+            .operate(&mut tree, Layout::new(&layout), &(), &mut open_bounds);
+        let mut card_bounds = FindBounds(chart_card_scope_id(package_id).into(), None);
+        card.as_widget_mut()
+            .operate(&mut tree, Layout::new(&layout), &(), &mut card_bounds);
+        let open_cursor = mouse::Cursor::Available(open_bounds.1.unwrap().center());
+        messages.clear();
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            card.as_widget_mut().update(
+                &mut tree,
+                &iced::Event::Mouse(event),
+                Layout::new(&layout),
+                open_cursor,
+                &(),
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &viewport,
+            );
+        }
+        assert_eq!(
+            messages
+                .iter()
+                .filter(|event| matches!(event, Event::OpenHyperlink { .. }))
+                .count(),
+            1
+        );
+        assert!(!messages.iter().any(|event| matches!(
+            event,
+            Event::EditHyperlink { .. } | Event::CardPressed(_) | Event::StartMove { .. }
+        )));
+
+        let bounds = card_bounds.1.unwrap();
+        let card_cursor = mouse::Cursor::Available(Point::new(
+            bounds.center_x(),
+            bounds.y + bounds.height - 4.0,
+        ));
+        messages.clear();
+        card.as_widget_mut().update(
+            &mut tree,
+            &iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Layout::new(&layout),
+            card_cursor,
+            &(),
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &viewport,
+        );
+        for (focus_id, expected) in [
+            (chart_card_scope_id(package_id), true),
+            (stdwidget_hyperlink::open_control_id(package_id, id), false),
+        ] {
+            let mut query = operation::focusable::is_focused(focus_id.into());
+            card.as_widget_mut().operate(
+                &mut tree,
+                Layout::new(&layout),
+                &(),
+                &mut operation::black_box(&mut query),
+            );
+            assert!(
+                matches!(query.finish(), operation::Outcome::Some(actual) if actual == expected)
+            );
+        }
     }
 
     #[test]

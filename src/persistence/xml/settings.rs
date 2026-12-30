@@ -18,6 +18,7 @@ pub(super) enum XmlAttributeKind {
     Currency,
     Choice,
     Emoticon,
+    Hyperlink,
     Date,
 }
 
@@ -120,6 +121,7 @@ impl XmlSettings {
                     ..Self::default()
                 },
             ),
+            AttributeKindDocument::Hyperlink {} => (XmlAttributeKind::Hyperlink, Self::default()),
             AttributeKindDocument::Date {
                 presentation,
                 min,
@@ -199,6 +201,10 @@ impl XmlSettings {
                     })
                     .collect();
                 Ok(AttributeKindDocument::Emoticon { options })
+            }
+            XmlAttributeKind::Hyperlink => {
+                self.require_only(&[])?;
+                Ok(AttributeKindDocument::Hyperlink {})
             }
             XmlAttributeKind::Date => {
                 self.require_only(&["presentation", "min", "max"])?;

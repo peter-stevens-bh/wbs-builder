@@ -25,15 +25,31 @@ impl WorkspaceState {
                 focus_after,
             } => self.select_table_row(package_id, clicked_attribute_id, focus_after),
             TableOutcome::InsertRow { action } => {
+                let Some(package_id) = self.table.row_menu_package() else {
+                    self.table.close_row_menu();
+                    return Task::none();
+                };
+                let Some(code) = self.package_code(package_id) else {
+                    self.table.close_row_menu();
+                    return Task::none();
+                };
+                let root = self
+                    .project
+                    .wbs
+                    .as_ref()
+                    .and_then(|wbs| wbs.node(&code))
+                    .is_some_and(|node| node.parent().is_none());
+                if root && !matches!(action, RowMenuAction::NewParent) {
+                    self.table.close_row_menu();
+                    self.attribute_error = Some("Cannot insert a sibling of the root.".into());
+                    return Task::none();
+                }
                 let insertion = match action {
                     RowMenuAction::AddSiblingBefore => RowInsertion::SiblingBefore,
                     RowMenuAction::AddSiblingAfter => RowInsertion::SiblingAfter,
                     RowMenuAction::NewParent => RowInsertion::NewParent,
                 };
-                if self.table.selected.is_none() {
-                    self.table.close_row_menu();
-                    return Task::none();
-                }
+                self.table.selected = Some(code);
                 self.insert_row(insertion)
             }
             TableOutcome::StartColumnResize(index) => self.start_column_resize(index),
@@ -49,6 +65,23 @@ impl WorkspaceState {
                 Some((code, name)) => self.select_attribute(code, name),
                 None => Task::none(),
             },
+            TableOutcome::OpenHyperlink {
+                package_id,
+                attribute_id,
+            } => self.open_committed_hyperlink(package_id, attribute_id),
+            TableOutcome::OpenMenuHyperlink {
+                package_id,
+                attribute_id,
+            } => self.open_menu_hyperlink(package_id, attribute_id),
+            TableOutcome::ScrollRowMenu { session, index } => iced::widget::operation::scroll_to(
+                crate::ui::components::stdwidget_wbs_table::row_menu_scroll_id(session),
+                iced::widget::operation::AbsoluteOffset {
+                    x: None,
+                    y: Some(
+                        crate::ui::components::stdwidget_wbs_table::row_menu_scroll_offset(index),
+                    ),
+                },
+            ),
             TableOutcome::CellInput {
                 package_id,
                 attribute_id,
@@ -143,6 +176,21 @@ impl WorkspaceState {
         if !focus_after {
             return Task::none();
         }
+        if let Some(id) = clicked_attribute_id
+            && self
+                .project
+                .definitions
+                .as_slice()
+                .iter()
+                .any(|definition| {
+                    definition.id == id
+                        && matches!(definition.kind, crate::model::AttributeType::Hyperlink)
+                })
+        {
+            return iced::widget::operation::focus(
+                crate::ui::components::stdwidget_wbs_table::hyperlink_control_id(package_id, id),
+            );
+        }
         let definitions = self.project.definitions.as_slice();
         let start = clicked_attribute_id
             .and_then(|id| {
@@ -159,7 +207,11 @@ impl WorkspaceState {
             .skip(start)
             .find(|definition| {
                 definition.visible
-                    && !matches!(definition.kind, crate::model::AttributeType::Date { .. })
+                    && !matches!(
+                        definition.kind,
+                        crate::model::AttributeType::Date { .. }
+                            | crate::model::AttributeType::Hyperlink
+                    )
             })
             .map(|definition| definition.id)
         else {

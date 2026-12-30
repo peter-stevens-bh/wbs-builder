@@ -12,9 +12,10 @@ pub use attribute_definition::{
     BooleanSettings, BooleanSettingsDraft, BooleanType, ChoiceSettings, ChoiceSettingsDraft,
     ChoiceType, CurrencyFormat, CurrencySettings, CurrencySettingsDraft, DateFormat,
     DatePresentation, DateSettings, DateSettingsDraft, DateType, DefinitionError, EMOTICON_PALETTE,
-    EmoticonOption, EmoticonOptionId, EmoticonSettings, EmoticonType, IntegerSettings,
-    IntegerSettingsDraft, IntegerType, NumberSettings, NumberSettingsDraft, NumberType,
-    TextSettings, TextSettingsDraft, TextType,
+    EmoticonOption, EmoticonOptionId, EmoticonSettings, EmoticonType, HyperlinkType,
+    HyperlinkValue, IntegerSettings, IntegerSettingsDraft, IntegerType, NumberSettings,
+    NumberSettingsDraft, NumberType, TextSettings, TextSettingsDraft, TextType,
+    validate_hyperlink_url,
 };
 pub use c_four::{C4Id, CFour, CFourLevel, CFourPicture};
 pub use edit_history::{CellEdit, EditHistory, UndoError};

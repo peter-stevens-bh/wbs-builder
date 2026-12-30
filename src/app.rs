@@ -64,7 +64,7 @@ impl App {
 
     /// Routes an app message and maps workspace tasks back to app messages.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        match message {
+        let task = match message {
             Message::View(event) => self.update_view(event),
             Message::Workspace(event) => self.workspace.update(event).map(Message::Workspace),
             Message::Event(event, id) => self.handle_event(event, id),
@@ -88,7 +88,13 @@ impl App {
             #[cfg(target_os = "windows")]
             Message::MaximizedChanged(_) | Message::WindowIdentified(_) => Task::none(),
             Message::FirstFrame => self.first_frame(),
-        }
+        };
+        crate::startup::sync_context_menu(
+            self.workspace.table.context_menu.is_some() || self.workspace.chart.menu_is_open(),
+        );
+        #[cfg(target_arch = "wasm32")]
+        crate::startup::sync_hyperlink_session(self.workspace.value_editor.hyperlink_session());
+        task
     }
 
     /// Routes a window, pointer, or keyboard event to the appropriate handler.
@@ -230,10 +236,28 @@ impl App {
         } else {
             Subscription::none()
         };
-        let import_poll = iced::time::every(Duration::from_millis(100))
-            .map(|_| Message::Workspace(workspace::Message::PollImport));
-        let native_file_poll = iced::time::every(Duration::from_millis(100))
-            .map(|_| Message::Workspace(workspace::Message::PollNativeFile));
+        #[cfg(target_arch = "wasm32")]
+        let browser_files = crate::startup::file_subscription().map(|event| {
+            Message::Workspace(match event {
+                crate::startup::BrowserFileEvent::Import => workspace::Message::PollImport,
+                crate::startup::BrowserFileEvent::NativeFile => workspace::Message::PollNativeFile,
+            })
+        });
+        #[cfg(target_arch = "wasm32")]
+        let browser_clipboard = crate::startup::clipboard_subscription().map(|(session, value)| {
+            Message::Workspace(workspace::Message::ValueEditor(
+                crate::ui::components::stdwidget_value_editor::Event::Hyperlink(
+                    crate::ui::components::stdwidget_hyperlink_editor::Event::ClipboardRead {
+                        session,
+                        value,
+                    },
+                ),
+            ))
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let browser_clipboard = Subscription::none();
+        #[cfg(not(target_arch = "wasm32"))]
+        let browser_files = Subscription::none();
         let org_chart_hold_poll = if self.workspace.chart.has_pending_hold() {
             iced::time::every(Duration::from_millis(50))
                 .map(|_| Message::Workspace(workspace::Message::PollOrgChartHold))
@@ -244,8 +268,8 @@ impl App {
         if self.frame_seen {
             Subscription::batch([
                 events,
-                import_poll,
-                native_file_poll,
+                browser_files,
+                browser_clipboard,
                 org_chart_hold_poll,
                 editor_escape,
                 definitions_keys,
@@ -254,8 +278,8 @@ impl App {
         } else {
             Subscription::batch([
                 events,
-                import_poll,
-                native_file_poll,
+                browser_files,
+                browser_clipboard,
                 org_chart_hold_poll,
                 editor_escape,
                 definitions_keys,
