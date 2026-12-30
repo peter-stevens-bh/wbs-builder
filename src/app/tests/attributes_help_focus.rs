@@ -4,6 +4,7 @@ use super::*;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_attribute_editor::{self as definitions, Event as Definition};
 use crate::ui::components::stdwidget_dialog::{self as dialog, DialogHelp, HelpContent, HelpEvent};
+use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_text_settings as text_settings;
 use iced::advanced::{
     clipboard,
@@ -489,4 +490,82 @@ fn captured_text_help_escape_reaches_active_child_once() {
         ),
         "help must be dismissed exactly once while the child remains active"
     );
+}
+
+#[test]
+fn integer_help_escape_preserves_focus_and_reaches_child_once() {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    app.workspace
+        .project
+        .definitions
+        .insert_text(0, "Count")
+        .unwrap();
+    app.workspace
+        .project
+        .definitions
+        .set_integer_settings(0, None, None, String::new())
+        .unwrap();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let focus = app.update(definition_message(Definition::OpenTypeSettings(0)));
+    let _ = app.update(definition_message(Definition::IntegerSettings(
+        integer_settings::Event::Minimum("bad".into()),
+    )));
+    let _ = app.handle_key(
+        keyboard::Key::Named(Named::F1),
+        keyboard::Modifiers::empty(),
+    );
+    let field = dialog::text_field(
+        "Minimum",
+        "",
+        "bad",
+        integer_settings::MINIMUM_INPUT_ID,
+        |value| Definition::IntegerSettings(integer_settings::Event::Minimum(value)),
+        Definition::IntegerSettings(integer_settings::Event::Blur(
+            integer_settings::Field::Minimum,
+        )),
+        None,
+    );
+    let panel = dialog::panel_with_help(
+        "integer-settings-dialog",
+        480.0,
+        520.0,
+        "Integer settings",
+        column![field],
+        dialog::save_cancel(Definition::Save, Definition::Cancel),
+        Some(DialogHelp::new(
+            HelpContent::new("Help: Integer Settings", vec!["Guidance".into()]),
+            true,
+            |event| Definition::IntegerSettings(integer_settings::Event::Help(event)),
+        )),
+    );
+    let mut ui = mount(panel, Cache::new());
+    assert!(run(focus, &mut app, &mut ui).is_empty());
+    let mut focused = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut focused));
+    assert!(matches!(
+        focused.finish(),
+        operation::Outcome::Some(id) if id == iced::widget::Id::new(integer_settings::MINIMUM_INPUT_ID)
+    ));
+
+    let (messages, status) = press(&mut ui, Named::Escape, Code::Escape);
+    assert_eq!(status, iced::event::Status::Captured);
+    assert!(messages.is_empty(), "unexpected blur: {messages:?}");
+    let mut focused = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut focused));
+    assert!(matches!(
+        focused.finish(),
+        operation::Outcome::Some(id) if id == iced::widget::Id::new(integer_settings::MINIMUM_INPUT_ID)
+    ));
+    let message = forward_editor_escape(escape_event(), status, window::Id::unique()).unwrap();
+    let _ = app.update(message);
+    let draft = app.workspace.definitions_draft.as_ref().unwrap();
+    assert!(matches!(
+        draft.key_event(
+            &keyboard::Key::Named(Named::Escape),
+            keyboard::Modifiers::empty()
+        ),
+        Some(Definition::IntegerSettings(
+            integer_settings::Event::Dialog(dialog::DialogAction::Cancel)
+        ))
+    ));
 }

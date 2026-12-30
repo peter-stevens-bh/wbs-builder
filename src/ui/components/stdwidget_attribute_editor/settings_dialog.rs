@@ -48,6 +48,9 @@ impl SettingsDialog {
         if let Self::Text(_, editor) = self {
             return editor.key_event(key, modifiers).map(Event::TextSettings);
         }
+        if let Self::Integer(_, editor) = self {
+            return editor.key_event(key, modifiers).map(Event::IntegerSettings);
+        }
         if let Self::Emoticon(_, editor) = self {
             return editor
                 .key_event(key, modifiers)
@@ -61,7 +64,7 @@ impl SettingsDialog {
         Some(match self {
             Self::Closed => return None,
             Self::Text(..) => unreachable!("Text keys are handled above"),
-            Self::Integer(..) => Event::IntegerSettings(integer_settings::Event::Dialog(action)),
+            Self::Integer(..) => unreachable!("Integer keys are handled above"),
             Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
             Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
             Self::Number(..) => Event::NumberSettings(number_settings::Event::Dialog(action)),
@@ -193,6 +196,112 @@ mod tests {
     use crate::ui::components::stdwidget_attribute_editor::{DefinitionsEditor, Outcome, State};
     use crate::ui::number_locale::NumberLocale;
     use iced::keyboard::{Key, Modifiers, key::Named};
+
+    #[test]
+    fn integer_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {
+        // Arrange previously staged settings and a touched, invalid child draft.
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Count").unwrap();
+        definitions
+            .set_integer_settings(0, Some(0), Some(10), "2".into())
+            .unwrap();
+        let original = definitions.clone();
+        let mut editor = State::new(&definitions);
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::IntegerSettings(integer_settings::Event::Minimum(
+            "1".into(),
+        )));
+        editor.update(Event::IntegerSettings(integer_settings::Event::Maximum(
+            "8".into(),
+        )));
+        editor.update(Event::IntegerSettings(integer_settings::Event::Default(
+            "3".into(),
+        )));
+        assert!(matches!(
+            editor.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::FocusName(0)
+        ));
+        let staged = editor.rows[0].definition.clone();
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::IntegerSettings(integer_settings::Event::Minimum(
+            "bad".into(),
+        )));
+        editor.update(Event::IntegerSettings(integer_settings::Event::Blur(
+            integer_settings::Field::Minimum,
+        )));
+        assert!(matches!(
+            editor.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::None
+        ));
+        let SettingsDialog::Integer(_, child) = &editor.active_settings else {
+            panic!("invalid Save must leave Integer Settings open");
+        };
+        // Snapshot the complete child, including draft, touched fields and errors.
+        let before_help = format!("{child:?}");
+
+        // Act: opening twice is idempotent; Escape dismisses help, not the child.
+        for _ in 0..2 {
+            let event = editor
+                .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                .expect("F1 must reach active Integer Settings help");
+            assert!(matches!(&event, Event::IntegerSettings(_)));
+            assert!(matches!(editor.update(event), Outcome::None));
+            assert_eq!(editor.rows[0].definition, staged);
+        }
+        let escape = editor
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .expect("Escape must dismiss Integer Settings help");
+        assert!(matches!(&escape, Event::IntegerSettings(_)));
+        assert!(matches!(editor.update(escape), Outcome::None));
+
+        // Assert: help-only actions preserve validation, draft, and staged data.
+        let SettingsDialog::Integer(0, child) = &editor.active_settings else {
+            panic!("Escape must leave Integer Settings open");
+        };
+        assert_eq!(format!("{child:?}"), before_help);
+        assert_eq!(editor.rows[0].definition, staged);
+        assert_eq!(definitions, original);
+        // A subsequent Escape retains ordinary cancellation, without losing
+        // the original editor needed to exercise correction and Save.
+        let mut cancelled = editor.clone();
+        let second_escape = cancelled
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .expect("Escape must cancel after help is dismissed");
+        assert!(matches!(
+            cancelled.update(second_escape),
+            Outcome::FocusName(0)
+        ));
+        assert!(matches!(cancelled.active_settings, SettingsDialog::Closed));
+        assert_eq!(cancelled.rows[0].definition, staged);
+        assert!(matches!(
+            editor.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::None
+        ));
+        editor.update(Event::IntegerSettings(integer_settings::Event::Minimum(
+            "2".into(),
+        )));
+        assert!(matches!(
+            editor.update(Event::IntegerSettings(integer_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(
+            editor.rows[0].definition.kind,
+            AttributeType::Integer {
+                min: Some(2),
+                max: Some(8),
+            }
+        );
+        assert_eq!(editor.rows[0].definition.default_value, "3");
+        assert_eq!(definitions, original);
+    }
 
     #[test]
     fn text_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {
