@@ -694,7 +694,7 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
         + Style::DIALOG_SECTION_SPACING
         + Style::DIALOG_ACTION_RESERVED_HEIGHT
         + 38.0;
-    let base = container(
+    let base: Element<'a, Message, Theme, Renderer> = container(
         column![
             header,
             container(reading).max_height((max_height - reserved).max(0.0)),
@@ -710,11 +710,12 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
     .style(panel_style)
     .into();
 
-    if help.open {
-        stack![base, help_tooltip::popover(&help.content)].into()
+    let popover = if help.open {
+        help_tooltip::popover(&help.content)
     } else {
-        base
-    }
+        Space::new().into()
+    };
+    help_tooltip::observe_outside(stack![base, popover].into(), help)
 }
 
 pub(crate) fn reading_panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
@@ -875,7 +876,7 @@ mod tests {
             &(),
             &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
         );
-        assert_eq!(direct_layout_child_count(&closed_node), 1);
+        assert_eq!(direct_layout_child_count(&closed_node), 2);
 
         let mut open = config.clone();
         open.open = true;
@@ -917,123 +918,12 @@ mod tests {
         )
     }
 
-    // Test-only model of the proposed sibling observer. It deliberately wraps
-    // the real help panel; it is not production event handling.
-    struct GroupedObserver {
-        content: Element<'static, &'static str, Theme, ()>,
-    }
-
-    impl Widget<&'static str, Theme, ()> for GroupedObserver {
-        fn tag(&self) -> tree::Tag {
-            self.content.as_widget().tag()
-        }
-        fn state(&self) -> tree::State {
-            self.content.as_widget().state()
-        }
-        fn children(&self) -> Vec<Tree> {
-            self.content.as_widget().children()
-        }
-        fn diff(&self, tree: &mut Tree) {
-            self.content.as_widget().diff(tree);
-        }
-        fn size(&self) -> Size<Length> {
-            self.content.as_widget().size()
-        }
-        fn layout(
-            &mut self,
-            tree: &mut Tree,
-            renderer: &(),
-            limits: &layout::Limits,
-        ) -> layout::Node {
-            self.content.as_widget_mut().layout(tree, renderer, limits)
-        }
-        fn update(
-            &mut self,
-            tree: &mut Tree,
-            event: &Event,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            renderer: &(),
-            clipboard: &mut dyn Clipboard,
-            shell: &mut Shell<'_, &'static str>,
-            viewport: &Rectangle,
-        ) {
-            self.content.as_widget_mut().update(
-                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
-            );
-        }
-        fn draw(
-            &self,
-            tree: &Tree,
-            renderer: &mut (),
-            theme: &Theme,
-            style: &renderer::Style,
-            layout: Layout<'_>,
-            cursor: mouse::Cursor,
-            viewport: &Rectangle,
-        ) {
-            self.content
-                .as_widget()
-                .draw(tree, renderer, theme, style, layout, cursor, viewport);
-        }
-        fn overlay<'b>(
-            &'b mut self,
-            tree: &'b mut Tree,
-            layout: Layout<'b>,
-            renderer: &(),
-            viewport: &Rectangle,
-            translation: Vector,
-        ) -> Option<overlay::Element<'b, &'static str, Theme, ()>> {
-            let mut children = vec![overlay::Element::new(Box::new(Observer))];
-            children.extend(self.content.as_widget_mut().overlay(
-                tree,
-                layout,
-                renderer,
-                viewport,
-                translation,
-            ));
-            Some(overlay::Group::with_children(children).overlay())
-        }
-    }
-
-    struct Observer;
-    impl overlay::Overlay<&'static str, Theme, ()> for Observer {
-        fn layout(&mut self, _: &(), bounds: Size) -> layout::Node {
-            layout::Node::new(bounds)
-        }
-        fn draw(
-            &self,
-            _: &mut (),
-            _: &Theme,
-            _: &renderer::Style,
-            _: Layout<'_>,
-            _: mouse::Cursor,
-        ) {
-        }
-        fn update(
-            &mut self,
-            event: &Event,
-            _: Layout<'_>,
-            _: mouse::Cursor,
-            _: &(),
-            _: &mut dyn Clipboard,
-            shell: &mut Shell<'_, &'static str>,
-        ) {
-            if matches!(
-                event,
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-            ) {
-                shell.publish("dismiss");
-            }
-        }
-    }
-
     #[test]
-    fn grouped_observer_sees_nested_overlay_target_at_runtime() {
+    fn help_panel_nested_overlay_target_survives_dismissal() {
         use iced::advanced::clipboard;
         use iced_runtime::user_interface::{Cache, UserInterface};
 
-        fn dialog() -> Element<'static, &'static str, Theme, ()> {
+        fn dialog(open: bool) -> Element<'static, &'static str, Theme, ()> {
             let target = button(text("Target"))
                 .width(120)
                 .height(30)
@@ -1048,7 +938,7 @@ mod tests {
                 save_cancel("save", "cancel"),
                 Some(DialogHelp::new(
                     HelpContent::new("Help", vec!["Guidance".into()]),
-                    true,
+                    open,
                     |event| match event {
                         HelpEvent::Toggle => "toggle",
                         HelpEvent::Open => "open",
@@ -1069,7 +959,7 @@ mod tests {
         }
         let mut results = Vec::new();
         for same_batch in [true, false] {
-            let mut content = dialog();
+            let mut content = dialog(true);
             let mut tree = Tree::new(&content);
             let node = content.as_widget_mut().layout(
                 &mut tree,
@@ -1078,10 +968,9 @@ mod tests {
             );
             let bounds = find(Layout::new(&node)).expect("target layout");
             let point = Point::new(bounds.center_x(), bounds.center_y());
-            let element = Element::new(GroupedObserver { content });
             let mut renderer = ();
             let mut ui = UserInterface::build(
-                element,
+                content,
                 Size::new(1000.0, 1000.0),
                 Cache::new(),
                 &mut renderer,
@@ -1100,16 +989,18 @@ mod tests {
                     &mut messages,
                 );
             } else {
-                ui.update(
+                let (_, statuses) = ui.update(
                     &events[..1],
                     mouse::Cursor::Available(point),
                     &mut renderer,
                     &mut clipboard::Null,
                     &mut messages,
                 );
+                assert_eq!(messages, ["dismiss"]);
+                assert_eq!(statuses, [iced::event::Status::Captured]);
                 let cache = ui.into_cache();
                 ui = UserInterface::build(
-                    Element::new(GroupedObserver { content: dialog() }),
+                    dialog(false),
                     Size::new(1000.0, 1000.0),
                     cache,
                     &mut renderer,
@@ -1214,6 +1105,75 @@ mod tests {
                 (vec!["toggle"], vec!["dismiss", "save"]),
             ]
         );
+    }
+
+    #[test]
+    fn help_panel_observes_pointer_without_capturing_and_ignores_help_body() {
+        use iced::advanced::clipboard;
+        use iced::{event, touch};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+
+        let mut dialog = make_dialog(true);
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        let popover = Layout::new(&node)
+            .children()
+            .nth(1)
+            .unwrap()
+            .children()
+            .next()
+            .unwrap()
+            .children()
+            .nth(1)
+            .unwrap()
+            .bounds();
+        let inside = Point::new(popover.center_x(), popover.center_y());
+        let mut renderer = ();
+        let mut ui = UserInterface::build(
+            dialog,
+            Size::new(1000.0, 1000.0),
+            Cache::new(),
+            &mut renderer,
+        );
+        let mut messages = Vec::new();
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        ui.update(
+            &[press.clone()],
+            mouse::Cursor::Available(inside),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        assert!(!messages.contains(&"dismiss"));
+
+        let outside = Point::new(900.0, 900.0);
+        let (_, statuses) = ui.update(
+            &[press],
+            mouse::Cursor::Available(outside),
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        assert_eq!(messages, ["dismiss"]);
+        assert_eq!(statuses, [event::Status::Ignored]);
+
+        messages.clear();
+        let (_, statuses) = ui.update(
+            &[Event::Touch(touch::Event::FingerPressed {
+                id: touch::Finger(0),
+                position: outside,
+            })],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        assert_eq!(messages, ["dismiss"]);
+        assert_eq!(statuses, [event::Status::Ignored]);
     }
 
     #[test]

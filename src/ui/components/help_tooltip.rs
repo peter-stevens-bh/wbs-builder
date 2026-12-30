@@ -1,7 +1,12 @@
 use crate::ui::style::{Style, panel_style};
 use iced::advanced::text::Renderer as TextRenderer;
+use iced::advanced::{
+    Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
+    widget::{Operation, Tree, tree},
+};
 use iced::widget::{Space, button, column, container, row, text};
-use iced::{Element, Fill, Point, Rectangle, Size, Theme};
+use iced::{Element, Event, Fill, Length, Point, Rectangle, Size, Theme, Vector, touch};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 pub(crate) const HELP_WIDTH: f32 = 300.0;
@@ -114,4 +119,255 @@ pub(crate) fn popover<'a, Message: 'a, Renderer: TextRenderer + 'a>(
     .padding([38.0, 24.0])
     .clip(true)
     .into()
+}
+
+/// Keep the same content tree open and closed, observing before any descendant overlay.
+pub(crate) fn observe_outside<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+    content: Element<'a, Message, Theme, Renderer>,
+    help: DialogHelp<'a, Message>,
+) -> Element<'a, Message, Theme, Renderer> {
+    Element::new(HelpObserver { content, help })
+}
+
+struct HelpObserver<'a, Message, Renderer> {
+    content: Element<'a, Message, Theme, Renderer>,
+    help: DialogHelp<'a, Message>,
+}
+
+impl<Message, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
+    for HelpObserver<'_, Message, Renderer>
+{
+    fn tag(&self) -> tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content.as_widget_mut().layout(tree, renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.content
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let mut layers = layout.children();
+        let base = layers.next();
+        let trigger = base
+            .and_then(|base| base.children().next())
+            .and_then(|column| column.children().next())
+            .and_then(|header| header.children().nth(2))
+            .map(|trigger| trigger.bounds());
+        // The popover container clips to its own layer as well as the viewport.
+        let popover = layers.next().and_then(|layer| {
+            layer
+                .children()
+                .next()
+                .and_then(|row| row.children().nth(1))
+                .and_then(|popover| popover.bounds().intersection(&layer.bounds()))
+        });
+        let translate = |bounds: Rectangle| Rectangle {
+            x: bounds.x + translation.x,
+            y: bounds.y + translation.y,
+            ..bounds
+        };
+        let trigger = trigger
+            .map(translate)
+            .and_then(|bounds| bounds.intersection(viewport));
+        let popover = popover
+            .map(translate)
+            .and_then(|bounds| bounds.intersection(viewport));
+        let descendant =
+            self.content
+                .as_widget_mut()
+                .overlay(tree, layout, renderer, viewport, translation);
+        let index = descendant
+            .as_ref()
+            .map_or(1.0, |overlay| overlay.as_overlay().index());
+        Some(overlay::Element::new(Box::new(OutsideOverlay {
+            nested: RefCell::new(descendant.map(overlay::Nested::new)),
+            index,
+            open: self.help.open,
+            trigger,
+            popover,
+            on_event: Arc::clone(&self.help.on_event),
+        })))
+    }
+}
+
+struct OutsideOverlay<'a, Message, Renderer: iced::advanced::Renderer> {
+    // Overlay::draw and mouse_interaction take &self, but Nested requires &mut self.
+    nested: RefCell<Option<overlay::Nested<'a, Message, Theme, Renderer>>>,
+    index: f32,
+    open: bool,
+    trigger: Option<Rectangle>,
+    popover: Option<Rectangle>,
+    on_event: Arc<dyn Fn(HelpEvent) -> Message + 'a>,
+}
+
+impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Theme, Renderer>
+    for OutsideOverlay<'_, Message, Renderer>
+{
+    // Deliberately expose no overlay() descendants: Iced must visit this
+    // observer first, then Nested performs its normal single traversal.
+    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
+        let children = self
+            .nested
+            .get_mut()
+            .as_mut()
+            .map(|nested| nested.layout(renderer, bounds))
+            .into_iter()
+            .collect();
+        layout::Node::with_children(bounds, children)
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        let position = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => cursor.position(),
+            Event::Touch(touch::Event::FingerPressed { position, .. }) => Some(*position),
+            _ => None,
+        };
+        if self.open
+            && let Some(position) = position
+            && !self.trigger.is_some_and(|bounds| bounds.contains(position))
+            && !self.popover.is_some_and(|bounds| bounds.contains(position))
+        {
+            shell.publish((self.on_event)(HelpEvent::Dismiss));
+        }
+        if let (Some(nested), Some(layout)) =
+            (self.nested.get_mut().as_mut(), layout.children().next())
+        {
+            nested.update(event, layout, cursor, renderer, clipboard, shell);
+        }
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        if let (Some(nested), Some(layout)) =
+            (self.nested.borrow_mut().as_mut(), layout.children().next())
+        {
+            nested.draw(renderer, theme, style, layout, cursor);
+        }
+    }
+
+    fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        if let (Some(nested), Some(layout)) =
+            (self.nested.get_mut().as_mut(), layout.children().next())
+        {
+            nested.operate(layout, renderer, operation);
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        match (self.nested.borrow_mut().as_mut(), layout.children().next()) {
+            (Some(nested), Some(layout)) => nested.mouse_interaction(layout, cursor, renderer),
+            _ => mouse::Interaction::None,
+        }
+    }
+
+    fn index(&self) -> f32 {
+        self.index
+    }
 }
