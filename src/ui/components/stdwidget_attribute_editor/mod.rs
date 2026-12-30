@@ -377,6 +377,17 @@ impl State {
         if index >= self.rows.len() {
             return Outcome::None;
         }
+        if matches!(kind, AttributeType::Hyperlink)
+            && self.original.as_slice().iter().any(|old| {
+                old.id == self.rows[index].definition.id
+                    && !matches!(old.kind, AttributeType::Hyperlink)
+            })
+        {
+            self.selected = Some(index);
+            self.error =
+                Some("Converting an existing attribute to Hyperlink is not supported.".into());
+            return Outcome::None;
+        }
         if !emoticon::retains_existing_settings(&self.rows[index].definition.kind, &kind) {
             let kind = if matches!(kind, AttributeType::Emoticon { .. }) {
                 emoticon::initial_kind()
@@ -494,6 +505,10 @@ impl State {
                     emoticon::State::new(row.definition.clone(), used),
                 );
                 emoticon::FIRST_PICKER_ID
+            }
+            AttributeType::Hyperlink => {
+                self.error = Some("Hyperlink attributes have no configurable settings.".into());
+                return Outcome::None;
             }
         };
         self.selected = Some(index);
@@ -686,6 +701,26 @@ impl<'a> AttributeEditorView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hyperlink_can_be_selected_only_for_new_definitions() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Existing").unwrap();
+        let mut saved = State::new(&definitions);
+        saved.update(Event::Kind(0, AttributeType::Hyperlink));
+        assert!(matches!(
+            saved.rows[0].definition.kind,
+            AttributeType::Text { .. }
+        ));
+        assert!(saved.error.as_deref().unwrap().contains("not supported"));
+
+        let mut new = State::new(&AttributeDefinitions::default());
+        new.update(Event::Name(0, "Docs".into()));
+        new.update(Event::Kind(0, AttributeType::Hyperlink));
+        assert_eq!(new.rows[0].definition.kind, AttributeType::Hyperlink);
+        assert!(new.rows[0].definition.default_value.is_empty());
+        assert!(matches!(new.update(Event::Save), Outcome::Save(_, _)));
+    }
 
     #[test]
     fn emoticon_is_available_in_type_selector() {

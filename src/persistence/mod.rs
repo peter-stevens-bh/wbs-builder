@@ -11,8 +11,8 @@ mod yaml;
 pub use document::{
     AttributeDefinitionDocument, AttributeKindDocument, AttributeValueDocument,
     CURRENT_SCHEMA_VERSION, CurrencyFormatDocument, DatePresentationDocument,
-    EmoticonOptionDocument, NativeDocument, NativeFileError, NativeSchemaError,
-    WorkPackageDocument,
+    EmoticonOptionDocument, HYPERLINK_SCHEMA_VERSION, NativeDocument, NativeFileError,
+    NativeSchemaError, WorkPackageDocument,
 };
 pub use format::NativeFileFormat;
 pub use json::{decode as decode_json, encode as encode_json};

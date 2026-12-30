@@ -43,23 +43,35 @@ impl WorkspaceState {
         {
             return Task::none();
         }
-        let Some(root) = self
+        let Some((package_id, root)) = self
             .project
             .wbs
             .as_ref()
             .and_then(|wbs| wbs.node(&code))
-            .map(|node| node.parent().is_none())
+            .map(|node| (node.content.id(), node.parent().is_none()))
         else {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
         };
-        if let Err(error) = self.table.open_row_menu(code, root) {
-            self.attribute_error = Some(error.to_owned());
+        if !self.table.has_menu_pointer() {
+            self.attribute_error = Some("The pointer position is not available.".to_owned());
             return Task::none();
         }
+        let (focus, allowed) = self.select_for_context_menu(package_id);
+        if !allowed {
+            return focus;
+        }
+        if let Err(error) = self.table.open_row_menu(code, root) {
+            self.attribute_error = Some(error.to_owned());
+            return focus;
+        }
+        self.table.set_row_menu_links(
+            package_id,
+            crate::ui::components::stdwidget_hyperlink::link_choices(&self.project.definitions),
+        );
         self.shell.menu.open_menu = None;
         self.attribute_error = None;
-        Task::none()
+        focus
     }
 
     /// Opens the row menu for the current selection without requiring a pointer.
@@ -75,23 +87,31 @@ impl WorkspaceState {
         let Some(code) = self.table.selected.as_ref() else {
             return Task::none();
         };
-        let Some(root) = self
+        let Some((package_id, root)) = self
             .project
             .wbs
             .as_ref()
             .and_then(|wbs| wbs.node(code))
-            .map(|node| node.parent().is_none())
+            .map(|node| (node.content.id(), node.parent().is_none()))
         else {
             self.attribute_error = Some(format!("Work package '{code}' does not exist."));
             return Task::none();
         };
+        let (focus, allowed) = self.select_for_context_menu(package_id);
+        if !allowed {
+            return focus;
+        }
         if let Err(error) = self.table.open_selected_row_menu(root) {
             self.attribute_error = Some(error.to_owned());
-            return Task::none();
+            return focus;
         }
+        self.table.set_row_menu_links(
+            package_id,
+            crate::ui::components::stdwidget_hyperlink::link_choices(&self.project.definitions),
+        );
         self.shell.menu.open_menu = None;
         self.attribute_error = None;
-        Task::none()
+        focus
     }
 
     /// Inserts a row and coordinates the editor and error state.

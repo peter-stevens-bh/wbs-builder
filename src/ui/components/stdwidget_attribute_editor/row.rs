@@ -179,6 +179,11 @@ pub(super) fn type_selector<Renderer: iced::advanced::text::Renderer + 'static>(
 
 fn type_settings_cell(row: DisplayRow) -> Element<'static, Event> {
     match row {
+        DisplayRow::Definition { item, .. }
+            if matches!(item.definition.kind, AttributeType::Hyperlink) =>
+        {
+            text("None").size(14).into()
+        }
         DisplayRow::Definition { index, .. } => stdwidget_dialog::focusable_control(
             button(text("Edit...").size(14))
                 .padding([8, 12])

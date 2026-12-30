@@ -371,5 +371,9 @@ The architecture is complete only when it identifies:
 - Required parent/child mapping
 - Tests that cover observable behavior
 
-Hand off to software engineering for implementation and test-driven
-development for focused tests.
+Hand off to software engineering for implementation and verification of the identified requirements.
+
+## Issues
+In case of blocking architectural issues, document them clearly with severity and potential impact, and escalate to the relevant stakeholders for resolution. Provide recommended actions or mitigation strategies where possible.
+
+Work with product owner, ux and software engineer and manual tester to come to resolution in no more than two iterations.

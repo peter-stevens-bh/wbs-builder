@@ -8,14 +8,15 @@ use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
 use crate::ui::components::stdwidget_table::{
     TableColumn, TableOptions, column_header, selectable_input, stdwidget_table,
 };
-use crate::ui::components::{stdwidget_choice, stdwidget_emoticon_picker};
+use crate::ui::components::{stdwidget_choice, stdwidget_emoticon_picker, stdwidget_hyperlink};
 use crate::ui::style::{Style, TextStyleExt, attribute_input_style, control_style, panel_style};
 use iced::advanced::Renderer as _;
 use iced::advanced::Widget;
 use iced::advanced::widget::{self, Operation, Tree, operation, tree};
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer};
 use iced::widget::{
-    Space, button, checkbox, column, container, mouse_area, opaque, row, stack, text, text_input,
+    Space, button, checkbox, column, container, mouse_area, opaque, row, scrollable, stack, text,
+    text_input, tooltip,
 };
 use iced::{
     Element, Event as IcedEvent, Fill, Length, Point, Rectangle, Size, Theme, Vector, keyboard,
@@ -34,8 +35,6 @@ const ATTRIBUTE_COLUMN_WIDTH: f32 = 240.0;
 const ROW_MENU_WIDTH: f32 = 180.0;
 const ROW_MENU_ITEM_HEIGHT: f32 = 36.0;
 const ROW_MENU_PADDING: f32 = 8.0;
-const ROW_MENU_HEIGHT: f32 =
-    RowMenuAction::ALL.len() as f32 * ROW_MENU_ITEM_HEIGHT + ROW_MENU_PADDING * 2.0;
 const KEYBOARD_MENU_POSITION: Position = Position { x: 0.0, y: 0.0 };
 const DRAG_GRIP_WIDTH: f32 = 24.0;
 
@@ -54,6 +53,11 @@ pub(crate) struct State {
     column_drag: Option<(usize, f32, f32)>,
     context_menu_root: bool,
     context_menu_action: Option<RowMenuAction>,
+    context_menu_open_link: bool,
+    context_menu_links: Vec<stdwidget_hyperlink::LinkChoice>,
+    context_menu_link_index: Option<usize>,
+    context_menu_package: Option<WorkPackageId>,
+    context_menu_session: u64,
     next_drag_session: u64,
     drag: Option<DragState>,
 }
@@ -115,6 +119,13 @@ pub(crate) trait WbsTable {
 impl WbsTable for State {
     fn update(&mut self, event: Event) -> Outcome {
         match event {
+            Event::ContextMenuAt { session, event } => {
+                if self.context_menu.is_some() && self.context_menu_session == session {
+                    self.update(Event::ContextMenu(event))
+                } else {
+                    Outcome::Handled
+                }
+            }
             Event::SelectRow {
                 package_id,
                 clicked_attribute_id,
@@ -128,20 +139,52 @@ impl WbsTable for State {
                 self.close_row_menu();
                 Outcome::DismissRowMenu
             }
-            Event::ContextMenu(ContextMenuEvent::Previous) => {
-                self.navigate_row_menu(true);
-                Outcome::Handled
-            }
-            Event::ContextMenu(ContextMenuEvent::Next) => {
-                self.navigate_row_menu(false);
-                Outcome::Handled
-            }
+            Event::ContextMenu(ContextMenuEvent::Previous) => self.navigate_row_menu(true),
+            Event::ContextMenu(ContextMenuEvent::Next) => self.navigate_row_menu(false),
             Event::ContextMenu(ContextMenuEvent::Activate(action)) => {
-                if action.enabled(self.context_menu_root) {
+                if self.context_menu.is_some()
+                    && self.context_menu_link_index.is_none()
+                    && action.enabled(self.context_menu_root)
+                {
                     self.context_menu_action = Some(action);
                     Outcome::InsertRow { action }
                 } else {
                     Outcome::Handled
+                }
+            }
+            Event::ContextMenu(ContextMenuEvent::OpenLinks(session)) => {
+                if self.context_menu.is_some()
+                    && self.context_menu_session == session
+                    && self.context_menu_package.is_some()
+                    && !self.context_menu_links.is_empty()
+                {
+                    self.context_menu_link_index = Some(0);
+                    Outcome::ScrollRowMenu { session, index: 0 }
+                } else {
+                    Outcome::Handled
+                }
+            }
+            Event::ContextMenu(ContextMenuEvent::ChooseLink {
+                session,
+                attribute_id,
+            }) => {
+                if self.context_menu.is_none()
+                    || self.context_menu_session != session
+                    || self.context_menu_link_index.is_none()
+                    || !self
+                        .context_menu_links
+                        .iter()
+                        .any(|link| link.id == attribute_id)
+                {
+                    return Outcome::Handled;
+                }
+                let Some(package_id) = self.context_menu_package else {
+                    return Outcome::Handled;
+                };
+                self.close_row_menu();
+                Outcome::OpenMenuHyperlink {
+                    package_id,
+                    attribute_id,
                 }
             }
             Event::StartColumnResize(index) => Outcome::StartColumnResize(index),
@@ -151,6 +194,13 @@ impl WbsTable for State {
                 package_id,
                 attribute_id,
             } => Outcome::EditAttribute {
+                package_id,
+                attribute_id,
+            },
+            Event::OpenHyperlink {
+                package_id,
+                attribute_id,
+            } => Outcome::OpenHyperlink {
                 package_id,
                 attribute_id,
             },
@@ -260,7 +310,7 @@ impl WbsTable for State {
         use keyboard::key::Named;
         let plain = !modifiers.control() && !modifiers.alt() && !modifiers.logo();
         if self.context_menu.is_some() {
-            return row_menu_key_event(key, modifiers, self.context_menu_action)
+            return row_menu_key_event(key, modifiers, self.row_menu_active_event())
                 .map(Event::ContextMenu);
         }
         if let Some(drag) = self.drag.as_ref() {
@@ -355,8 +405,7 @@ impl WbsTable for State {
         let position = self
             .cursor_position
             .ok_or("The pointer position is not available.")?;
-        self.open_row_menu_at(code, root, position);
-        Ok(())
+        self.open_row_menu_at(code, root, position)
     }
 
     fn open_selected_row_menu(&mut self, root: bool) -> Result<(), &'static str> {
@@ -368,14 +417,17 @@ impl WbsTable for State {
             code,
             root,
             self.cursor_position.unwrap_or(KEYBOARD_MENU_POSITION),
-        );
-        Ok(())
+        )
     }
 
     fn close_row_menu(&mut self) {
         self.context_menu = None;
         self.context_menu_root = false;
         self.context_menu_action = None;
+        self.context_menu_open_link = false;
+        self.context_menu_links.clear();
+        self.context_menu_link_index = None;
+        self.context_menu_package = None;
     }
 }
 
@@ -466,19 +518,112 @@ impl State {
         self.context_menu_action
     }
 
-    fn open_row_menu_at(&mut self, code: HierarchyCode, root: bool, position: Position) {
+    pub(crate) fn row_menu_package(&self) -> Option<WorkPackageId> {
+        self.context_menu_package
+    }
+
+    pub(crate) fn row_menu_session(&self) -> u64 {
+        self.context_menu_session
+    }
+
+    pub(crate) fn has_menu_pointer(&self) -> bool {
+        self.cursor_position.is_some()
+    }
+
+    pub(crate) fn set_row_menu_links(
+        &mut self,
+        package_id: WorkPackageId,
+        links: Vec<stdwidget_hyperlink::LinkChoice>,
+    ) {
+        self.context_menu_package = Some(package_id);
+        self.context_menu_links = links;
+    }
+
+    fn open_row_menu_at(
+        &mut self,
+        code: HierarchyCode,
+        root: bool,
+        position: Position,
+    ) -> Result<(), &'static str> {
+        let session = self
+            .context_menu_session
+            .checked_add(1)
+            .ok_or("No more row-menu sessions are available.")?;
         self.stop_resize();
         self.selected = Some(code);
         self.context_menu = Some(position);
         self.context_menu_root = root;
         self.context_menu_action = RowMenuAction::first_enabled(root);
+        self.context_menu_open_link = false;
+        self.context_menu_links.clear();
+        self.context_menu_link_index = None;
+        self.context_menu_package = None;
+        self.context_menu_session = session;
+        Ok(())
     }
 
-    fn navigate_row_menu(&mut self, reverse: bool) {
-        self.context_menu_action = match self.context_menu_action {
-            Some(action) => Some(action.adjacent(self.context_menu_root, reverse)),
-            None => RowMenuAction::first_enabled(self.context_menu_root),
+    pub(crate) fn row_menu_active_event(&self) -> Option<ContextMenuEvent> {
+        if let Some(index) = self.context_menu_link_index {
+            return self
+                .context_menu_links
+                .get(index)
+                .map(|link| ContextMenuEvent::ChooseLink {
+                    session: self.context_menu_session,
+                    attribute_id: link.id,
+                });
+        }
+        if self.context_menu_open_link {
+            Some(ContextMenuEvent::OpenLinks(self.context_menu_session))
+        } else {
+            self.context_menu_action.map(ContextMenuEvent::Activate)
+        }
+    }
+
+    fn navigate_row_menu(&mut self, reverse: bool) -> Outcome {
+        if self.context_menu.is_none() {
+            return Outcome::Handled;
+        }
+        if let Some(index) = self.context_menu_link_index {
+            let len = self.context_menu_links.len();
+            if len > 0 {
+                let next = if reverse {
+                    (index + len - 1) % len
+                } else {
+                    (index + 1) % len
+                };
+                self.context_menu_link_index = Some(next);
+                return Outcome::ScrollRowMenu {
+                    session: self.context_menu_session,
+                    index: next,
+                };
+            }
+            return Outcome::Handled;
+        }
+        let mut actions = RowMenuAction::ALL
+            .into_iter()
+            .filter(|action| action.enabled(self.context_menu_root))
+            .map(Some)
+            .collect::<Vec<_>>();
+        if !self.context_menu_links.is_empty() {
+            actions.push(None);
+        }
+        let current = if self.context_menu_open_link {
+            None
+        } else {
+            self.context_menu_action
         };
+        let index = actions
+            .iter()
+            .position(|action| *action == current)
+            .unwrap_or(0);
+        let next = if reverse {
+            (index + actions.len() - 1) % actions.len()
+        } else {
+            (index + 1) % actions.len()
+        };
+        self.context_menu_action = actions[next];
+        self.context_menu_open_link = actions[next].is_none();
+        Outcome::Handled
     }
 }
 
@@ -493,7 +638,15 @@ pub(crate) enum Event {
     OpenRowMenu(WorkPackageId),
     OpenSelectedRowMenu,
     ContextMenu(ContextMenuEvent),
+    ContextMenuAt {
+        session: u64,
+        event: ContextMenuEvent,
+    },
     EditAttribute {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+    },
+    OpenHyperlink {
         package_id: WorkPackageId,
         attribute_id: AttributeId,
     },
@@ -559,6 +712,18 @@ pub(crate) enum Outcome {
         package_id: WorkPackageId,
         attribute_id: AttributeId,
     },
+    OpenHyperlink {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+    },
+    OpenMenuHyperlink {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+    },
+    ScrollRowMenu {
+        session: u64,
+        index: usize,
+    },
     CellInput {
         package_id: WorkPackageId,
         attribute_id: AttributeId,
@@ -611,12 +776,17 @@ pub(crate) enum ContextMenuEvent {
     Previous,
     Next,
     Activate(RowMenuAction),
+    OpenLinks(u64),
+    ChooseLink {
+        session: u64,
+        attribute_id: AttributeId,
+    },
 }
 
 fn row_menu_key_event(
     key: &keyboard::Key,
     modifiers: keyboard::Modifiers,
-    active: Option<RowMenuAction>,
+    active: Option<ContextMenuEvent>,
 ) -> Option<ContextMenuEvent> {
     use keyboard::key::Named;
     let plain = !modifiers.control() && !modifiers.alt() && !modifiers.logo() && !modifiers.shift();
@@ -624,12 +794,8 @@ fn row_menu_key_event(
         keyboard::Key::Named(Named::Escape | Named::Tab) => Some(ContextMenuEvent::Dismiss),
         keyboard::Key::Named(Named::ArrowUp) if plain => Some(ContextMenuEvent::Previous),
         keyboard::Key::Named(Named::ArrowDown) if plain => Some(ContextMenuEvent::Next),
-        keyboard::Key::Named(Named::Enter | Named::Space) if plain => {
-            active.map(ContextMenuEvent::Activate)
-        }
-        keyboard::Key::Character(value) if plain && value == " " => {
-            active.map(ContextMenuEvent::Activate)
-        }
+        keyboard::Key::Named(Named::Enter | Named::Space) if plain => active,
+        keyboard::Key::Character(value) if plain && value == " " => active,
         _ => None,
     }
 }
@@ -654,28 +820,31 @@ pub(crate) struct WbsContextMenu {
     position: Point,
     size: Size,
     root: bool,
-    action: Option<RowMenuAction>,
+    active: Option<ContextMenuEvent>,
+    open_link: bool,
+    session: u64,
+    links: Vec<stdwidget_hyperlink::LinkChoice>,
+    link_index: Option<usize>,
 }
 
 impl WbsContextMenu {
     /// Creates a row context menu at the given position and viewport size.
-    pub(crate) fn new(
-        position: Point,
-        size: Size,
-        root: bool,
-        action: Option<RowMenuAction>,
-    ) -> Self {
+    pub(crate) fn new(position: Point, size: Size, state: &State) -> Self {
         Self {
             position,
             size,
-            root,
-            action,
+            root: state.context_menu_root,
+            active: state.row_menu_active_event(),
+            open_link: state.context_menu_open_link,
+            session: state.context_menu_session,
+            links: state.context_menu_links.clone(),
+            link_index: state.context_menu_link_index,
         }
     }
 
     /// Builds the row context menu and emits its local events.
     pub(crate) fn view(self) -> Element<'static, ContextMenuEvent> {
-        context_menu(self.position, self.size, self.root, self.action)
+        context_menu(self)
     }
 }
 
@@ -1027,6 +1196,29 @@ pub(crate) fn attribute_cell_scope_id(package_id: WorkPackageId, id: AttributeId
     format!("attribute-cell-{package_id}-{id}")
 }
 
+pub(crate) fn hyperlink_control_id(package_id: WorkPackageId, id: AttributeId) -> String {
+    format!("hyperlink-cell-{package_id}-{id}")
+}
+
+fn hyperlink_control<Renderer: iced::advanced::text::Renderer + 'static>(
+    content: Element<'static, Event, Theme, Renderer>,
+    package_id: WorkPackageId,
+    attribute_id: AttributeId,
+) -> Element<'static, Event, Theme, Renderer> {
+    let edit = Event::EditAttribute {
+        package_id,
+        attribute_id,
+    };
+    crate::ui::components::stdwidget_dialog::focusable_control_with_id(
+        mouse_area(content)
+            .on_press(edit.clone())
+            .on_right_press(Event::OpenRowMenu(package_id))
+            .into(),
+        edit,
+        Some(hyperlink_control_id(package_id, attribute_id).into()),
+    )
+}
+
 fn attribute_cell(
     package: &WorkPackageData,
     name: &str,
@@ -1068,23 +1260,47 @@ fn attribute_cell(
         .on_right_press(Event::OpenRowMenu(package_id))
         .into();
     }
-    if matches!(kind, AttributeType::Date { .. }) {
+    if matches!(kind, AttributeType::Date { .. } | AttributeType::Hyperlink) {
         let selected = selected == Some(&package.hierarchy_code);
         let value = crate::ui::number_locale::display(kind, &package.attributes()[&id])
-            .unwrap_or_else(|error| format!("Date display error: {error}"));
+            .unwrap_or_else(|error| format!("{kind} display error: {error}"));
+        if matches!(kind, AttributeType::Hyperlink) {
+            let package_id = package.id();
+            let description = container(text(value).size(14)).padding([8, 12]).width(Fill);
+            let content = row![
+                hyperlink_control(description.into(), package_id, id),
+                stdwidget_hyperlink::open_button(
+                    Event::OpenHyperlink {
+                        package_id,
+                        attribute_id: id,
+                    },
+                    package_id,
+                    id
+                ),
+            ]
+            .align_y(iced::Alignment::Center);
+            return mouse_area(
+                container(content)
+                    .id(attribute_cell_scope_id(package_id, id))
+                    .width(Fill)
+                    .style(move |_| row_style(selected, drag)),
+            )
+            .on_right_press(Event::OpenRowMenu(package_id))
+            .into();
+        }
         let cell = container(text(value).size(14))
             .id(attribute_cell_scope_id(package.id(), id))
             .padding([8, 12])
             .width(Fill)
             .style(move |_| row_style(selected, drag));
-        return mouse_area(cell)
+        let area = mouse_area(cell)
             .on_press(Event::SelectRow {
                 package_id: package.id(),
                 clicked_attribute_id: Some(id),
                 focus_after: true,
             })
-            .on_right_press(Event::OpenRowMenu(package.id()))
-            .into();
+            .on_right_press(Event::OpenRowMenu(package.id()));
+        return area.into();
     }
     if let AttributeType::Choice { choices } = kind {
         let code = package.hierarchy_code.clone();
@@ -1235,12 +1451,15 @@ fn row_style(selected: bool, drag: DragRowState) -> container::Style {
     style
 }
 
-fn context_menu(
-    position: Point,
-    size: Size,
-    root: bool,
-    active: Option<RowMenuAction>,
-) -> Element<'static, ContextMenuEvent> {
+pub(crate) fn row_menu_scroll_id(session: u64) -> String {
+    format!("grid-link-menu-{session}")
+}
+
+pub(crate) fn row_menu_scroll_offset(index: usize) -> f32 {
+    index as f32 * ROW_MENU_ITEM_HEIGHT
+}
+
+fn context_menu(menu: WbsContextMenu) -> Element<'static, ContextMenuEvent> {
     let dismiss = opaque(
         mouse_area(
             container(Space::new().width(Fill).height(Fill))
@@ -1250,35 +1469,82 @@ fn context_menu(
         .on_press(ContextMenuEvent::Dismiss)
         .on_right_press(ContextMenuEvent::Dismiss),
     );
-    let item = |action: RowMenuAction| {
-        let enabled = action.enabled(root);
-        let focused = enabled && active == Some(action);
-        let item = button(text(action.label()).size(15))
+    let mut items = column![];
+    if let Some(selected) = menu.link_index {
+        for (index, link) in menu.links.iter().enumerate() {
+            let label = link.name.clone();
+            let button = button(
+                container(
+                    text(label.clone())
+                        .size(15)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .width(Fill)
+                .clip(true),
+            )
             .width(Fill)
             .height(ROW_MENU_ITEM_HEIGHT)
             .padding([10, 12])
-            .style(move |_, status| control_style(status, focused, false));
-        if enabled {
-            item.on_press(ContextMenuEvent::Activate(action))
-        } else {
-            item
+            .style(move |_, status| control_style(status, index == selected, false))
+            .on_press(ContextMenuEvent::ChooseLink {
+                session: menu.session,
+                attribute_id: link.id,
+            });
+            items = items.push(tooltip(button, text(label), tooltip::Position::Top));
         }
-    };
-    let mut items = column![];
-    for action in RowMenuAction::ALL {
-        items = items.push(item(action));
+    } else {
+        for action in RowMenuAction::ALL {
+            let enabled = action.enabled(menu.root);
+            let focused = enabled && menu.active == Some(ContextMenuEvent::Activate(action));
+            let item = button(text(action.label()).size(15))
+                .width(Fill)
+                .height(ROW_MENU_ITEM_HEIGHT)
+                .padding([10, 12])
+                .style(move |_, status| control_style(status, focused, false));
+            items = items.push(if enabled {
+                item.on_press(ContextMenuEvent::Activate(action))
+            } else {
+                item
+            });
+        }
+        let open = button(text("Open link").size(15))
+            .width(Fill)
+            .height(ROW_MENU_ITEM_HEIGHT)
+            .padding([10, 12])
+            .style(move |_, status| control_style(status, menu.open_link, false));
+        items = items.push(if menu.links.is_empty() {
+            open
+        } else {
+            open.on_press(ContextMenuEvent::OpenLinks(menu.session))
+        });
     }
+    let count = if menu.link_index.is_some() {
+        menu.links.len()
+    } else {
+        RowMenuAction::ALL.len() + 1
+    };
+    let width = ROW_MENU_WIDTH.min(menu.size.width.max(0.0));
+    let height = (count as f32 * ROW_MENU_ITEM_HEIGHT + ROW_MENU_PADDING * 2.0)
+        .min(menu.size.height.max(0.0));
     let panel = opaque(
-        container(items)
-            .padding(ROW_MENU_PADDING)
-            .width(ROW_MENU_WIDTH)
-            .style(panel_style),
+        container(
+            scrollable(items)
+                .id(row_menu_scroll_id(menu.session))
+                .height((height - ROW_MENU_PADDING * 2.0).max(0.0)),
+        )
+        .padding(ROW_MENU_PADDING)
+        .width(width)
+        .height(height)
+        .style(panel_style),
     );
-    let x = position
+    let x = menu
+        .position
         .x
-        .clamp(0.0, (size.width - ROW_MENU_WIDTH).max(0.0));
-    let menu_height = ROW_MENU_HEIGHT;
-    let y = position.y.clamp(0.0, (size.height - menu_height).max(0.0));
+        .clamp(0.0, (menu.size.width - width).max(0.0));
+    let y = menu
+        .position
+        .y
+        .clamp(0.0, (menu.size.height - height).max(0.0));
     let content = stack![
         dismiss,
         column![Space::new().height(y), row![Space::new().width(x), panel]]
@@ -1286,138 +1552,10 @@ fn context_menu(
     .width(Fill)
     .height(Fill)
     .into();
-    Element::new(RowMenuKeyboard { content, active })
-}
-
-struct RowMenuKeyboard {
-    content: Element<'static, ContextMenuEvent>,
-    active: Option<RowMenuAction>,
-}
-
-impl Widget<ContextMenuEvent, Theme, iced::Renderer> for RowMenuKeyboard {
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut Tree,
-        renderer: &iced::Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut Tree,
-        layout: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
-    }
-
-    fn update(
-        &mut self,
-        tree: &mut Tree,
-        event: &IcedEvent,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, ContextMenuEvent>,
-        viewport: &Rectangle,
-    ) {
-        if let IcedEvent::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
-            && let Some(event) = row_menu_key_event(key, *modifiers, self.active)
-            && !matches!(
-                key.as_ref(),
-                keyboard::Key::Named(keyboard::key::Named::Escape)
-            )
-        {
-            shell.publish(event);
-            shell.capture_event();
-            return;
-        }
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        self.content.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
-    }
-
-    fn draw(
-        &self,
-        tree: &Tree,
-        renderer: &mut iced::Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut Tree,
-        layout: Layout<'b>,
-        renderer: &iced::Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'b, ContextMenuEvent, Theme, iced::Renderer>> {
-        self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-        )
-    }
+    let active = menu.active;
+    crate::ui::components::stdwidget_keyboard::capture(content, move |key, modifiers| {
+        row_menu_key_event(key, modifiers, active)
+    })
 }
 
 fn table_input_style(theme: &Theme, status: text_input::Status, active: bool) -> text_input::Style {
@@ -1451,6 +1589,92 @@ mod tests {
     use crate::model::WorkBreakdownStructure;
     use crate::model::WorkPackageSeed;
     use tree_struct::NodeBuilder;
+
+    #[test]
+    fn blank_hyperlink_control_click_edits_once_and_right_click_opens_row_menu() {
+        let package_id = WorkPackageId::new();
+        let attribute_id = AttributeId::new();
+        let mut element: Element<'static, Event, Theme, ()> = hyperlink_control(
+            container(Space::new().width(80).height(30)).into(),
+            package_id,
+            attribute_id,
+        );
+        let mut tree = Tree::new(&element);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(200.0, 100.0)),
+        );
+        let cursor = mouse::Cursor::Available(node.bounds().center());
+        let viewport = Rectangle::with_size(node.size());
+        let mut messages = Vec::new();
+        for button in [mouse::Button::Left, mouse::Button::Right] {
+            element.as_widget_mut().update(
+                &mut tree,
+                &IcedEvent::Mouse(mouse::Event::ButtonPressed(button)),
+                Layout::new(&node),
+                cursor,
+                &(),
+                &mut iced::advanced::clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &viewport,
+            );
+        }
+        assert!(matches!(
+            messages.as_slice(),
+            [Event::EditAttribute { package_id: p, attribute_id: a }, Event::OpenRowMenu(menu)]
+                if *p == package_id && *a == attribute_id && *menu == package_id
+        ));
+    }
+
+    #[test]
+    fn focused_hyperlink_control_emits_its_cell_identity_on_space() {
+        let package_id = WorkPackageId::new();
+        let attribute_id = AttributeId::new();
+        let mut element: Element<'static, Event, Theme, ()> = hyperlink_control(
+            container(Space::new().width(80).height(30)).into(),
+            package_id,
+            attribute_id,
+        );
+        let mut tree = Tree::new(&element);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(200.0, 100.0)),
+        );
+        let mut focus =
+            operation::focusable::focus(hyperlink_control_id(package_id, attribute_id).into());
+        element
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &(), &mut focus);
+        let key = keyboard::Key::Named(keyboard::key::Named::Space);
+        let event = IcedEvent::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        element.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &(),
+            &mut iced::advanced::clipboard::Null,
+            &mut shell,
+            &Rectangle::with_size(node.size()),
+        );
+        assert!(shell.is_event_captured());
+        assert!(matches!(
+            messages.as_slice(),
+            [Event::EditAttribute { package_id: p, attribute_id: a }] if *p == package_id && *a == attribute_id
+        ));
+    }
 
     fn drag_test_wbs() -> WorkBreakdownStructure {
         let package = |code: &str, value: &str| {

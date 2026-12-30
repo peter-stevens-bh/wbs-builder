@@ -8,6 +8,9 @@ use icu_locale::Locale;
 /// Formats numeric or currency values for display in the system locale.
 pub(crate) fn display(kind: &AttributeType, value: &str) -> Result<String, String> {
     match kind {
+        AttributeType::Hyperlink => {
+            crate::model::HyperlinkValue::decode(value).map(|link| link.description().to_owned())
+        }
         AttributeType::Date { presentation, .. } => {
             crate::ui::date_locale::display(presentation, value)
         }
@@ -289,6 +292,17 @@ impl NumberLocale {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hyperlink_display_shows_description_not_encoded_value() {
+        let link = crate::model::HyperlinkValue::new("Notes".into(), "https://example.com/".into())
+            .unwrap();
+        assert_eq!(
+            display(&AttributeType::Hyperlink, &link.encode()).unwrap(),
+            "Notes"
+        );
+        assert!(display(&AttributeType::Hyperlink, "invalid").is_err());
+    }
 
     #[test]
     fn currency_round_trips_in_regional_symbol_and_code_formats() {

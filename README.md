@@ -96,6 +96,21 @@ and importing into Date columns are not yet supported; those operations are
 rejected without replacing project data. Native and browser dialog interaction
 and focus still require manual verification.
 
+Hyperlink definitions can be created with empty values. In the Tree work-package
+editor, **Edit hyperlink** stages a description and HTTPS URL for the parent Save.
+In Grid, click a hyperlink description or focus it and press Space to edit it
+directly. In Tree, the first-visible Hyperlink has the same edit action.
+The adjacent open button opens the committed HTTPS URL; the icon beside the
+editor's URL field uses its current URL draft. Platform opening still requires
+native and browser verification. In the hyperlink editor, Ctrl+K replaces the
+URL with a valid HTTPS URL from the clipboard. Browser access requires a secure
+context and clipboard permission; wait for the URL to appear before editing or
+saving.
+The editor adds `https://` to scheme-less URLs on validation; explicit
+non-HTTPS schemes are rejected. Hyperlinks are displayed by description.
+Converting existing definitions to Hyperlink and importing matching Excel columns
+are rejected, as is converting a Hyperlink with nonempty values to another type.
+
 Tree construction sorts codes in numeric hierarchy order and reports duplicate codes, invalid
 codes, multiple roots, and missing parents. Parsing an empty code also fails.
 

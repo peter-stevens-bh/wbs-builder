@@ -494,17 +494,35 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if self.expose_content {
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
         let press = match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => cursor.position(),
             _ => None,
         };
         if let Some(point) = press {
-            let focused = viewport.contains(point) && layout.bounds().contains(point);
+            let descendant_focused = self.expose_content
+                && is_focused(&mut self.content, &mut tree.children[0], layout, renderer);
+            let focused =
+                viewport.contains(point) && layout.bounds().contains(point) && !descendant_focused;
             let state = tree.state.downcast_mut::<ActionFocus>();
             if state.focused != focused {
                 state.focused = focused;
                 shell.request_redraw();
             }
+        }
+        if self.expose_content && shell.is_event_captured() {
+            return;
         }
         if let Event::Keyboard(keyboard::Event::KeyPressed {
             key,
@@ -525,16 +543,18 @@ impl<Message: Clone, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
             shell.capture_event();
             return;
         }
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
+        if !self.expose_content {
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
     }
 
     fn draw(
@@ -623,6 +643,22 @@ pub(crate) fn focusable_control_with_id<
         on_press: message,
         id,
         expose_content: false,
+    })
+}
+
+pub(crate) fn focusable_control_with_children<
+    Message: Clone + 'static,
+    Renderer: TextRenderer + 'static,
+>(
+    content: Element<'static, Message, Theme, Renderer>,
+    message: Message,
+    id: widget::Id,
+) -> Element<'static, Message, Theme, Renderer> {
+    Element::new(FocusableAction {
+        content,
+        on_press: message,
+        id: Some(id),
+        expose_content: true,
     })
 }
 

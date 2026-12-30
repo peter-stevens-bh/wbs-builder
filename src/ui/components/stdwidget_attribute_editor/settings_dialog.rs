@@ -193,7 +193,10 @@ mod tests {
 
     #[test]
     fn keyboard_shortcuts_route_to_the_active_dialog() {
-        for kind in AttributeType::all() {
+        for kind in AttributeType::all()
+            .into_iter()
+            .filter(|kind| !matches!(kind, AttributeType::Hyperlink))
+        {
             let mut definitions = AttributeDefinitions::default();
             definitions.insert_text(0, "Value").unwrap();
             let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));

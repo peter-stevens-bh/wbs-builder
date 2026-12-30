@@ -5,6 +5,7 @@ mod choice;
 mod currency;
 mod date;
 mod emoticon;
+mod hyperlink;
 mod integer;
 mod number;
 mod text;
@@ -17,6 +18,7 @@ pub use date::{DateFormat, DatePresentation, DateSettings, DateSettingsDraft, Da
 pub use emoticon::{
     EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId, EmoticonSettings, EmoticonType,
 };
+pub use hyperlink::{HyperlinkType, HyperlinkValue, validate_url as validate_hyperlink_url};
 use integer::IntegerSettingsError;
 pub use integer::{IntegerSettings, IntegerSettingsDraft, IntegerType};
 use number::NumberSettingsError;
@@ -166,6 +168,23 @@ impl fmt::Display for DefinitionRestorationError {
 impl std::error::Error for DefinitionRestorationError {}
 
 impl AttributeDefinitions {
+    /// Rejects converting an already committed definition into a Hyperlink.
+    pub fn validate_hyperlink_conversions(&self, proposed: &Self) -> Result<(), String> {
+        for definition in proposed.as_slice() {
+            if matches!(definition.kind, AttributeType::Hyperlink)
+                && self.as_slice().iter().any(|old| {
+                    old.id == definition.id && !matches!(old.kind, AttributeType::Hyperlink)
+                })
+            {
+                return Err(format!(
+                    "Converting existing attribute '{}' to Hyperlink is not supported.",
+                    definition.name
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Restores complete persisted definitions with their identities and ordering.
     pub(crate) fn from_persisted(
         definitions: Vec<AttributeDefinition>,
@@ -619,6 +638,9 @@ impl AttributeDefinitions {
 }
 
 fn normalize_definition_settings(definition: &mut AttributeDefinition) -> Result<(), String> {
+    if matches!(definition.kind, AttributeType::Hyperlink) && !definition.default_value.is_empty() {
+        return Err("Hyperlink attributes cannot have a default value.".into());
+    }
     if let AttributeType::Emoticon { options } = &definition.kind {
         let (options, default_value) =
             emoticon::normalize_definition_settings(options.clone(), &definition.default_value)?;
@@ -759,6 +781,12 @@ fn restore_definition(
                 emoticon::normalize_definition_settings(options, &definition.default_value)?;
             Ok((AttributeType::Emoticon { options }, default_value))
         }
+        AttributeType::Hyperlink => {
+            if !definition.default_value.is_empty() {
+                return Err("Hyperlink attributes cannot have a persisted default value.".into());
+            }
+            Ok((AttributeType::Hyperlink, String::new()))
+        }
     })()
     .map_err(|reason| DefinitionRestorationError::InvalidDefinition { id, name, reason })?;
     (definition.kind, definition.default_value) = restored;
@@ -778,6 +806,7 @@ pub enum AttributeType {
         max_length: Option<usize>,
     },
     YesNo,
+    Hyperlink,
     Date {
         presentation: DatePresentation,
         min: Option<String>,
@@ -854,7 +883,7 @@ impl AttributeType {
         }
     }
 
-    pub fn all() -> [Self; 8] {
+    pub fn all() -> [Self; 9] {
         [
             Self::text(),
             Self::yes_no(),
@@ -866,6 +895,7 @@ impl AttributeType {
                 options: Vec::new(),
             },
             Self::date(),
+            Self::Hyperlink,
         ]
     }
 
@@ -881,6 +911,7 @@ impl AttributeType {
                 options: Vec::new(),
             },
             Self::Date { .. } => Self::date(),
+            Self::Hyperlink => Self::Hyperlink,
         }
     }
 }
@@ -896,6 +927,7 @@ impl fmt::Display for AttributeType {
             Self::Choice { .. } => "Choice",
             Self::Emoticon { .. } => "Emoticon",
             Self::Date { .. } => "Date",
+            Self::Hyperlink => "Hyperlink",
         })
     }
 }
@@ -953,6 +985,9 @@ impl AttributeDefinition {
         if matches!(kind, AttributeType::Date { .. }) {
             self.default_value.clear();
         }
+        if matches!(kind, AttributeType::Hyperlink) {
+            self.default_value.clear();
+        }
         if previous_is_text || matches!(&kind, AttributeType::Text { .. }) {
             self.default_value.clear();
         }
@@ -1003,6 +1038,7 @@ impl AttributeDefinition {
             AttributeType::Emoticon { options } => {
                 return emoticon::normalize_value(options, value);
             }
+            AttributeType::Hyperlink => HyperlinkType.normalize_value(value),
         }
     }
 

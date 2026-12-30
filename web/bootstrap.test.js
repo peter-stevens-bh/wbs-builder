@@ -9,7 +9,42 @@ const {
   handoffMarkdown,
   saveWithHandle,
   saveWithPicker,
+  openLink,
+  readClipboard,
 } = require("./bootstrap.js");
+
+test("clipboard read returns text and reports unavailable or denied access", async () => {
+  for (const [clipboard, expected] of [
+    [{ readText: () => Promise.resolve("https://example.com/") }, "https://example.com/"],
+    [{ readText: () => Promise.reject(new Error("denied")) }, null],
+    [undefined, null],
+    [{ readText() { throw new Error("unavailable"); } }, null],
+  ]) {
+    const result = await new Promise(resolve => readClipboard({ navigator: { clipboard } }, resolve));
+    assert.equal(result, expected);
+  }
+});
+
+test("open link isolates the window before navigating and reports browser failures", () => {
+  let destination;
+  const popup = {
+    opener: {},
+    location: { replace(url) { assert.equal(popup.opener, null); destination = url; } },
+    close() {},
+  };
+  assert.equal(openLink({ open: () => popup }, "https://example.com"), "");
+  assert.equal(destination, "https://example.com");
+  assert.match(openLink({ open: () => null }, "https://example.com"), /blocked/);
+  assert.match(openLink({ open() { throw new Error("denied"); } }, "https://example.com"), /denied/);
+  let closed = false;
+  const blocked = {
+    set opener(_) {},
+    get opener() { return {}; },
+    close() { closed = true; },
+  };
+  assert.match(openLink({ open: () => blocked }, "https://example.com"), /isolate/);
+  assert.equal(closed, true);
+});
 
 test("workbook picker reports cancellation and ignores late events", () => {
   const input = { value: "old", files: [], click() {} };

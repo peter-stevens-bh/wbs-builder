@@ -210,7 +210,8 @@ fn validate_kind_characters(kind: &AttributeKindDocument) -> Result<(), NativeFi
     match kind {
         AttributeKindDocument::Text { .. }
         | AttributeKindDocument::YesNo {}
-        | AttributeKindDocument::Integer { .. } => {}
+        | AttributeKindDocument::Integer { .. }
+        | AttributeKindDocument::Hyperlink {} => {}
         AttributeKindDocument::Number { min, max, .. } => {
             validate_optional_characters(min, "number minimum")?;
             validate_optional_characters(max, "number maximum")?;

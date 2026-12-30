@@ -2,11 +2,59 @@
 
 use crate::ui::ShellState;
 
+#[cfg(any(target_arch = "wasm32", test))]
+fn context_menu_shortcut(key: &str, shift: bool, reserved: bool) -> bool {
+    !reserved && (key == "ContextMenu" || (key == "F10" && shift))
+}
+
+/// Identifies the browser file workflow with a completion ready to consume.
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BrowserFileEvent {
+    Import,
+    NativeFile,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Default)]
+struct FileNotifications {
+    sender: Option<iced::futures::channel::mpsc::UnboundedSender<BrowserFileEvent>>,
+    pending: Vec<BrowserFileEvent>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl FileNotifications {
+    fn notify(
+        &mut self,
+        event: BrowserFileEvent,
+    ) -> Result<(), iced::futures::channel::mpsc::TrySendError<BrowserFileEvent>> {
+        if let Some(sender) = &self.sender {
+            sender.unbounded_send(event)
+        } else {
+            self.pending.push(event);
+            Ok(())
+        }
+    }
+
+    fn subscribe(&mut self) -> iced::futures::channel::mpsc::UnboundedReceiver<BrowserFileEvent> {
+        let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
+        for event in self.pending.drain(..) {
+            sender
+                .unbounded_send(event)
+                .expect("new browser file receiver is open");
+        }
+        self.sender = Some(sender);
+        receiver
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use std::path::Path;
 
     use crate::app::workspace::native_file::{FileAssociation, SaveCompletion, SelectedFile};
+    use crate::model::AttributeId;
+    use crate::startup::{BrowserFileEvent, FileNotifications};
     use crate::ui::ShellState;
     use iced::futures::channel::mpsc;
     use std::cell::Cell;
@@ -21,9 +69,17 @@ mod browser {
         static TAB_EXITS: Cell<(bool, bool)> = const { Cell::new((false, false)) };
         static ENTRY_REVERSE: Cell<bool> = const { Cell::new(false) };
         static ATTRIBUTE_EDITOR_OPEN: Cell<bool> = const { Cell::new(false) };
+        static CONTEXT_MENU_OPEN: Cell<bool> = const { Cell::new(false) };
+        static HYPERLINK_SESSION: Cell<Option<AttributeId>> = const { Cell::new(None) };
+        static CLIPBOARD_SENDER: std::cell::RefCell<Option<mpsc::UnboundedSender<(AttributeId, Option<String>)>>> =
+            const { std::cell::RefCell::new(None) };
+        static PENDING_CLIPBOARD: std::cell::RefCell<Vec<(AttributeId, Option<String>)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
         static UNDO_SENDER: std::cell::RefCell<Option<mpsc::UnboundedSender<()>>> =
             const { std::cell::RefCell::new(None) };
         static PENDING_UNDO: std::cell::RefCell<Vec<()>> = const { std::cell::RefCell::new(Vec::new()) };
+        static FILE_NOTIFICATIONS: std::cell::RefCell<FileNotifications> =
+            std::cell::RefCell::new(FileNotifications::default());
         static IMPORT_RESULT: std::cell::RefCell<Option<ImportResult>> =
             const { std::cell::RefCell::new(None) };
         static IMPORT_CALLBACKS: std::cell::RefCell<Option<ImportCallbacks>> =
@@ -102,6 +158,15 @@ mod browser {
         );
         #[wasm_bindgen(js_name = wbsDownloadMarkdown)]
         fn download_markdown_bridge(bytes: &js_sys::Uint8Array, name: &str) -> bool;
+        #[wasm_bindgen(js_name = wbsOpenLink)]
+        fn open_link_bridge(url: &str) -> String;
+        #[wasm_bindgen(js_name = wbsReadClipboard)]
+        fn read_clipboard_bridge(callback: &wasm_bindgen::JsValue);
+    }
+
+    pub(super) fn open_link(url: &str) -> Result<(), String> {
+        let error = open_link_bridge(url);
+        if error.is_empty() { Ok(()) } else { Err(error) }
     }
 
     /// Installs the browser panic hook and keyboard integration.
@@ -135,6 +200,35 @@ mod browser {
             && !event.alt_key()
             && !event.meta_key()
             && !event.shift_key()
+            && event.key().eq_ignore_ascii_case("k")
+            && let Some(session) = HYPERLINK_SESSION.get()
+        {
+            event.prevent_default();
+            event.stop_immediate_propagation();
+            if !event.repeat() {
+                let callback = Closure::once_into_js(move |value: wasm_bindgen::JsValue| {
+                    if HYPERLINK_SESSION.get() != Some(session) {
+                        return;
+                    }
+                    let result = (session, value.as_string());
+                    CLIPBOARD_SENDER.with(|slot| {
+                        if let Some(sender) = slot.borrow().as_ref() {
+                            if sender.unbounded_send(result).is_err() {
+                                host_failed("The clipboard listener stopped unexpectedly.");
+                            }
+                        } else {
+                            PENDING_CLIPBOARD.with(|pending| pending.borrow_mut().push(result));
+                        }
+                    });
+                });
+                read_clipboard_bridge(&callback);
+            }
+            return;
+        }
+        if event.ctrl_key()
+            && !event.alt_key()
+            && !event.meta_key()
+            && !event.shift_key()
             && event.key().eq_ignore_ascii_case("z")
         {
             request_undo();
@@ -156,8 +250,9 @@ mod browser {
         let handled = matches!(
             event.key().as_str(),
             "Tab" | "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Enter" | " " | "Escape"
-        );
+        ) || super::context_menu_shortcut(&event.key(), event.shift_key(), reserved);
         let exits = event.key() == "Tab"
+            && !CONTEXT_MENU_OPEN.get()
             && TAB_EXITS.with(|policy| {
                 let (backward, forward) = policy.get();
                 if event.shift_key() { backward } else { forward }
@@ -181,6 +276,25 @@ mod browser {
     pub(super) fn sync_attribute_editor(open: bool) {
         ATTRIBUTE_EDITOR_OPEN.set(open);
     }
+    pub(super) fn sync_context_menu(open: bool) {
+        CONTEXT_MENU_OPEN.set(open);
+    }
+    pub(super) fn sync_hyperlink_session(session: Option<AttributeId>) {
+        HYPERLINK_SESSION.set(session);
+    }
+
+    pub(super) fn clipboard_stream() -> mpsc::UnboundedReceiver<(AttributeId, Option<String>)> {
+        let (sender, receiver) = mpsc::unbounded();
+        PENDING_CLIPBOARD.with(|pending| {
+            for result in pending.borrow_mut().drain(..) {
+                if sender.unbounded_send(result).is_err() {
+                    host_failed("The clipboard listener stopped unexpectedly.");
+                }
+            }
+        });
+        CLIPBOARD_SENDER.with(|slot| *slot.borrow_mut() = Some(sender));
+        receiver
+    }
     /// Synchronizes browser tab-exit behavior with the current shell state.
     pub(super) fn sync_focus(state: ShellState) {
         TAB_EXITS.set((
@@ -196,6 +310,7 @@ mod browser {
                 IMPORT_RESULT.with(|result| {
                     *result.borrow_mut() = Some((request, Ok(bytes.to_vec())));
                 });
+                notify_file_event(BrowserFileEvent::Import);
             });
         let on_error = Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new(
             move |error: wasm_bindgen::JsValue| {
@@ -207,6 +322,7 @@ mod browser {
                             .unwrap_or_else(|| "The selected file could not be read.".to_owned())),
                     ));
                 });
+                notify_file_event(BrowserFileEvent::Import);
             },
         );
         IMPORT_CALLBACKS.with(|slot| {
@@ -242,12 +358,14 @@ mod browser {
                 NATIVE_FILE_RESULT.with(|slot| {
                     *slot.borrow_mut() = Some((request, result));
                 });
+                notify_file_event(BrowserFileEvent::NativeFile);
             },
         );
         let on_cancel = Closure::<dyn FnMut()>::new(move || {
             NATIVE_FILE_RESULT.with(|slot| {
                 *slot.borrow_mut() = Some((request, Err(NativeFileError::Cancelled)));
             });
+            notify_file_event(BrowserFileEvent::NativeFile);
         });
         let on_error = Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new(
             move |error: wasm_bindgen::JsValue| {
@@ -259,6 +377,7 @@ mod browser {
                         ))),
                     ));
                 });
+                notify_file_event(BrowserFileEvent::NativeFile);
             },
         );
         NATIVE_FILE_CALLBACKS.with(|slot| {
@@ -319,17 +438,20 @@ mod browser {
                 NATIVE_SAVE_RESULT.with(|slot| {
                     *slot.borrow_mut() = Some((request, completion));
                 });
+                notify_file_event(BrowserFileEvent::NativeFile);
             },
         );
         let on_handed_off = Closure::<dyn FnMut()>::new(move || {
             NATIVE_SAVE_RESULT.with(|slot| {
                 *slot.borrow_mut() = Some((request, SaveCompletion::HandedOff));
             });
+            notify_file_event(BrowserFileEvent::NativeFile);
         });
         let on_cancel = Closure::<dyn FnMut()>::new(move || {
             NATIVE_SAVE_RESULT.with(|slot| {
                 *slot.borrow_mut() = Some((request, SaveCompletion::Cancelled));
             });
+            notify_file_event(BrowserFileEvent::NativeFile);
         });
         let on_error = Closure::<dyn FnMut(wasm_bindgen::JsValue)>::new(
             move |error: wasm_bindgen::JsValue| {
@@ -343,6 +465,7 @@ mod browser {
                         )),
                     ));
                 });
+                notify_file_event(BrowserFileEvent::NativeFile);
             },
         );
         NativeSaveCallbacks {
@@ -462,6 +585,18 @@ mod browser {
         UNDO_SENDER.with(|slot| *slot.borrow_mut() = Some(sender));
         receiver
     }
+
+    fn notify_file_event(event: BrowserFileEvent) {
+        FILE_NOTIFICATIONS.with(|notifications| {
+            if notifications.borrow_mut().notify(event).is_err() {
+                host_failed("The browser file completion listener stopped unexpectedly.");
+            }
+        });
+    }
+
+    pub(super) fn file_stream() -> mpsc::UnboundedReceiver<BrowserFileEvent> {
+        FILE_NOTIFICATIONS.with(|notifications| notifications.borrow_mut().subscribe())
+    }
 }
 
 /// Installs platform integration before starting the application.
@@ -488,6 +623,23 @@ pub(crate) fn failed(reason: &str) {
     browser::failed(reason);
     #[cfg(not(target_arch = "wasm32"))]
     eprintln!("WBS Builder: {reason}");
+}
+
+/// Subscribes to browser file completions without relying on periodic timers.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn file_subscription() -> iced::Subscription<BrowserFileEvent> {
+    iced::Subscription::run(browser::file_stream)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn clipboard_subscription()
+-> iced::Subscription<(crate::model::AttributeId, Option<String>)> {
+    iced::Subscription::run(browser::clipboard_stream)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn sync_hyperlink_session(session: Option<crate::model::AttributeId>) {
+    browser::sync_hyperlink_session(session);
 }
 
 /// Returns whether focus entered the application in reverse order.
@@ -826,10 +978,71 @@ fn replace_native_file(
     std::fs::rename(temporary, destination)
 }
 
+/// Validates and hands an HTTPS URL to the platform's browser.
+pub(crate) fn open_hyperlink(url: &str) -> Result<(), String> {
+    open_hyperlink_with(url, platform_open_hyperlink)
+}
+
+fn open_hyperlink_with(
+    url: &str,
+    open: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    if url.is_empty() {
+        return Err("No URL is set.".into());
+    }
+    crate::model::validate_hyperlink_url(url)?;
+    open(url)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn platform_open_hyperlink(url: &str) -> Result<(), String> {
+    browser::open_link(url)
+}
+
+#[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
+fn platform_open_hyperlink(url: &str) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let url = std::ffi::OsStr::new(url)
+        .encode_wide()
+        .chain(Some(0))
+        .collect::<Vec<_>>();
+    // SAFETY: the URL is NUL-terminated and the other pointers are null.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            url.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    if result <= 32 {
+        Err(format!("The browser could not be opened (error {result})."))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+fn platform_open_hyperlink(_url: &str) -> Result<(), String> {
+    Err("Opening links is not supported on this platform.".into())
+}
+
 /// Updates platform handling for an open or closed editor.
 pub(crate) fn sync_attribute_editor(open: bool) {
     #[cfg(target_arch = "wasm32")]
     browser::sync_attribute_editor(open);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = open;
+}
+
+pub(crate) fn sync_context_menu(open: bool) {
+    #[cfg(target_arch = "wasm32")]
+    browser::sync_context_menu(open);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = open;
 }
@@ -892,11 +1105,61 @@ pub(crate) fn undo_subscription() -> iced::Subscription<()> {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use super::{native_save_destination, read_native_file, write_native_file};
+    use super::{
+        BrowserFileEvent, FileNotifications, native_save_destination, read_native_file,
+        write_native_file,
+    };
     use std::path::Path;
     use wbs_builder_core::persistence::{
         CURRENT_SCHEMA_VERSION, NativeDocument, NativeFileFormat, decode,
     };
+
+    #[test]
+    fn browser_context_shortcuts_do_not_capture_other_shortcuts() {
+        assert!(super::context_menu_shortcut("ContextMenu", false, false));
+        assert!(super::context_menu_shortcut("F10", true, false));
+        assert!(!super::context_menu_shortcut("F10", false, false));
+        assert!(!super::context_menu_shortcut("F10", true, true));
+        assert!(!super::context_menu_shortcut("ContextMenu", false, true));
+    }
+
+    #[test]
+    fn link_opening_rejects_empty_and_invalid_urls_before_platform_handoff() {
+        let open = |_: &str| panic!("invalid URL reached the platform");
+        assert_eq!(
+            super::open_hyperlink_with("", open).unwrap_err(),
+            "No URL is set."
+        );
+        assert!(super::open_hyperlink_with("http://example.com", open).is_err());
+        assert!(super::open_hyperlink_with("https://", open).is_err());
+        super::open_hyperlink_with("https://example.com", |url| {
+            assert_eq!(url, "https://example.com");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            super::open_hyperlink_with("https://example.com", |_| Err("blocked".into()))
+                .unwrap_err(),
+            "blocked"
+        );
+    }
+
+    #[test]
+    fn browser_file_notifications_deliver_buffered_and_live_completions() {
+        let mut notifications = FileNotifications::default();
+        notifications.notify(BrowserFileEvent::Import).unwrap();
+        notifications.notify(BrowserFileEvent::NativeFile).unwrap();
+
+        let mut receiver = notifications.subscribe();
+        assert_eq!(receiver.try_recv().unwrap(), BrowserFileEvent::Import);
+        assert_eq!(receiver.try_recv().unwrap(), BrowserFileEvent::NativeFile);
+        assert!(receiver.try_recv().is_err());
+
+        notifications.notify(BrowserFileEvent::NativeFile).unwrap();
+        assert_eq!(receiver.try_recv().unwrap(), BrowserFileEvent::NativeFile);
+        drop(receiver);
+        assert!(notifications.notify(BrowserFileEvent::Import).is_err());
+    }
 
     #[test]
     fn native_save_destination_rejects_unknown_extensions_without_redirecting() {

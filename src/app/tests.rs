@@ -4376,6 +4376,74 @@ fn context_menu_route_inserts_sibling_before_selected_target() {
 }
 
 #[test]
+fn grid_menu_insertion_uses_original_package_after_selection_changes() {
+    let mut app = row_insertion_app();
+    let target = HierarchyCode::parse("1.2").unwrap();
+    let target_id = package_id(&app, &target);
+    move_pointer(&mut app, Point::new(200.0, 150.0));
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::OpenRowMenu(target_id),
+    )));
+    app.workspace.table.selected = Some(HierarchyCode::parse("1.1").unwrap());
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::ContextMenu(ContextMenuEvent::Activate(RowMenuAction::AddSiblingBefore)),
+    )));
+    assert_eq!(
+        package_id(&app, &HierarchyCode::parse("1.3").unwrap()),
+        target_id
+    );
+}
+
+#[test]
+fn stale_rendered_menu_events_do_not_affect_reopened_menus() {
+    let mut app = row_insertion_app();
+    let target = package_id(&app, &HierarchyCode::parse("1.2").unwrap());
+    move_pointer(&mut app, Point::new(200.0, 150.0));
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::OpenRowMenu(target),
+    )));
+    let old = app.workspace.table.row_menu_session();
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::ContextMenu(ContextMenuEvent::Dismiss),
+    )));
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::OpenRowMenu(target),
+    )));
+    let before = app.workspace.project.wbs.clone();
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::ContextMenuAt {
+            session: old,
+            event: ContextMenuEvent::Activate(RowMenuAction::AddSiblingBefore),
+        },
+    )));
+    assert!(app.workspace.table.context_menu.is_some());
+    assert_eq!(app.workspace.project.wbs, before);
+
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::ContextMenu(ContextMenuEvent::Dismiss),
+    )));
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(target),
+    )));
+    let old = app.workspace.chart.menu_state().session();
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::ContextMenu(org_chart::ContextMenuEvent::Dismiss),
+    )));
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::OpenContextMenu(target),
+    )));
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::ContextMenuAt {
+            session: old,
+            event: org_chart::ContextMenuEvent::Dismiss,
+        },
+    )));
+    assert!(app.workspace.chart.menu_is_open());
+    assert_eq!(app.workspace.project.wbs, before);
+}
+
+#[test]
 fn sibling_insertion_round_trips_through_native_persistence() {
     use wbs_builder_core::persistence::{
         NativeDocument, NativeFileFormat, decode, encode, validate_document,
@@ -6649,6 +6717,652 @@ fn package_editor_saves_all_fields_and_cancel_discards_them() {
     )));
     assert!(app.workspace.attribute_error.is_some());
     assert_eq!(app.workspace.project.wbs, saved);
+}
+
+#[test]
+fn hyperlink_child_stages_until_atomic_package_save_and_undo() {
+    use crate::model::{AttributeDefinition, HyperlinkValue};
+    use crate::ui::components::stdwidget_hyperlink_editor::Event as LinkEvent;
+
+    let mut app = attribute_app();
+    let mut definitions = app.workspace.project.definitions.clone();
+    definitions.set_text_settings(0, None, Some(100)).unwrap();
+    let mut link = AttributeDefinition::text("Docs".into());
+    link.change_type(AttributeType::Hyperlink);
+    let link_id = link.id;
+    let mut rows = definitions.as_slice().to_vec();
+    rows.push(link);
+    definitions.replace_all(rows).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    let code = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .root()
+        .content
+        .hierarchy_code
+        .clone();
+    let before = app.workspace.project.wbs.clone();
+    let text_id = attribute_id_at(&app, 0);
+    let open = |app: &mut App| {
+        let _ = app.update(Message::View(ViewEvent::Tree(
+            org_chart::Event::EditPackage(package_id(app, &code)),
+        )));
+    };
+    let send = |app: &mut App, event| {
+        let _ = app.update(Message::View(ViewEvent::ValueEditor(event)));
+    };
+    open(&mut app);
+    send(&mut app, ValueEvent::OpenHyperlink(link_id));
+    assert!(app.workspace.value_editor.hyperlink_open());
+    send(
+        &mut app,
+        ValueEvent::Hyperlink(LinkEvent::Description("discard".into())),
+    );
+    send(&mut app, ValueEvent::Save);
+    assert!(app.workspace.value_editor.hyperlink_open());
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(!app.workspace.value_editor.hyperlink_open());
+    send(&mut app, ValueEvent::Cancel);
+    assert_eq!(app.workspace.project.wbs, before);
+
+    open(&mut app);
+    send(&mut app, ValueEvent::OpenHyperlink(link_id));
+    send(
+        &mut app,
+        ValueEvent::Hyperlink(LinkEvent::Description("Notes".into())),
+    );
+    send(
+        &mut app,
+        ValueEvent::Hyperlink(LinkEvent::Url("example.com".into())),
+    );
+    send(&mut app, ValueEvent::Hyperlink(LinkEvent::Save));
+    assert!(!app.workspace.value_editor.hyperlink_open());
+    assert_eq!(app.workspace.project.wbs, before);
+    send(&mut app, ValueEvent::Cancel);
+    assert_eq!(app.workspace.project.wbs, before);
+
+    open(&mut app);
+    send(&mut app, ValueEvent::OpenHyperlink(link_id));
+    send(
+        &mut app,
+        ValueEvent::Hyperlink(LinkEvent::Description("Notes".into())),
+    );
+    send(
+        &mut app,
+        ValueEvent::Hyperlink(LinkEvent::Url("example.com".into())),
+    );
+    send(&mut app, ValueEvent::Hyperlink(LinkEvent::Save));
+    send(
+        &mut app,
+        ValueEvent::PackageInput {
+            attribute_id: text_id,
+            value: "x".repeat(101),
+        },
+    );
+    send(&mut app, ValueEvent::Save);
+    assert!(app.workspace.value_editor.draft.is_some());
+    assert!(app.workspace.attribute_error.is_some());
+    assert_eq!(app.workspace.project.wbs, before);
+    send(
+        &mut app,
+        ValueEvent::PackageInput {
+            attribute_id: text_id,
+            value: "Valid".into(),
+        },
+    );
+    send(&mut app, ValueEvent::Save);
+    assert!(app.workspace.value_editor.draft.is_none());
+    let value = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .attribute(&code, "Docs")
+        .unwrap();
+    assert_eq!(
+        HyperlinkValue::decode(value).unwrap(),
+        HyperlinkValue::new("Notes".into(), "https://example.com".into()).unwrap()
+    );
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.workspace.project.wbs, before);
+}
+
+fn hyperlink_clipboard_app() -> (App, crate::model::AttributeId, HierarchyCode) {
+    use crate::model::AttributeDefinition;
+
+    let mut app = attribute_app();
+    let mut link = AttributeDefinition::text("Docs".into());
+    link.change_type(AttributeType::Hyperlink);
+    let attribute_id = link.id;
+    let mut definitions = app.workspace.project.definitions.clone();
+    let mut rows = definitions.as_slice().to_vec();
+    rows.push(link);
+    definitions.replace_all(rows).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    (app, attribute_id, HierarchyCode::parse("1.2").unwrap())
+}
+
+fn open_hyperlink_clipboard_flow(
+    app: &mut App,
+    attribute_id: crate::model::AttributeId,
+    code: &HierarchyCode,
+    nested: bool,
+) {
+    let package_id = package_id(app, code);
+    if nested {
+        let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+            org_chart::Event::EditPackage(package_id),
+        )));
+        let _ = app.update(Message::View(ViewEvent::ValueEditor(
+            ValueEvent::OpenHyperlink(attribute_id),
+        )));
+    } else {
+        let _ = app.update(crate::view::route_event(ViewEvent::Table(
+            TableEvent::EditAttribute {
+                package_id,
+                attribute_id,
+            },
+        )));
+    }
+    assert!(app.workspace.value_editor.hyperlink_open());
+}
+
+fn deliver_hyperlink_clipboard_completion(
+    app: &mut App,
+    session: crate::model::AttributeId,
+    value: &str,
+) {
+    let _ = app.update(Message::Workspace(
+        crate::app::workspace::Message::ValueEditor(ValueEvent::Hyperlink(
+            crate::ui::components::stdwidget_hyperlink_editor::Event::ClipboardRead {
+                session,
+                value: Some(value.to_owned()),
+            },
+        )),
+    ));
+}
+
+fn clipboard_completion_after_reopen_is_session_scoped(nested: bool) {
+    use crate::ui::components::stdwidget_hyperlink_editor::Event as LinkEvent;
+
+    let (mut app, attribute_id, code) = hyperlink_clipboard_app();
+    let original_project = app.workspace.project.wbs.clone();
+    open_hyperlink_clipboard_flow(&mut app, attribute_id, &code, nested);
+    let (old_session, _) = app
+        .workspace
+        .value_editor
+        .hyperlink_clipboard_test_state()
+        .unwrap();
+
+    let _ = app.update(Message::View(ViewEvent::ValueEditor(
+        ValueEvent::Hyperlink(LinkEvent::Cancel),
+    )));
+    assert!(!app.workspace.value_editor.hyperlink_open());
+    if nested {
+        assert!(app.workspace.value_editor.draft.is_some());
+    } else {
+        assert!(app.workspace.value_editor.draft.is_none());
+    }
+
+    open_hyperlink_clipboard_flow(&mut app, attribute_id, &code, nested);
+    let (new_session, initial_url) = app
+        .workspace
+        .value_editor
+        .hyperlink_clipboard_test_state()
+        .expect("reopened hyperlink child");
+    assert_ne!(new_session, old_session);
+    assert!(initial_url.is_empty());
+
+    // A completion from the closed child must not update the reopened draft.
+    deliver_hyperlink_clipboard_completion(&mut app, old_session, "https://stale.example/");
+    let (session, url) = app
+        .workspace
+        .value_editor
+        .hyperlink_clipboard_test_state()
+        .expect("reopened hyperlink child");
+    assert_eq!(session, new_session);
+    assert!(url.is_empty());
+    assert_eq!(app.workspace.project.wbs, original_project);
+
+    // The completion delivered through the app root updates only this session.
+    deliver_hyperlink_clipboard_completion(&mut app, new_session, "https://current.example/");
+    let (_, url) = app
+        .workspace
+        .value_editor
+        .hyperlink_clipboard_test_state()
+        .expect("current hyperlink child");
+    assert_eq!(url, "https://current.example/");
+    assert_eq!(app.workspace.project.wbs, original_project);
+}
+
+#[test]
+fn direct_hyperlink_clipboard_completion_routes_and_rejects_closed_session() {
+    clipboard_completion_after_reopen_is_session_scoped(false);
+}
+
+#[test]
+fn nested_hyperlink_clipboard_completion_routes_and_rejects_closed_session() {
+    clipboard_completion_after_reopen_is_session_scoped(true);
+}
+
+#[test]
+fn hyperlink_open_selects_target_and_preserves_invalid_inline_drafts() {
+    use crate::model::AttributeDefinition;
+
+    let mut app = attribute_app();
+    let mut definitions = app.workspace.project.definitions.clone();
+    definitions.set_text_settings(0, None, Some(100)).unwrap();
+    let mut link = AttributeDefinition::text("Docs".into());
+    link.change_type(AttributeType::Hyperlink);
+    let id = link.id;
+    let mut rows = definitions.as_slice().to_vec();
+    rows.push(link);
+    definitions.replace_all(rows).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    let first = HierarchyCode::parse("1.2").unwrap();
+    let target = HierarchyCode::parse("1.2.1").unwrap();
+    let first_id = package_id(&app, &first);
+    let target_id = package_id(&app, &target);
+    let before = app.workspace.project.wbs.clone();
+
+    for mode in [ViewMode::Grid, ViewMode::Tree] {
+        app.workspace.shell.view_mode = mode;
+        app.workspace.table.selected = Some(first.clone());
+        let event = match mode {
+            ViewMode::Grid => ViewEvent::Table(TableEvent::OpenHyperlink {
+                package_id: target_id,
+                attribute_id: id,
+            }),
+            ViewMode::Tree => ViewEvent::Tree(org_chart::Event::OpenHyperlink {
+                package_id: target_id,
+                attribute_id: id,
+            }),
+        };
+        let _ = app.update(crate::view::route_event(event));
+        assert_eq!(app.workspace.table.selected.as_ref(), Some(&target));
+        assert!(!app.workspace.value_editor.hyperlink_open());
+        assert_eq!(
+            app.workspace.attribute_error.as_deref(),
+            Some("No URL is set.")
+        );
+        assert_eq!(app.workspace.project.wbs, before);
+    }
+
+    app.workspace.shell.view_mode = ViewMode::Grid;
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::EditAttribute {
+            package_id: first_id,
+            attribute_id: attribute_id_at(&app, 0),
+        },
+    )));
+    let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("x".repeat(101)),
+    )));
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::OpenHyperlink {
+            package_id: target_id,
+            attribute_id: id,
+        },
+    )));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&first));
+    assert!(app.workspace.value_editor.draft.is_some());
+    assert!(!app.workspace.value_editor.hyperlink_open());
+    assert!(app.workspace.attribute_error.is_some());
+    assert_eq!(app.workspace.project.wbs, before);
+}
+
+#[test]
+fn hyperlink_context_menus_offer_hidden_links_and_preserve_same_row_drafts() {
+    use crate::model::AttributeDefinition;
+
+    for mode in [ViewMode::Grid, ViewMode::Tree] {
+        let mut app = attribute_app();
+        let mut definitions = app.workspace.project.definitions.clone();
+        definitions.set_text_settings(0, None, Some(100)).unwrap();
+        let mut visible = AttributeDefinition::text("Docs".into());
+        visible.change_type(AttributeType::Hyperlink);
+        let mut hidden = AttributeDefinition::text("Hidden link".into());
+        hidden.change_type(AttributeType::Hyperlink);
+        hidden.visible = false;
+        let hidden_id = hidden.id;
+        let mut rows = definitions.as_slice().to_vec();
+        rows.extend([visible, hidden]);
+        definitions.replace_all(rows).unwrap();
+        app.workspace.apply_definitions(definitions, &[]).unwrap();
+
+        let code = HierarchyCode::parse("1.2").unwrap();
+        let target = package_id(&app, &code);
+        let before = app.workspace.project.wbs.clone();
+        let _ = app.update(crate::view::route_event(ViewEvent::Table(
+            TableEvent::EditAttribute {
+                package_id: target,
+                attribute_id: attribute_id_at(&app, 0),
+            },
+        )));
+        let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+            ValueEvent::AttributeInput("x".repeat(101)),
+        )));
+        app.workspace.shell.view_mode = mode;
+        let other = package_id(&app, &HierarchyCode::parse("1.2.1").unwrap());
+        move_pointer(&mut app, Point::new(200.0, 150.0));
+        let event = match mode {
+            ViewMode::Grid => ViewEvent::Table(TableEvent::OpenRowMenu(other)),
+            ViewMode::Tree => ViewEvent::Tree(org_chart::Event::OpenContextMenu(other)),
+        };
+        let _ = app.update(crate::view::route_event(event));
+        assert!(app.workspace.table.context_menu.is_none());
+        assert!(!app.workspace.chart.menu_is_open());
+        assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
+        assert!(app.workspace.value_editor.draft.is_some());
+        match mode {
+            ViewMode::Grid => {
+                let _ = app.update(crate::view::route_event(ViewEvent::Table(
+                    TableEvent::OpenRowMenu(target),
+                )));
+                for _ in 0..3 {
+                    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+                        TableEvent::ContextMenu(ContextMenuEvent::Next),
+                    )));
+                }
+                let open = app.workspace.table.row_menu_active_event().unwrap();
+                let _ = app.update(crate::view::route_event(ViewEvent::Table(
+                    TableEvent::ContextMenu(open),
+                )));
+                let _ = app.update(crate::view::route_event(ViewEvent::Table(
+                    TableEvent::ContextMenu(ContextMenuEvent::Next),
+                )));
+                let choice = app.workspace.table.row_menu_active_event().unwrap();
+                assert!(
+                    matches!(choice, ContextMenuEvent::ChooseLink { attribute_id, .. } if attribute_id == hidden_id)
+                );
+                let _ = app.update(crate::view::route_event(ViewEvent::Table(
+                    TableEvent::ContextMenu(choice),
+                )));
+            }
+            ViewMode::Tree => {
+                let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+                    org_chart::Event::OpenContextMenu(target),
+                )));
+                let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+                    org_chart::Event::ContextMenu(org_chart::ContextMenuEvent::Next),
+                )));
+                let open = app.workspace.chart.menu_state().active_event().unwrap();
+                let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+                    org_chart::Event::ContextMenu(open),
+                )));
+                let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+                    org_chart::Event::ContextMenu(org_chart::ContextMenuEvent::Next),
+                )));
+                let choice = app.workspace.chart.menu_state().active_event().unwrap();
+                assert!(
+                    matches!(choice, org_chart::ContextMenuEvent::ChooseLink { attribute_id, .. } if attribute_id == hidden_id)
+                );
+                let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+                    org_chart::Event::ContextMenu(choice),
+                )));
+            }
+        }
+        assert_eq!(
+            app.workspace.attribute_error.as_deref(),
+            Some("No URL is set.")
+        );
+        assert!(app.workspace.value_editor.draft.is_some());
+        assert_eq!(app.workspace.project.wbs, before);
+    }
+}
+
+#[test]
+fn direct_hyperlink_editor_commits_one_pair_and_cancels_without_changes() {
+    use crate::model::{AttributeDefinition, HyperlinkValue};
+    use crate::ui::components::stdwidget_hyperlink_editor::Event as LinkEvent;
+
+    let mut app = attribute_app();
+    let mut link = AttributeDefinition::text("Docs".into());
+    link.change_type(AttributeType::Hyperlink);
+    let id = link.id;
+    let mut definitions = app.workspace.project.definitions.clone();
+    let mut rows = definitions.as_slice().to_vec();
+    rows.push(link);
+    definitions.replace_all(rows).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    let code = HierarchyCode::parse("1.2.1").unwrap();
+    let package = package_id(&app, &code);
+    let before = app.workspace.project.wbs.clone();
+    let open = |app: &mut App| {
+        let _ = app.update(crate::view::route_event(ViewEvent::Table(
+            TableEvent::EditAttribute {
+                package_id: package,
+                attribute_id: id,
+            },
+        )));
+    };
+    let send = |app: &mut App, event| {
+        let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+            ValueEvent::Hyperlink(event),
+        )));
+    };
+
+    let focus = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::SelectRow {
+            package_id: package,
+            clicked_attribute_id: Some(id),
+            focus_after: true,
+        },
+    )));
+    assert!(focus.units() > 0);
+    assert!(!app.workspace.value_editor.hyperlink_open());
+    open(&mut app);
+    assert!(app.workspace.modal_editor_open());
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
+    let navigation = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Tab),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(navigation.units() > 0);
+    let other = HierarchyCode::parse("1.2").unwrap();
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::SelectRow {
+            package_id: package_id(&app, &other),
+            clicked_attribute_id: None,
+            focus_after: false,
+        },
+    )));
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
+    send(&mut app, LinkEvent::Url("https://example.com".into()));
+    send(&mut app, LinkEvent::Save);
+    assert!(app.workspace.value_editor.hyperlink_open());
+    assert_eq!(app.workspace.project.wbs, before);
+    send(&mut app, LinkEvent::Description("Notes".into()));
+    let focus = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(focus.units() > 0);
+    assert!(!app.workspace.modal_editor_open());
+    assert_eq!(app.workspace.project.wbs, before);
+
+    open(&mut app);
+    send(&mut app, LinkEvent::Description("Notes".into()));
+    send(&mut app, LinkEvent::Url("example.com".into()));
+    send(&mut app, LinkEvent::Save);
+    assert!(!app.workspace.modal_editor_open());
+    let saved = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .attribute(&code, "Docs")
+        .unwrap();
+    assert_eq!(
+        HyperlinkValue::decode(saved).unwrap(),
+        HyperlinkValue::new("Notes".into(), "https://example.com".into()).unwrap()
+    );
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.workspace.project.wbs, before);
+}
+
+#[test]
+fn direct_hyperlink_preserves_invalid_inline_and_rejects_intervening_edit() {
+    use crate::model::{AttributeDefinition, HyperlinkValue};
+    use crate::ui::components::stdwidget_hyperlink_editor::Event as LinkEvent;
+
+    let mut app = attribute_app();
+    let mut definitions = app.workspace.project.definitions.clone();
+    definitions.set_text_settings(0, None, Some(100)).unwrap();
+    let mut link = AttributeDefinition::text("Docs".into());
+    link.change_type(AttributeType::Hyperlink);
+    let id = link.id;
+    let mut rows = definitions.as_slice().to_vec();
+    rows.push(link);
+    definitions.replace_all(rows).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let target = HierarchyCode::parse("1.2.1").unwrap();
+    let root_id = package_id(&app, &code);
+    let target_id = package_id(&app, &target);
+    let text_id = attribute_id_at(&app, 0);
+    let _ = app.update(crate::view::route_event(ViewEvent::Table(
+        TableEvent::EditAttribute {
+            package_id: root_id,
+            attribute_id: text_id,
+        },
+    )));
+    let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("x".repeat(101)),
+    )));
+    let click = || {
+        crate::view::route_event(ViewEvent::Table(TableEvent::EditAttribute {
+            package_id: target_id,
+            attribute_id: id,
+        }))
+    };
+    let _ = app.update(click());
+    assert!(!app.workspace.value_editor.hyperlink_open());
+    assert!(app.workspace.attribute_error.is_some());
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
+
+    let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+        ValueEvent::AttributeInput("Valid".into()),
+    )));
+    let _ = app.update(click());
+    assert!(app.workspace.value_editor.hyperlink_open());
+    let changed = HyperlinkValue::new("Other".into(), "https://example.org".into()).unwrap();
+    app.workspace
+        .project
+        .save_edit(&project::Edit::Single {
+            code: target.clone(),
+            name: "Docs".into(),
+            value: changed.encode(),
+        })
+        .unwrap();
+    let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+        ValueEvent::Hyperlink(LinkEvent::Description("New".into())),
+    )));
+    let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+        ValueEvent::Hyperlink(LinkEvent::Save),
+    )));
+    assert!(app.workspace.value_editor.hyperlink_open());
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&target, "Docs"),
+        Some(changed.encode().as_str())
+    );
+    let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+        ValueEvent::Hyperlink(LinkEvent::Cancel),
+    )));
+    let _ = app.update(Message::Undo);
+    assert_eq!(
+        app.workspace
+            .project
+            .wbs
+            .as_ref()
+            .unwrap()
+            .attribute(&target, "Docs"),
+        Some("")
+    );
+}
+
+#[test]
+fn direct_tree_hyperlink_commits_as_one_undoable_edit() {
+    use crate::model::{AttributeDefinition, HyperlinkValue};
+    use crate::ui::components::stdwidget_hyperlink_editor::Event as LinkEvent;
+
+    let mut app = attribute_app();
+    app.workspace.shell.view_mode = ViewMode::Tree;
+    let mut definitions = app.workspace.project.definitions.clone();
+    for index in 0..definitions.as_slice().len() {
+        definitions.set_visible(index, false).unwrap();
+    }
+    let mut link = AttributeDefinition::text("Docs".into());
+    link.change_type(AttributeType::Hyperlink);
+    let attribute_id = link.id;
+    let mut rows = definitions.as_slice().to_vec();
+    rows.push(link);
+    definitions.replace_all(rows).unwrap();
+    app.workspace.apply_definitions(definitions, &[]).unwrap();
+    let code = HierarchyCode::parse("1.2").unwrap();
+    let package_id = package_id(&app, &code);
+    let before = app.workspace.project.wbs.clone();
+
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::CardPressed(package_id),
+    )));
+    assert!(app.workspace.chart.has_pending_hold());
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::EditHyperlink {
+            package_id,
+            attribute_id,
+        },
+    )));
+    assert!(!app.workspace.chart.has_pending_hold());
+    assert!(app.workspace.value_editor.hyperlink_open());
+    assert_eq!(app.workspace.table.selected.as_ref(), Some(&code));
+
+    let send = |app: &mut App, event| {
+        let _ = app.update(crate::view::route_event(ViewEvent::ValueEditor(
+            ValueEvent::Hyperlink(event),
+        )));
+    };
+    send(&mut app, LinkEvent::Cancel);
+    assert!(app.workspace.value_editor.draft.is_none());
+    assert_eq!(app.workspace.project.wbs, before);
+    let _ = app.update(crate::view::route_event(ViewEvent::Tree(
+        org_chart::Event::EditHyperlink {
+            package_id,
+            attribute_id,
+        },
+    )));
+    assert!(app.workspace.value_editor.hyperlink_open());
+    send(&mut app, LinkEvent::Description("Notes".into()));
+    send(&mut app, LinkEvent::Url("https://example.com".into()));
+    send(&mut app, LinkEvent::Save);
+    assert!(app.workspace.value_editor.draft.is_none());
+    let saved = app
+        .workspace
+        .project
+        .wbs
+        .as_ref()
+        .unwrap()
+        .attribute(&code, "Docs")
+        .unwrap();
+    assert_eq!(
+        HyperlinkValue::decode(saved).unwrap(),
+        HyperlinkValue::new("Notes".into(), "https://example.com".into()).unwrap()
+    );
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.workspace.project.wbs, before);
 }
 
 #[test]

@@ -5,8 +5,10 @@ use crate::model::{HierarchyCode, WorkBreakdownStructure, WorkPackageId};
 use crate::ui::ViewMode;
 use crate::ui::components::stdwidget_wbs_table::WbsTable;
 use crate::view::org_chart;
-use iced::{Point, Task, keyboard};
-use std::time::{Duration, Instant};
+use iced::{
+    Point, Task, keyboard,
+    time::{Duration, Instant},
+};
 
 const HOLD_THRESHOLD: Duration = Duration::from_millis(500);
 
@@ -25,6 +27,22 @@ enum Outcome {
     DismissMenu(Option<WorkPackageId>),
     AddChild(Option<WorkPackageId>),
     Edit(WorkPackageId),
+    EditHyperlink {
+        package_id: WorkPackageId,
+        attribute_id: crate::model::AttributeId,
+    },
+    OpenHyperlink {
+        package_id: WorkPackageId,
+        attribute_id: crate::model::AttributeId,
+    },
+    OpenMenuHyperlink {
+        package_id: WorkPackageId,
+        attribute_id: crate::model::AttributeId,
+    },
+    ScrollMenu {
+        session: u64,
+        index: usize,
+    },
     Select(WorkPackageId),
     Release,
     StartMove {
@@ -44,6 +62,13 @@ enum Outcome {
 impl ChartState {
     fn update(&mut self, event: org_chart::Event, now: Instant) -> Outcome {
         match event {
+            org_chart::Event::ContextMenuAt { session, event } => {
+                if self.menu.is_open() && self.menu.session() == session {
+                    self.update(org_chart::Event::ContextMenu(event), now)
+                } else {
+                    Outcome::None
+                }
+            }
             org_chart::Event::OpenContextMenu(id) => Outcome::OpenMenu(id),
             org_chart::Event::OpenSelectedContextMenu => Outcome::OpenSelectedMenu,
             org_chart::Event::ContextMenu(event) => match event {
@@ -52,16 +77,70 @@ impl ChartState {
                     self.menu.close();
                     Outcome::DismissMenu(target)
                 }
-                org_chart::ContextMenuEvent::Activate => {
-                    let target = self.menu.target();
-                    self.menu.close();
-                    Outcome::AddChild(target)
+                org_chart::ContextMenuEvent::Activate => match self.menu.active_event() {
+                    Some(event) => self.update(org_chart::Event::ContextMenu(event), now),
+                    None => Outcome::None,
+                },
+                org_chart::ContextMenuEvent::Previous => match self.menu.navigate(true) {
+                    Some(index) => Outcome::ScrollMenu {
+                        session: self.menu.session(),
+                        index,
+                    },
+                    None => Outcome::None,
+                },
+                org_chart::ContextMenuEvent::Next => match self.menu.navigate(false) {
+                    Some(index) => Outcome::ScrollMenu {
+                        session: self.menu.session(),
+                        index,
+                    },
+                    None => Outcome::None,
+                },
+                org_chart::ContextMenuEvent::AddChild(session) => {
+                    if self.menu.allows_add_child(session) {
+                        let target = self.menu.target();
+                        self.menu.close();
+                        Outcome::AddChild(target)
+                    } else {
+                        Outcome::None
+                    }
                 }
-                org_chart::ContextMenuEvent::Previous | org_chart::ContextMenuEvent::Next => {
-                    Outcome::None
+                org_chart::ContextMenuEvent::OpenLinks(session) => {
+                    if self.menu.start_links(session) {
+                        Outcome::ScrollMenu { session, index: 0 }
+                    } else {
+                        Outcome::None
+                    }
+                }
+                org_chart::ContextMenuEvent::ChooseLink {
+                    session,
+                    attribute_id,
+                } => {
+                    if let Some(package_id) = self.menu.chosen_link(session, attribute_id) {
+                        self.menu.close();
+                        Outcome::OpenMenuHyperlink {
+                            package_id,
+                            attribute_id,
+                        }
+                    } else {
+                        Outcome::None
+                    }
                 }
             },
             org_chart::Event::EditPackage(id) => Outcome::Edit(id),
+            org_chart::Event::EditHyperlink {
+                package_id,
+                attribute_id,
+            } => Outcome::EditHyperlink {
+                package_id,
+                attribute_id,
+            },
+            org_chart::Event::OpenHyperlink {
+                package_id,
+                attribute_id,
+            } => Outcome::OpenHyperlink {
+                package_id,
+                attribute_id,
+            },
             org_chart::Event::CardPressed(id) => {
                 self.pressed = Some((id, now));
                 Outcome::Select(id)
@@ -136,6 +215,10 @@ impl ChartState {
         self.menu.position()
     }
 
+    pub(crate) fn menu_state(&self) -> &org_chart::ChartMenuState {
+        &self.menu
+    }
+
     pub(crate) fn menu_key_event(
         &self,
         key: &keyboard::Key,
@@ -180,6 +263,46 @@ impl WorkspaceState {
             Outcome::DismissMenu(target) => self.dismiss_chart_menu(target),
             Outcome::AddChild(target) => self.activate_chart_add_child(target),
             Outcome::Edit(id) => self.edit_package_by_id(id),
+            Outcome::EditHyperlink {
+                package_id,
+                attribute_id,
+            } => {
+                if self.chart_interaction_blocked() {
+                    return Task::none();
+                }
+                self.chart.cancel_press();
+                let Some((code, name)) = self.cell_address(package_id, attribute_id) else {
+                    return Task::none();
+                };
+                self.edit_attribute(code, name)
+            }
+            Outcome::OpenHyperlink {
+                package_id,
+                attribute_id,
+            } => {
+                if self.chart_interaction_blocked() {
+                    return Task::none();
+                }
+                self.chart.cancel_press();
+                self.open_committed_hyperlink(package_id, attribute_id)
+            }
+            Outcome::OpenMenuHyperlink {
+                package_id,
+                attribute_id,
+            } => {
+                if self.chart_interaction_blocked() {
+                    return Task::none();
+                }
+                self.chart.cancel_press();
+                self.open_menu_hyperlink(package_id, attribute_id)
+            }
+            Outcome::ScrollMenu { session, index } => iced::widget::operation::scroll_to(
+                org_chart::context_menu::scroll_id(session),
+                iced::widget::operation::AbsoluteOffset {
+                    x: None,
+                    y: Some(org_chart::context_menu::scroll_offset(index)),
+                },
+            ),
             Outcome::Select(id) => self.select_table_row(id, None, false),
             Outcome::Release => {
                 if let Some(drag) = self.table.drag_presentation()
@@ -313,9 +436,12 @@ impl WorkspaceState {
         let Some((package_id, code)) = self.resolve_chart_target(lookup) else {
             return Task::none();
         };
-        self.table.selected = Some(code);
+        let (focus, allowed) = self.select_for_context_menu(package_id);
+        if !allowed || self.table.selected.as_ref() != Some(&code) {
+            return focus;
+        }
         self.show_chart_menu(package_id);
-        Task::none()
+        focus
     }
 
     fn chart_interaction_blocked(&self) -> bool {
@@ -332,7 +458,14 @@ impl WorkspaceState {
     fn show_chart_menu(&mut self, package_id: WorkPackageId) {
         self.table.close_row_menu();
         self.shell.menu.open_menu = None;
-        self.chart.menu.open(package_id);
+        self.chart.cancel_press();
+        if let Err(error) = self.chart.menu.open(
+            package_id,
+            crate::ui::components::stdwidget_hyperlink::link_choices(&self.project.definitions),
+        ) {
+            self.attribute_error = Some(error.to_owned());
+            return;
+        }
         self.attribute_error = None;
     }
 }
@@ -510,7 +643,7 @@ mod tests {
         let target = WorkPackageId::new();
         let position = Point::new(12.0, 34.0);
         chart.move_cursor(position);
-        chart.menu.open(target);
+        chart.menu.open(target, vec![]).unwrap();
         let now = Instant::now();
 
         // Act and assert: navigation does not dismiss the single-item menu.
@@ -530,7 +663,7 @@ mod tests {
         // Arrange: a menu targets a specific card.
         let mut chart = ChartState::default();
         let target = WorkPackageId::new();
-        chart.menu.open(target);
+        chart.menu.open(target, vec![]).unwrap();
 
         // Act and assert: dismissal preserves the target in its outcome only.
         assert!(matches!(
@@ -547,7 +680,7 @@ mod tests {
         // Arrange: a menu targets a specific card.
         let mut chart = ChartState::default();
         let target = WorkPackageId::new();
-        chart.menu.open(target);
+        chart.menu.open(target, vec![]).unwrap();
 
         // Act and assert: activation delegates add-child and closes the menu.
         assert!(matches!(

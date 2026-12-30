@@ -19,6 +19,7 @@ pub enum AttributeValidationError {
     UnknownId(AttributeId),
     UnknownCode(HierarchyCode),
     UnsupportedDateImport(String),
+    UnsupportedHyperlinkImport(String),
     InvalidValue {
         name: String,
         codes: Vec<HierarchyCode>,
@@ -49,6 +50,10 @@ impl fmt::Display for AttributeValidationError {
             Self::UnsupportedDateImport(name) => write!(
                 formatter,
                 "Importing workbook column '{name}' into a Date attribute is not yet supported."
+            ),
+            Self::UnsupportedHyperlinkImport(name) => write!(
+                formatter,
+                "Importing workbook column '{name}' into a Hyperlink attribute is not supported."
             ),
             Self::InvalidValue {
                 name,
@@ -441,6 +446,9 @@ impl WorkBreakdownStructure {
         definitions: AttributeDefinitions,
         removed: &[AttributeId],
     ) -> Result<(), AttributeValidationError> {
+        self.definitions
+            .validate_hyperlink_conversions(&definitions)
+            .map_err(AttributeValidationError::InvalidDefinition)?;
         let mut mapping = HashMap::new();
         for old in self.definitions.as_slice() {
             if definitions.as_slice().iter().any(|new| new.id == old.id) {
@@ -463,12 +471,18 @@ impl WorkBreakdownStructure {
                 && self.definitions.as_slice().iter().any(|old| {
                     old.id == definition.id && !matches!(old.kind, AttributeType::Date { .. })
                 });
+            let converting_from_hyperlink = !matches!(definition.kind, AttributeType::Hyperlink)
+                && self.definitions.as_slice().iter().any(|old| {
+                    old.id == definition.id && matches!(old.kind, AttributeType::Hyperlink)
+                });
             for node in self.iter() {
                 if let Some(value) = node.content.attributes.get(&definition.id) {
                     let error = if converting_to_emoticon && !value.is_empty() {
                         Some("converting nonempty values to Emoticon is not supported.".to_owned())
                     } else if converting_to_date && !value.is_empty() {
                         Some("converting nonempty values to Date is not yet supported.".to_owned())
+                    } else if converting_from_hyperlink && !value.is_empty() {
+                        Some("converting nonempty Hyperlink values is not supported.".to_owned())
                     } else {
                         definition.validate_value(value).err()
                     };
@@ -504,6 +518,11 @@ impl WorkBreakdownStructure {
                 .ok_or_else(|| AttributeValidationError::UnknownName(old.name.clone()))?;
             if matches!(new.kind, AttributeType::Date { .. }) {
                 return Err(AttributeValidationError::UnsupportedDateImport(
+                    new.name.clone(),
+                ));
+            }
+            if matches!(new.kind, AttributeType::Hyperlink) {
+                return Err(AttributeValidationError::UnsupportedHyperlinkImport(
                     new.name.clone(),
                 ));
             }
