@@ -2,16 +2,23 @@
 
 use crate::model::{
     AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, HierarchyCode,
-    WorkBreakdownStructure,
+    HyperlinkValue, WorkBreakdownStructure, WorkPackageId,
 };
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
-use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
-use crate::ui::style::{DialogStyleExt, Style, TextStyleExt, attribute_input_style};
+use crate::ui::components::{
+    stdwidget_choice, stdwidget_dialog, stdwidget_emoticon_picker, stdwidget_hyperlink_editor,
+};
+use crate::ui::style::{DialogStyleExt, Style, TextStyleExt, attribute_input_style, control_style};
 use iced::widget::{checkbox, column, container, text, text_input};
 use iced::{Element, keyboard};
 use std::collections::HashMap;
 
 const PACKAGE_INPUT_ID_PREFIX: &str = "package-attribute-";
+const PACKAGE_HYPERLINK_ID_PREFIX: &str = "package-hyperlink-";
+
+pub(crate) fn package_hyperlink_id(id: AttributeId) -> String {
+    format!("{PACKAGE_HYPERLINK_ID_PREFIX}{id}")
+}
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
@@ -25,6 +32,8 @@ pub(crate) enum Event {
         editor_id: AttributeId,
         attribute_id: AttributeId,
     },
+    OpenHyperlink(AttributeId),
+    Hyperlink(stdwidget_hyperlink_editor::Event),
     Save,
     Cancel,
 }
@@ -80,6 +89,24 @@ pub(crate) struct State {
     pub(crate) draft: Option<AttributeEditor>,
     draft_undo: Vec<String>,
     package_validation: Option<PackageValidation>,
+    hyperlink: Option<HyperlinkDraft>,
+}
+
+struct HyperlinkDraft {
+    attribute_id: AttributeId,
+    origin: HyperlinkOrigin,
+    state: stdwidget_hyperlink_editor::State,
+}
+
+enum HyperlinkOrigin {
+    Package {
+        definition_ids: Vec<AttributeId>,
+    },
+    Direct {
+        package_id: WorkPackageId,
+        original_value: String,
+        focus_id: String,
+    },
 }
 
 struct PackageValidation {
@@ -94,6 +121,18 @@ pub(crate) enum Outcome {
     Save,
     Cancel,
     Error(&'static str),
+    HyperlinkOpened,
+    HyperlinkClosed(AttributeId),
+    HyperlinkFocus(stdwidget_hyperlink_editor::Field),
+    OpenHyperlink(String),
+    DirectHyperlinkCancelled(String),
+    DirectHyperlinkSave {
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+        original_value: String,
+        focus_id: String,
+        value: HyperlinkValue,
+    },
 }
 
 fn validate_package_value(definition: &AttributeDefinition, value: &str) -> Option<String> {
@@ -109,6 +148,49 @@ impl State {
         self.package_validation
             .as_ref()
             .map(|state| state.editor_id)
+    }
+
+    pub(crate) fn hyperlink_open(&self) -> bool {
+        self.hyperlink.is_some()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn hyperlink_session(&self) -> Option<AttributeId> {
+        self.hyperlink.as_ref().map(|child| child.state.session())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hyperlink_clipboard_test_state(&self) -> Option<(AttributeId, String)> {
+        self.hyperlink.as_ref().map(|child| {
+            let (session, url) = child.state.clipboard_test_state();
+            (session, url.to_owned())
+        })
+    }
+
+    pub(crate) fn report_hyperlink_error(&mut self, error: &str) {
+        if let Some(child) = &mut self.hyperlink {
+            child.state.report_error(error);
+        }
+    }
+
+    /// Starts a direct dialog over the installed single-attribute draft.
+    pub(crate) fn open_direct_hyperlink(
+        &mut self,
+        package_id: WorkPackageId,
+        attribute_id: AttributeId,
+        title: String,
+        focus_id: String,
+        value: &HyperlinkValue,
+    ) {
+        self.hyperlink = Some(HyperlinkDraft {
+            attribute_id,
+            origin: HyperlinkOrigin::Direct {
+                package_id,
+                original_value: value.encode(),
+                focus_id,
+            },
+            state: stdwidget_hyperlink_editor::State::new(title, value),
+        });
     }
 
     pub(crate) fn package_field_error(&self, id: AttributeId) -> Option<&str> {
@@ -174,6 +256,9 @@ pub(crate) trait ValueEditor {
 
 impl ValueEditor for State {
     fn update(&mut self, event: Event, definitions: &AttributeDefinitions) -> Outcome {
+        if self.hyperlink.is_some() && !matches!(event, Event::Hyperlink(_)) {
+            return Outcome::Unchanged;
+        }
         match event {
             Event::ChoiceOpened => Outcome::Unchanged,
             Event::AttributeInput(value) => {
@@ -190,6 +275,12 @@ impl ValueEditor for State {
                 attribute_id,
                 value,
             } => {
+                if definitions.as_slice().iter().any(|definition| {
+                    definition.id == attribute_id
+                        && matches!(definition.kind, AttributeType::Hyperlink)
+                }) {
+                    return Outcome::Error("Editing Hyperlink values is not yet supported.");
+                }
                 if definitions.as_slice().iter().any(|definition| {
                     definition.id == attribute_id
                         && matches!(definition.kind, AttributeType::Date { .. })
@@ -266,6 +357,117 @@ impl ValueEditor for State {
                 );
                 Outcome::ValidationChanged
             }
+            Event::OpenHyperlink(attribute_id) => {
+                let Some(index) = definitions.as_slice().iter().position(|definition| {
+                    definition.id == attribute_id
+                        && matches!(definition.kind, AttributeType::Hyperlink)
+                }) else {
+                    return Outcome::Error("The Hyperlink attribute is no longer available.");
+                };
+                let Some(AttributeEditor {
+                    target: AttributeTarget::Package { values, code },
+                    ..
+                }) = &self.draft
+                else {
+                    return Outcome::Error("The package editor is not available.");
+                };
+                if values.len() != definitions.as_slice().len() {
+                    return Outcome::Error("The package attribute fields are no longer available.");
+                }
+                let Ok(value) = crate::model::HyperlinkValue::decode(&values[index]) else {
+                    return Outcome::Error("The stored Hyperlink value is invalid.");
+                };
+                self.hyperlink = Some(HyperlinkDraft {
+                    attribute_id,
+                    origin: HyperlinkOrigin::Package {
+                        definition_ids: definitions.as_slice().iter().map(|item| item.id).collect(),
+                    },
+                    state: stdwidget_hyperlink_editor::State::new(
+                        format!("Edit {} — {code}", definitions.as_slice()[index].name),
+                        &value,
+                    ),
+                });
+                Outcome::HyperlinkOpened
+            }
+            Event::Hyperlink(event) => {
+                let Some(child) = &mut self.hyperlink else {
+                    return Outcome::Unchanged;
+                };
+                match child.state.update(event) {
+                    stdwidget_hyperlink_editor::Outcome::None => Outcome::Unchanged,
+                    stdwidget_hyperlink_editor::Outcome::Focus(field) => {
+                        Outcome::HyperlinkFocus(field)
+                    }
+                    stdwidget_hyperlink_editor::Outcome::Open(url) => Outcome::OpenHyperlink(url),
+                    stdwidget_hyperlink_editor::Outcome::Cancel => {
+                        let id = child.attribute_id;
+                        if let HyperlinkOrigin::Direct {
+                            package_id: _,
+                            focus_id,
+                            ..
+                        } = &child.origin
+                        {
+                            return Outcome::DirectHyperlinkCancelled(focus_id.clone());
+                        }
+                        self.hyperlink = None;
+                        Outcome::HyperlinkClosed(id)
+                    }
+                    stdwidget_hyperlink_editor::Outcome::Save(value) => {
+                        let id = child.attribute_id;
+                        let definition_ids = match &child.origin {
+                            HyperlinkOrigin::Direct {
+                                package_id,
+                                original_value,
+                                focus_id,
+                            } => {
+                                return Outcome::DirectHyperlinkSave {
+                                    package_id: *package_id,
+                                    attribute_id: id,
+                                    original_value: original_value.clone(),
+                                    focus_id: focus_id.clone(),
+                                    value,
+                                };
+                            }
+                            HyperlinkOrigin::Package { definition_ids } => definition_ids,
+                        };
+                        if !definition_ids.iter().copied().eq(definitions
+                            .as_slice()
+                            .iter()
+                            .map(|definition| definition.id))
+                        {
+                            return Outcome::Error(
+                                "The package attributes changed while editing the Hyperlink.",
+                            );
+                        }
+                        let Some(index) = definitions.as_slice().iter().position(|definition| {
+                            definition.id == id
+                                && matches!(definition.kind, AttributeType::Hyperlink)
+                        }) else {
+                            return Outcome::Error(
+                                "The Hyperlink attribute is no longer available.",
+                            );
+                        };
+                        let Some(AttributeEditor {
+                            target: AttributeTarget::Package { values, .. },
+                            ..
+                        }) = &mut self.draft
+                        else {
+                            return Outcome::Error("The package editor is not available.");
+                        };
+                        if values.len() != definitions.as_slice().len() {
+                            return Outcome::Error(
+                                "The package attribute fields are no longer available.",
+                            );
+                        }
+                        values[index] = value.encode();
+                        if let Some(validation) = &mut self.package_validation {
+                            validation.fields.remove(&id);
+                        }
+                        self.hyperlink = None;
+                        Outcome::HyperlinkClosed(id)
+                    }
+                }
+            }
             Event::Save => Outcome::Save,
             Event::Cancel => Outcome::Cancel,
         }
@@ -287,6 +489,7 @@ impl ValueEditor for State {
     }
 
     fn open(&mut self, draft: AttributeEditor) {
+        self.hyperlink = None;
         self.draft_undo.clear();
         self.package_validation = if matches!(draft.target, AttributeTarget::Package { .. }) {
             Some(PackageValidation {
@@ -300,6 +503,7 @@ impl ValueEditor for State {
     }
 
     fn close(&mut self) {
+        self.hyperlink = None;
         self.draft = None;
         self.package_validation = None;
         self.draft_undo.clear();
@@ -358,6 +562,9 @@ impl<'a> ValueEditorView<'a> {
             wbs,
             state,
         } = self;
+        if let Some(child) = &state.hyperlink {
+            return child.state.view().map(Event::Hyperlink);
+        }
         let title = match &editor.target {
             AttributeTarget::Existing { code, name } => format!("Edit {name} — {code}"),
             AttributeTarget::Package { code, .. } => format!("Edit work package — {code}"),
@@ -411,7 +618,11 @@ fn package_editor_fields(
         let first_text = wbs.definitions().as_slice().iter().position(|definition| {
             !matches!(
                 definition.kind,
-                AttributeType::Date { .. } | AttributeType::YesNo | AttributeType::Choice { .. }
+                AttributeType::Date { .. }
+                    | AttributeType::Hyperlink
+                    | AttributeType::YesNo
+                    | AttributeType::Choice { .. }
+                    | AttributeType::Emoticon { .. }
             )
         });
         for (index, (definition, value)) in
@@ -419,14 +630,63 @@ fn package_editor_fields(
         {
             let attribute_id = definition.id;
             let error = state.package_field_error(attribute_id);
-            if matches!(definition.kind, AttributeType::Date { .. }) {
+            if matches!(definition.kind, AttributeType::Hyperlink) {
+                let mut field = column![text(definition.name.clone()).size(14).color_ink()]
+                    .spacing_field_detail();
+                match crate::model::HyperlinkValue::decode(value) {
+                    Ok(link) => {
+                        field = field
+                            .push(text(format!("Description: {}", link.description())).size(14))
+                            .push(text(format!("URL: {}", link.url())).size(14));
+                    }
+                    Err(error) => field = field.push(text(error).dialog_error()),
+                }
+                let event = Event::OpenHyperlink(attribute_id);
+                field = field.push(stdwidget_dialog::focusable_control_with_id(
+                    iced::widget::button(text("Edit hyperlink"))
+                        .on_press(event.clone())
+                        .padding_dialog_action()
+                        .style(|_, status| control_style(status, false, false))
+                        .into(),
+                    event,
+                    Some(package_hyperlink_id(attribute_id).into()),
+                ));
+                if let Some(error) = error {
+                    field = field.push(text(error.to_owned()).dialog_error());
+                }
+                fields = fields.push(field);
+            } else if matches!(definition.kind, AttributeType::Date { .. }) {
                 let display = crate::ui::number_locale::display(&definition.kind, value)
-                    .unwrap_or_else(|error| format!("Date display error: {error}"));
+                    .unwrap_or_else(|error| format!("Display error: {error}"));
                 let mut field = column![
                     text(definition.name.clone()).size(14).color_ink(),
                     text(format!("{display} (Date editing is not yet supported)"))
                         .size(14)
                         .color_muted(),
+                ]
+                .spacing_field_detail();
+                if let Some(error) = error {
+                    field = field.push(text(error.to_owned()).dialog_error());
+                }
+                fields = fields.push(field);
+            } else if let AttributeType::Emoticon { options } = &definition.kind {
+                let choice = stdwidget_emoticon_picker::package(options, value, error.is_some())
+                    .map(move |event| match event {
+                        stdwidget_emoticon_picker::Event::Opened => Event::ChoiceOpened,
+                        stdwidget_emoticon_picker::Event::Selected(value) => Event::PackageInput {
+                            attribute_id,
+                            value,
+                        },
+                    });
+                let mut field = column![
+                    text(definition.name.clone()).size(14).color_ink(),
+                    stdwidget_dialog::observe_blur(
+                        choice,
+                        Event::PackageBlur {
+                            editor_id,
+                            attribute_id
+                        }
+                    ),
                 ]
                 .spacing_field_detail();
                 if let Some(error) = error {
@@ -597,6 +857,84 @@ mod tests {
         assert!(mounts_scope(
             package_panel::<()>(iced::widget::column::<Event, Theme, ()>([]), None),
             State::SCOPE,
+        ));
+    }
+
+    #[test]
+    fn package_editor_preserves_read_only_hyperlink_values() {
+        let mut definition = crate::model::AttributeDefinition::text("Docs".into());
+        definition.change_type(AttributeType::Hyperlink);
+        let id = definition.id;
+        let mut definitions = AttributeDefinitions::default();
+        definitions.replace_all(vec![definition]).unwrap();
+        let encoded =
+            crate::model::HyperlinkValue::new("Notes".into(), "https://example.com/".into())
+                .unwrap()
+                .encode();
+        let mut state = State::default();
+        state.open(AttributeEditor {
+            target: AttributeTarget::Package {
+                code: crate::model::HierarchyCode::parse("1").unwrap(),
+                values: vec![encoded.clone()],
+            },
+            value: String::new(),
+        });
+        assert!(matches!(
+            state.update(
+                Event::PackageInput {
+                    attribute_id: id,
+                    value: "invalid".into(),
+                },
+                &definitions,
+            ),
+            Outcome::Error(_)
+        ));
+        let editor = state
+            .draft
+            .as_ref()
+            .unwrap()
+            .canonical(&definitions)
+            .unwrap();
+        assert!(matches!(
+            editor.target,
+            AttributeTarget::Package { values, .. } if values == vec![encoded]
+        ));
+    }
+
+    #[test]
+    fn hyperlink_child_rejects_reordered_definitions_without_changing_parent_draft() {
+        let mut link = AttributeDefinition::text("Docs".into());
+        link.change_type(AttributeType::Hyperlink);
+        let id = link.id;
+        let other = AttributeDefinition::text("Other".into());
+        let mut definitions = AttributeDefinitions::default();
+        definitions.replace_all(vec![link, other]).unwrap();
+        let mut state = State::default();
+        state.open(AttributeEditor {
+            target: AttributeTarget::Package {
+                code: HierarchyCode::parse("1").unwrap(),
+                values: vec![String::new(), "original".into()],
+            },
+            value: String::new(),
+        });
+        assert!(matches!(
+            state.update(Event::OpenHyperlink(id), &definitions),
+            Outcome::HyperlinkOpened
+        ));
+        let mut rows = definitions.as_slice().to_vec();
+        rows.swap(0, 1);
+        definitions.replace_all(rows).unwrap();
+        assert!(matches!(
+            state.update(
+                Event::Hyperlink(stdwidget_hyperlink_editor::Event::Save),
+                &definitions,
+            ),
+            Outcome::Error(_)
+        ));
+        assert!(state.hyperlink_open());
+        assert!(matches!(
+            &state.draft.as_ref().unwrap().target,
+            AttributeTarget::Package { values, .. } if values == &["", "original"]
         ));
     }
 

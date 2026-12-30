@@ -29,7 +29,10 @@ impl WorkspaceState {
     /// Creates a definitions draft and prepares the workspace for modal editing.
     pub(in crate::app) fn open_definitions_draft(&mut self) -> Task<Message> {
         self.dialog_feedback = None;
-        self.definitions_draft = Some(definitions_editor::State::new(&self.project.definitions));
+        self.definitions_draft = Some(definitions_editor::State::with_wbs(
+            &self.project.definitions,
+            self.project.wbs.as_ref(),
+        ));
         self.table.stop_resize();
         self.table.close_row_menu();
         crate::startup::sync_attribute_editor(true);

@@ -166,6 +166,8 @@ fn shell(
                             "Drag to a package · release to drop · leave window to cancel"
                         }
                     }
+                } else if workspace.value_editor.hyperlink_open() {
+                    "Enter/Tab to navigate · Esc to cancel"
                 } else if editing {
                     "Enter to save · Esc to cancel"
                 } else {
@@ -190,6 +192,10 @@ fn shell(
                             "Drag to a package · release to drop · leave window to cancel"
                         }
                     }
+                } else if org_chart::first_visible_definition(wbs).is_some_and(|definition| {
+                    matches!(definition.kind, crate::model::AttributeType::Hyperlink)
+                }) {
+                    "Hyperlink: click to edit · hold card to move"
                 } else {
                     "Click to select · double-click to edit · hold to move"
                 };
@@ -230,23 +236,24 @@ fn shell(
     if state.view_mode == crate::ui::ViewMode::Tree
         && let Some(position) = workspace.chart.menu_position()
     {
+        let session = workspace.chart.menu_state().session();
         layers = layers.push(
-            org_chart::ChartContextMenu::new(position, size)
+            org_chart::ChartContextMenu::new(position, size, workspace.chart.menu_state())
                 .view()
-                .map(org_chart::Event::ContextMenu)
+                .map(move |event| org_chart::Event::ContextMenuAt { session, event })
                 .map(Event::Tree),
         );
     }
     if let Some(position) = workspace.table.context_menu {
+        let session = workspace.table.row_menu_session();
         layers = layers.push(
             stdwidget_wbs_table::WbsContextMenu::new(
                 iced::Point::new(position.x, position.y),
                 size,
-                workspace.table.row_menu_target_is_root(),
-                workspace.table.row_menu_action(),
+                &workspace.table,
             )
             .view()
-            .map(stdwidget_wbs_table::Event::ContextMenu)
+            .map(move |event| stdwidget_wbs_table::Event::ContextMenuAt { session, event })
             .map(Event::Table),
         );
     }
@@ -293,7 +300,8 @@ fn shell(
     #[cfg(target_os = "windows")]
     let editing = attribute_editor.is_some();
     if let Some(editor) = attribute_editor
-        && !matches!(editor.target, AttributeTarget::Existing { .. })
+        && (!matches!(editor.target, AttributeTarget::Existing { .. })
+            || workspace.value_editor.hyperlink_open())
     {
         layers = layers.push(modal_overlay(
             stdwidget_value_editor::ValueEditorView::new(

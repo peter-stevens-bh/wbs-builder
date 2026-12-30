@@ -5,6 +5,7 @@ use rust_decimal::Decimal;
 use super::{definition_from_document, document_from_definition};
 use crate::model::{
     AttributeDefinition, AttributeId, AttributeType, CurrencyFormat, DatePresentation,
+    EmoticonOption, EmoticonOptionId,
 };
 use crate::persistence::{
     AttributeDefinitionDocument, AttributeKindDocument, CurrencyFormatDocument,
@@ -141,6 +142,33 @@ fn maps_every_kind_bidirectionally_with_all_fields_and_nested_representations() 
             false,
             "2026-12-23",
         ),
+        definition(
+            12,
+            "Emoticon",
+            AttributeType::Emoticon {
+                options: vec![
+                    EmoticonOption {
+                        id: EmoticonOptionId::from_persisted(
+                            "00000000-0000-4000-8000-000000000201",
+                        )
+                        .unwrap(),
+                        emoticon: "✅".into(),
+                        description: "Ready".into(),
+                    },
+                    EmoticonOption {
+                        id: EmoticonOptionId::from_persisted(
+                            "00000000-0000-4000-8000-000000000202",
+                        )
+                        .unwrap(),
+                        emoticon: "🛑".into(),
+                        description: "Blocked".into(),
+                    },
+                ],
+            },
+            true,
+            "00000000-0000-4000-8000-000000000201",
+        ),
+        definition(13, "Reference", AttributeType::Hyperlink, false, ""),
     ];
     let documents = definitions
         .iter()
@@ -262,6 +290,33 @@ fn maps_every_kind_bidirectionally_with_all_fields_and_nested_representations() 
                 },
                 visible: false,
                 default_value: "2026-12-23".into(),
+            },
+            AttributeDefinitionDocument {
+                id: "00000000-0000-4000-8000-000000000012".into(),
+                name: "Emoticon".into(),
+                kind: AttributeKindDocument::Emoticon {
+                    options: vec![
+                        crate::persistence::EmoticonOptionDocument {
+                            id: "00000000-0000-4000-8000-000000000201".into(),
+                            emoticon: "✅".into(),
+                            description: "Ready".into(),
+                        },
+                        crate::persistence::EmoticonOptionDocument {
+                            id: "00000000-0000-4000-8000-000000000202".into(),
+                            emoticon: "🛑".into(),
+                            description: "Blocked".into(),
+                        },
+                    ],
+                },
+                visible: true,
+                default_value: "00000000-0000-4000-8000-000000000201".into(),
+            },
+            AttributeDefinitionDocument {
+                id: "00000000-0000-4000-8000-000000000013".into(),
+                name: "Reference".into(),
+                kind: AttributeKindDocument::Hyperlink {},
+                visible: false,
+                default_value: String::new(),
             },
         ]
     );

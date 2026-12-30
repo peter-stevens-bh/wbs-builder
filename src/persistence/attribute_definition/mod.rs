@@ -9,6 +9,8 @@ use super::document::{AttributeDefinitionDocument, AttributeKindDocument, Native
 mod choice;
 mod currency;
 mod date;
+mod emoticon;
+mod hyperlink;
 mod integer;
 mod number;
 mod text;
@@ -90,6 +92,8 @@ fn kind_document_from_type(kind: &AttributeType) -> AttributeKindDocument {
             precision,
         } => currency::snapshot(currency, format, *precision),
         AttributeType::Choice { choices } => choice::snapshot(choices),
+        AttributeType::Emoticon { options } => emoticon::snapshot(options),
+        AttributeType::Hyperlink => hyperlink::snapshot(),
         AttributeType::Date {
             presentation,
             min,
@@ -120,6 +124,8 @@ fn type_from_kind_document(
             precision,
         } => currency::restore(name, currency, format, precision),
         AttributeKindDocument::Choice { choices } => Ok(choice::restore(choices)),
+        AttributeKindDocument::Emoticon { options } => emoticon::restore(options),
+        AttributeKindDocument::Hyperlink {} => hyperlink::restore(),
         AttributeKindDocument::Date {
             presentation,
             min,

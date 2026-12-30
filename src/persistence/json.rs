@@ -135,26 +135,26 @@ mod tests {
     #[test]
     fn validates_schema_versions_on_decode_and_encode() {
         let unsupported =
-            POPULATED_GOLDEN_FIXTURE.replace(r#""schema_version":1"#, r#""schema_version":2"#);
+            POPULATED_GOLDEN_FIXTURE.replace(r#""schema_version":1"#, r#""schema_version":3"#);
 
         assert_eq!(
             decode(unsupported.as_bytes()),
             Err(NativeFileError::Schema(
                 NativeSchemaError::UnsupportedSchemaVersion {
-                    found: 2,
-                    supported: 1,
+                    found: 3,
+                    supported: 2,
                 }
             ))
         );
 
         let mut document = decode(POPULATED_GOLDEN_FIXTURE.as_bytes()).unwrap();
-        document.schema_version = 2;
+        document.schema_version = 3;
         assert_eq!(
             encode(&document),
             Err(NativeFileError::Schema(
                 NativeSchemaError::UnsupportedSchemaVersion {
-                    found: 2,
-                    supported: 1,
+                    found: 3,
+                    supported: 2,
                 }
             ))
         );

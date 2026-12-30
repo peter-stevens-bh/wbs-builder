@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn rejects_unsupported_schema_before_restoring_domain_state() {
         let mut document = populated_document();
-        document.schema_version += 1;
+        document.schema_version = crate::persistence::HYPERLINK_SCHEMA_VERSION + 1;
 
         assert_category(validate_document(document), "Schema");
     }

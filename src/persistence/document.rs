@@ -6,8 +6,14 @@ use std::fmt;
 
 use super::attribute_definition::document_from_definition;
 
-/// The only native document schema version accepted by this application.
+/// The legacy schema version used when a document needs no schema-2 features.
+///
+/// Kept under its original name for existing callers; snapshots choose the
+/// version from their contents.
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+/// The schema version that adds Hyperlink definitions.
+pub const HYPERLINK_SCHEMA_VERSION: u32 = 2;
+const SUPPORTED_SCHEMA_VERSIONS: [u32; 2] = [CURRENT_SCHEMA_VERSION, HYPERLINK_SCHEMA_VERSION];
 
 /// A schema-neutral native project document.
 ///
@@ -50,8 +56,16 @@ impl NativeDocument {
                     .collect(),
             })
             .collect();
+        let schema_version =
+            if definitions.as_slice().iter().any(|definition| {
+                matches!(&definition.kind, crate::model::AttributeType::Hyperlink)
+            }) {
+                HYPERLINK_SCHEMA_VERSION
+            } else {
+                CURRENT_SCHEMA_VERSION
+            };
         Self {
-            schema_version: CURRENT_SCHEMA_VERSION,
+            schema_version,
             attribute_definitions,
             work_packages,
         }
@@ -59,15 +73,35 @@ impl NativeDocument {
 
     /// Validates the wire schema version without performing semantic validation.
     pub fn validate_schema_version(&self) -> Result<(), NativeFileError> {
-        if self.schema_version == CURRENT_SCHEMA_VERSION {
-            Ok(())
-        } else {
+        if !SUPPORTED_SCHEMA_VERSIONS.contains(&self.schema_version) {
             Err(NativeFileError::Schema(
                 NativeSchemaError::UnsupportedSchemaVersion {
                     found: self.schema_version,
-                    supported: CURRENT_SCHEMA_VERSION,
+                    supported: HYPERLINK_SCHEMA_VERSION,
                 },
             ))
+        } else {
+            for definition in &self.attribute_definitions {
+                if matches!(&definition.kind, AttributeKindDocument::Hyperlink {}) {
+                    if self.schema_version == CURRENT_SCHEMA_VERSION {
+                        return Err(NativeFileError::Schema(
+                            NativeSchemaError::InvalidStructure(format!(
+                                "schema_version 1 does not support Hyperlink attribute '{}'.",
+                                definition.name
+                            )),
+                        ));
+                    }
+                    if !definition.default_value.is_empty() {
+                        return Err(NativeFileError::Schema(
+                            NativeSchemaError::InvalidStructure(format!(
+                                "Hyperlink attribute '{}' must have an empty default_value.",
+                                definition.name
+                            )),
+                        ));
+                    }
+                }
+            }
+            Ok(())
         }
     }
 }
@@ -121,6 +155,10 @@ pub enum AttributeKindDocument {
     Choice {
         choices: Vec<String>,
     },
+    Emoticon {
+        options: Vec<EmoticonOptionDocument>,
+    },
+    Hyperlink {},
     Date {
         presentation: DatePresentationDocument,
         #[serde(deserialize_with = "deserialize_required_option")]
@@ -128,6 +166,15 @@ pub enum AttributeKindDocument {
         #[serde(deserialize_with = "deserialize_required_option")]
         max: Option<String>,
     },
+}
+
+/// The persisted identity and presentation fields for one Emoticon option.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmoticonOptionDocument {
+    pub id: String,
+    pub emoticon: String,
+    pub description: String,
 }
 
 /// The portable representation of currency presentation.
@@ -243,6 +290,14 @@ impl fmt::Display for NativeSchemaError {
             Self::MalformedSchemaVersion(message) => {
                 write!(formatter, "schema_version is malformed: {message}.")
             }
+            Self::UnsupportedSchemaVersion { found, supported }
+                if *supported == HYPERLINK_SCHEMA_VERSION =>
+            {
+                write!(
+                    formatter,
+                    "schema_version {found} is unsupported; supported versions are {CURRENT_SCHEMA_VERSION} and {supported}."
+                )
+            }
             Self::UnsupportedSchemaVersion { found, supported } => write!(
                 formatter,
                 "schema_version {found} is unsupported; expected version {supported}."
@@ -280,8 +335,9 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        AttributeKindDocument, AttributeValueDocument, CURRENT_SCHEMA_VERSION, NativeDocument,
-        NativeFileError, NativeSchemaError, WorkPackageDocument,
+        AttributeKindDocument, AttributeValueDocument, CURRENT_SCHEMA_VERSION,
+        HYPERLINK_SCHEMA_VERSION, NativeDocument, NativeFileError, NativeSchemaError,
+        WorkPackageDocument,
     };
     use crate::persistence::{NativeFileFormat, ProjectCandidate, decode, encode};
 
@@ -381,7 +437,7 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_schema_version_for_empty_and_populated_documents() {
-        for unsupported in [0, CURRENT_SCHEMA_VERSION + 1] {
+        for unsupported in [0, HYPERLINK_SCHEMA_VERSION + 1] {
             for populated in [false, true] {
                 let error =
                     decode_document(&document_json(populated, Some(&unsupported.to_string())))
@@ -391,11 +447,72 @@ mod tests {
                     error,
                     NativeFileError::Schema(NativeSchemaError::UnsupportedSchemaVersion {
                         found: unsupported,
-                        supported: CURRENT_SCHEMA_VERSION,
+                        supported: HYPERLINK_SCHEMA_VERSION,
                     })
                 );
             }
         }
+    }
+
+    #[test]
+    fn accepts_schema_two_and_rejects_hyperlink_in_schema_one_or_with_a_default() {
+        let schema_one = r#"{
+            "schema_version":1,
+            "attribute_definitions":[{
+                "id":"00000000-0000-4000-8000-000000000001",
+                "name":"Reference",
+                "kind":"hyperlink",
+                "settings":{},
+                "visible":true,
+                "default_value":""
+            }],
+            "work_packages":[]
+        }"#;
+        let mut schema_two = schema_one.replace(r#""schema_version":1"#, r#""schema_version":2"#);
+
+        assert!(matches!(
+            decode_document(schema_one),
+            Err(NativeFileError::Schema(
+                NativeSchemaError::InvalidStructure(_)
+            ))
+        ));
+        assert_eq!(decode_document(&schema_two).unwrap().schema_version, 2);
+
+        let mut missing_settings: serde_json::Value = serde_json::from_str(&schema_two).unwrap();
+        missing_settings["attribute_definitions"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("settings");
+        assert!(serde_json::from_value::<NativeDocument>(missing_settings).is_err());
+
+        let mut unknown_settings: serde_json::Value = serde_json::from_str(&schema_two).unwrap();
+        unknown_settings["attribute_definitions"][0]["settings"]["future"] =
+            serde_json::Value::Bool(true);
+        assert!(serde_json::from_value::<NativeDocument>(unknown_settings).is_err());
+
+        schema_two = schema_two.replace(
+            r#""default_value":""#,
+            r#""default_value":"H1:5:0:4e6f746573""#,
+        );
+        assert!(matches!(
+            decode_document(&schema_two),
+            Err(NativeFileError::Schema(
+                NativeSchemaError::InvalidStructure(_)
+            ))
+        ));
+
+        let mut schema_two_without_hyperlink = document_json(false, Some("2"));
+        assert_eq!(
+            decode_document(&schema_two_without_hyperlink)
+                .unwrap()
+                .schema_version,
+            HYPERLINK_SCHEMA_VERSION
+        );
+        schema_two_without_hyperlink = schema_two_without_hyperlink.replace(
+            r#""attribute_definitions":[],"work_packages":[]}"#,
+            r#""attribute_definitions":[{"id":"00000000-0000-4000-8000-000000000001","name":"Reference","kind":"hyperlink","visible":true,"default_value":""}],"work_packages":[]}"#,
+        );
+        assert!(decode_document(&schema_two_without_hyperlink).is_err());
     }
 
     #[test]
@@ -666,6 +783,14 @@ mod tests {
             ))
             .to_string(),
             "Schema error: schema_version is malformed: bad version."
+        );
+        assert_eq!(
+            NativeFileError::Schema(NativeSchemaError::UnsupportedSchemaVersion {
+                found: 3,
+                supported: 2,
+            })
+            .to_string(),
+            "Schema error: schema_version 3 is unsupported; supported versions are 1 and 2."
         );
         assert_eq!(
             NativeFileError::Schema(NativeSchemaError::UnsupportedSchemaVersion {

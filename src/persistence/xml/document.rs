@@ -210,7 +210,8 @@ fn validate_kind_characters(kind: &AttributeKindDocument) -> Result<(), NativeFi
     match kind {
         AttributeKindDocument::Text { .. }
         | AttributeKindDocument::YesNo {}
-        | AttributeKindDocument::Integer { .. } => {}
+        | AttributeKindDocument::Integer { .. }
+        | AttributeKindDocument::Hyperlink {} => {}
         AttributeKindDocument::Number { min, max, .. } => {
             validate_optional_characters(min, "number minimum")?;
             validate_optional_characters(max, "number maximum")?;
@@ -221,6 +222,13 @@ fn validate_kind_characters(kind: &AttributeKindDocument) -> Result<(), NativeFi
         AttributeKindDocument::Choice { choices } => {
             for choice in choices {
                 validate_string_characters(choice, "choice")?;
+            }
+        }
+        AttributeKindDocument::Emoticon { options } => {
+            for option in options {
+                validate_string_characters(&option.id, "emoticon option ID")?;
+                validate_string_characters(&option.emoticon, "emoticon option")?;
+                validate_string_characters(&option.description, "emoticon description")?;
             }
         }
         AttributeKindDocument::Date {

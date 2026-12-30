@@ -36,7 +36,10 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
             "Type settings",
             14,
             [8, 12],
-            state.selected.map(Event::OpenTypeSettings),
+            state
+                .selected
+                .filter(|index| !matches!(state.rows[*index].definition.kind, crate::model::AttributeType::Hyperlink))
+                .map(Event::OpenTypeSettings),
         ),
         scrollable(table)
             .direction(scrollable::Direction::Both {
@@ -214,6 +217,9 @@ mod tests {
             AttributeType::yes_no(),
             AttributeType::integer(),
             AttributeType::choice(),
+            AttributeType::Emoticon {
+                options: Vec::new(),
+            },
             AttributeType::number(),
             AttributeType::currency(),
             AttributeType::date(),
