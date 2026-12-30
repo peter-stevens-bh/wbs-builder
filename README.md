@@ -43,6 +43,9 @@ preserve any uncommitted submodule changes before updating it.
 
 Project-specific `.specify` scripts and templates remain dependencies of this
 project; moving agents and skills does not restore missing Spec Kit scripts.
+The `.specify` configuration is version-controlled, except for the worktree-local
+selected-feature file `.specify/feature.json`. Shared scripts, templates, and
+memory files should be committed here when added.
 
 ## Run Locally
 

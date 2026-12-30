@@ -1,11 +1,4 @@
 spec/
 target/
 dist/
-/.specify/*
-!/.specify/memory/
-/.specify/memory/*
-!/.specify/memory/constitution.md
-!/.specify/templates/
-/.specify/templates/*
-!/.specify/templates/abstract-template.md
-!/.specify/templates/spec-template.md
+/.specify/feature.json
