@@ -1,0 +1,310 @@
+//! Behavioral regressions for the D021 help trigger and Definitions focus tasks.
+
+use super::*;
+use crate::ui::components::stdwidget_attribute_editor::{self as definitions, Event as Definition};
+use crate::ui::components::stdwidget_dialog::{self as dialog, DialogHelp, HelpContent, HelpEvent};
+use iced::advanced::{
+    clipboard,
+    widget::{Operation, operation},
+};
+use iced::futures::StreamExt;
+use iced::keyboard::key::{Code, Named, Physical};
+use iced::widget::{column, text_input};
+use iced::{Element, Size, Theme};
+use iced_runtime::user_interface::{Cache, UserInterface};
+
+type Ui = UserInterface<'static, Definition, Theme, ()>;
+
+fn definition_message(event: Definition) -> Message {
+    Message::View(ViewEvent::Definition(event))
+}
+
+// Keep only the body controls needed to observe the real shared header and
+// application focus tasks. The optional Name observer uses the saved field ID.
+fn panel(
+    open: bool,
+    name: &str,
+    blur: Option<Definition>,
+) -> Element<'static, Definition, Theme, ()> {
+    let input: Element<'static, Definition, Theme, ()> = text_input("Attribute name", name)
+        .id(definitions::definition_input_id(0))
+        .on_input(|name| Definition::Name(0, name))
+        .into();
+    let input = match blur {
+        Some(event) => dialog::observe_blur(input, event),
+        None => input,
+    };
+    dialog::panel_with_help(
+        definitions::State::SCOPE,
+        480.0,
+        520.0,
+        "Attributes",
+        column![input],
+        dialog::save_cancel(Definition::Save, Definition::Cancel),
+        Some(DialogHelp::new(
+            HelpContent::new("Help: Attributes", vec!["Enter a Name.".into()]),
+            open,
+            Definition::Help,
+        )),
+    )
+}
+
+fn mount(content: Element<'static, Definition, Theme, ()>, cache: Cache) -> Ui {
+    UserInterface::build(content, Size::new(1000.0, 1000.0), cache, &mut ())
+}
+
+// Execute chained operations and delegate emitted messages, including mapped
+// NameBlur messages. Task unit counts alone would not prove this routing.
+fn run(task: iced::Task<Message>, app: &mut App, ui: &mut Ui) -> Vec<Message> {
+    let Some(mut stream) = iced_runtime::task::into_stream(task) else {
+        return Vec::new();
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let mut emitted = Vec::new();
+    while let Some(action) = runtime.block_on(stream.next()) {
+        match action {
+            iced_runtime::Action::Widget(mut op) => loop {
+                ui.operate(&(), op.as_mut());
+                match op.finish() {
+                    operation::Outcome::Chain(next) => op = next,
+                    operation::Outcome::None | operation::Outcome::Some(()) => break,
+                }
+            },
+            iced_runtime::Action::Output(message) => {
+                emitted.extend(run(app.update(message.clone()), app, ui));
+                emitted.push(message);
+            }
+            other => panic!("unexpected focus-task action: {other:?}"),
+        }
+    }
+    emitted
+}
+
+fn count(ui: &mut Ui) -> operation::focusable::Count {
+    let mut op = operation::scope(
+        iced::widget::Id::new(definitions::State::SCOPE),
+        operation::focusable::count(),
+    );
+    ui.operate(&(), &mut operation::black_box(&mut op));
+    let operation::Outcome::Some(count) = op.finish() else {
+        panic!("Definitions focus count not returned");
+    };
+    count
+}
+
+fn assert_name_focused(ui: &mut Ui) {
+    let mut op = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut op));
+    assert!(
+        matches!(
+            op.finish(),
+            operation::Outcome::Some(id)
+                if id == iced::widget::Id::from(definitions::definition_input_id(0))
+        ),
+        "initial/current focus must be Name, not the help trigger"
+    );
+}
+
+fn move_focus(app: &mut App, ui: &mut Ui, reverse: bool) -> Vec<Message> {
+    let task = app.update(definition_message(Definition::MoveFocus(reverse)));
+    run(task, app, ui)
+}
+
+fn press(ui: &mut Ui, named: Named, code: Code) -> (Vec<Definition>, iced::event::Status) {
+    let key = keyboard::Key::Named(named);
+    let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: Physical::Code(code),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    });
+    let mut messages = Vec::new();
+    let (_, statuses) = ui.update(
+        &[event],
+        mouse::Cursor::Unavailable,
+        &mut (),
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    (messages, statuses[0])
+}
+
+fn open(existing: bool) -> (App, Ui) {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    if existing {
+        app.workspace
+            .project
+            .definitions
+            .insert_text(0, "First")
+            .unwrap();
+    }
+    let task = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let blur =
+        existing.then(|| Definition::NameBlur(app.workspace.project.definitions.as_slice()[0].id));
+    let mut ui = mount(
+        panel(false, if existing { "First" } else { "" }, blur),
+        Cache::new(),
+    );
+    assert!(run(task, &mut app, &mut ui).is_empty());
+    (app, ui)
+}
+
+#[test]
+fn attributes_help_focus_empty_draft_opens_on_name() {
+    // The empty-draft explicit Name task must not land on the new header stop.
+    let (app, mut ui) = open(false);
+    assert_name_focused(&mut ui);
+    assert!(app.workspace.project.definitions.as_slice().is_empty());
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .name_error(0),
+        None
+    );
+}
+
+#[test]
+fn attributes_help_focus_existing_draft_opens_on_first_body_control() {
+    // With no selected row, Name is the first enabled body control.
+    let (app, mut ui) = open(true);
+    assert_name_focused(&mut ui);
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].name,
+        "First"
+    );
+}
+
+#[test]
+fn attributes_help_focus_move_reaches_trigger_and_space_toggles_once_with_name_blur() {
+    // Arrange an existing Name made invalid without touching the saved model.
+    let (mut app, ui) = open(true);
+    let id = app.workspace.project.definitions.as_slice()[0].id;
+    let _ = app.update(definition_message(Definition::Name(0, String::new())));
+    let mut ui = mount(
+        panel(false, "", Some(Definition::NameBlur(id))),
+        ui.into_cache(),
+    );
+    assert_name_focused(&mut ui);
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .name_error(0),
+        None
+    );
+
+    // Shift+Tab-style traversal leaves Name for the preceding header trigger.
+    let emitted = move_focus(&mut app, &mut ui, true);
+    assert_eq!(emitted.len(), 1);
+    assert!(
+        matches!(&emitted[0], Message::Workspace(workspace::Message::Definition(
+        Definition::NameBlur(blurred)
+    )) if *blurred == id)
+    );
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .name_error(0),
+        Some("Attribute name cannot be empty.")
+    );
+
+    // A single key press must produce one Toggle, never Cancel or duplicate help.
+    let (messages, status) = press(&mut ui, Named::Space, Code::Space);
+    assert_eq!(status, iced::event::Status::Captured);
+    assert!(
+        matches!(messages.as_slice(), [Definition::Help(HelpEvent::Toggle)]),
+        "Space on the traversed ? must emit exactly one Toggle; got {messages:?}"
+    );
+    for message in messages {
+        let task = app.update(definition_message(message));
+        assert!(run(task, &mut app, &mut ui).is_empty());
+    }
+    let task = app.handle_key(
+        keyboard::Key::Named(Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    run(task, &mut app, &mut ui);
+    assert!(
+        app.workspace.shell.attributes_open,
+        "Escape dismisses the opened help, not Definitions"
+    );
+    assert_eq!(
+        app.workspace.project.definitions.as_slice()[0].name,
+        "First"
+    );
+}
+
+#[test]
+fn attributes_help_focus_enter_on_trigger_navigates_without_toggling() {
+    let (mut app, mut ui) = open(false);
+    move_focus(&mut app, &mut ui, true);
+    assert_eq!(count(&mut ui).focused, Some(0), "? precedes the Name field");
+
+    // The widget must leave Enter uncaptured for the dialog's navigation route.
+    let (messages, status) = press(&mut ui, Named::Enter, Code::Enter);
+    assert!(
+        messages.is_empty(),
+        "Enter must not toggle help: {messages:?}"
+    );
+    assert_eq!(status, iced::event::Status::Ignored);
+    let task = app.handle_key(
+        keyboard::Key::Named(Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+    run(task, &mut app, &mut ui);
+    assert_name_focused(&mut ui);
+    let task = app.handle_key(
+        keyboard::Key::Named(Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    run(task, &mut app, &mut ui);
+    assert!(
+        !app.workspace.shell.attributes_open,
+        "Enter must leave help closed"
+    );
+}
+
+#[test]
+fn attributes_help_focus_opening_preserves_focus_stops_and_dialog_cycle() {
+    let (mut app, mut ui) = open(false);
+    let before = count(&mut ui);
+
+    // F1 opens the real application help state; rebuilding must preserve focus.
+    let task = app.handle_key(
+        keyboard::Key::Named(Named::F1),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(run(task, &mut app, &mut ui).is_empty());
+    ui = mount(panel(true, "", None), ui.into_cache());
+    assert_name_focused(&mut ui);
+    let after = count(&mut ui);
+    assert_eq!(after.total, before.total, "the popover adds no focus stops");
+    assert_eq!(after.focused, before.focused, "help must not steal focus");
+
+    // One full forward cycle stays in Definitions and returns to Name.
+    for _ in 0..before.total {
+        move_focus(&mut app, &mut ui, false);
+        assert_eq!(count(&mut ui).total, before.total);
+        assert!(app.workspace.shell.attributes_open);
+    }
+    assert_name_focused(&mut ui);
+    let task = app.handle_key(
+        keyboard::Key::Named(Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    run(task, &mut app, &mut ui);
+    assert!(
+        app.workspace.shell.attributes_open,
+        "help remained open throughout navigation"
+    );
+}

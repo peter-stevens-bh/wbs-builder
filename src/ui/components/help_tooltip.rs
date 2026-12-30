@@ -1,3 +1,4 @@
+use crate::ui::components::stdwidget_dialog;
 use crate::ui::style::{Style, panel_style};
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
@@ -86,15 +87,18 @@ pub(crate) fn clipped_help_bounds(viewport: Rectangle, fixed: Rectangle) -> Rect
 pub(crate) fn header<'a, Message: Clone + 'a, Renderer: TextRenderer + 'a>(
     title: &'static str,
     help: &DialogHelp<'a, Message>,
+    id: iced::widget::Id,
 ) -> Element<'a, Message, Theme, Renderer> {
-    row![
-        text(title),
-        Space::new().width(Fill),
-        button(text("?")).on_press((help.on_event)(HelpEvent::Toggle)),
-    ]
-    .spacing(Style::DIALOG_ACTION_SPACING)
-    .align_y(iced::Alignment::Center)
-    .into()
+    let toggle = (help.on_event)(HelpEvent::Toggle);
+    let trigger = stdwidget_dialog::focusable_control_with_id(
+        button(text("?")).on_press(toggle.clone()).into(),
+        toggle,
+        Some(id),
+    );
+    row![text(title), Space::new().width(Fill), trigger,]
+        .spacing(Style::DIALOG_ACTION_SPACING)
+        .align_y(iced::Alignment::Center)
+        .into()
 }
 
 pub(crate) fn popover<'a, Message: 'a, Renderer: TextRenderer + 'a>(

@@ -632,20 +632,21 @@ pub(crate) fn focusable_control<Message: Clone + 'static, Renderer: TextRenderer
     focusable_control_with_id(content, message, None)
 }
 
-pub(crate) fn focusable_control_with_id<
-    Message: Clone + 'static,
-    Renderer: TextRenderer + 'static,
->(
-    content: Element<'static, Message, Theme, Renderer>,
+pub(crate) fn focusable_control_with_id<'a, Message: Clone + 'a, Renderer: TextRenderer + 'a>(
+    content: Element<'a, Message, Theme, Renderer>,
     message: Message,
     id: Option<widget::Id>,
-) -> Element<'static, Message, Theme, Renderer> {
+) -> Element<'a, Message, Theme, Renderer> {
     Element::new(FocusableAction {
         content,
         on_press: message,
         id,
         expose_content: false,
     })
+}
+
+pub(crate) fn help_trigger_id(scope: &'static str) -> widget::Id {
+    format!("{scope}-help-trigger").into()
 }
 
 pub(crate) fn focusable_control_with_children<
@@ -688,7 +689,7 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
         return panel(scope, width, max_height, content, actions);
     };
 
-    let header = help_tooltip::header(title, &help);
+    let header = help_tooltip::header(title, &help, help_trigger_id(scope));
     let reading = scrollable(content).width(Fill).height(Length::Shrink);
     let reserved = f32::from(Style::DIALOG_PADDING) * 2.0
         + Style::DIALOG_SECTION_SPACING

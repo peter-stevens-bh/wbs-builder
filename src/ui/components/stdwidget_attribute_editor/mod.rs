@@ -22,6 +22,7 @@ use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_dialog;
 #[cfg(test)]
 use crate::ui::components::stdwidget_dialog::DialogAction;
+use crate::ui::components::stdwidget_dialog::{HelpContent, HelpEvent};
 use crate::ui::components::stdwidget_emoticon_settings as emoticon;
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_number_settings as number_settings;
@@ -54,6 +55,7 @@ pub(crate) struct State {
     menu: Option<usize>,
     confirming_removal: Option<usize>,
     active_settings: SettingsDialog,
+    help_open: bool,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
     emoticon_usage:
@@ -85,6 +87,7 @@ pub(crate) enum Event {
     CancelDrag,
     OpenTypeSettings(usize),
     MoveFocus(bool),
+    Help(HelpEvent),
     TextSettings(text_settings::Event),
     IntegerSettings(integer_settings::Event),
     BooleanSettings(boolean_settings::Event),
@@ -135,7 +138,7 @@ pub(crate) fn forwards_captured_key(key: &keyboard::Key, modifiers: keyboard::Mo
         ))
         || matches!(
             key,
-            Key::Named(Named::Tab | Named::F2 | Named::F3 | Named::F4 | Named::F9)
+            Key::Named(Named::Tab | Named::F1 | Named::F2 | Named::F3 | Named::F4 | Named::F9)
         )
 }
 
@@ -184,12 +187,24 @@ impl State {
             menu: None,
             confirming_removal: None,
             active_settings: SettingsDialog::Closed,
+            help_open: false,
             drag: None,
             locale,
             emoticon_usage: Default::default(),
             notice: None,
             error: None,
         }
+    }
+
+    fn help_content() -> Option<HelpContent> {
+        Some(HelpContent::new(
+            "Help: Attributes",
+            vec![
+                "Enter a Name for each attribute.".into(),
+                "Choose Show and Type for each attribute.".into(),
+                "Use Type settings for type-specific options.".into(),
+            ],
+        ))
     }
 
     /// Returns the row that should receive focus immediately after opening.
@@ -592,6 +607,10 @@ impl DefinitionsEditor for State {
             };
         }
         match key.as_ref() {
+            Key::Named(Named::F1) if Self::help_content().is_some() => {
+                Some(Event::Help(HelpEvent::Open))
+            }
+            Key::Named(Named::Escape) if self.help_open => Some(Event::Help(HelpEvent::Dismiss)),
             Key::Named(Named::Escape) => Some(Event::Cancel),
             Key::Named(Named::ArrowUp) if modifiers.control() && modifiers.shift() => {
                 Some(Event::Reorder(true))
@@ -647,6 +666,14 @@ impl DefinitionsEditor for State {
             return Outcome::None;
         }
         match event {
+            Event::Help(event) => {
+                match event {
+                    HelpEvent::Toggle => self.help_open = !self.help_open,
+                    HelpEvent::Open => self.help_open = true,
+                    HelpEvent::Dismiss => self.help_open = false,
+                }
+                Outcome::None
+            }
             Event::NameBlur(key) => self.update_name_blur_handler(key),
             event @ (Event::TextSettings(_)
             | Event::DateSettings(_)
@@ -2173,6 +2200,110 @@ mod tests {
         assert_eq!(saved.as_slice()[1].name, "First");
         assert_ne!(saved.as_slice()[1].id, first);
         assert_eq!(original.as_slice().len(), 2);
+    }
+
+    #[test]
+    fn attributes_help_f1_is_idempotent_and_escape_preserves_invalid_draft() {
+        use keyboard::{Key, Modifiers, key::Named};
+
+        // Arrange an invalid draft with both field and dialog errors.
+        let definitions = AttributeDefinitions::default();
+        let mut draft = State::new(&definitions);
+        let id = draft.rows[0].definition.id;
+        draft.update(Event::NameBlur(id));
+        draft.report_save_error("Existing save error".into());
+        let original_row = draft.rows[0].definition.clone();
+        let field_error = draft.rows[0].name_error.clone();
+        let dialog_error = draft.error.clone();
+        assert!(field_error.is_some());
+
+        // Act: opening twice must leave help open, so the first Escape dismisses it.
+        for _ in 0..2 {
+            let event = draft
+                .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                .expect("F1 opens Attributes help");
+            assert!(matches!(draft.update(event), Outcome::None));
+        }
+        let dismiss = draft
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .expect("Escape dismisses help");
+        assert!(matches!(draft.update(dismiss), Outcome::None));
+
+        // Assert that help alone did not edit or revalidate, and cancellation remains.
+        assert_eq!(draft.rows[0].definition, original_row);
+        assert_eq!(draft.rows[0].name_error, field_error);
+        assert_eq!(draft.error, dialog_error);
+        assert!(definitions.as_slice().is_empty());
+        let cancel = draft
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .unwrap();
+        assert!(matches!(draft.update(cancel), Outcome::Cancel));
+    }
+
+    #[test]
+    fn attributes_help_toggle_preserves_draft_and_errors() {
+        let mut draft = State::new(&AttributeDefinitions::default());
+        let id = draft.rows[0].definition.id;
+        draft.update(Event::NameBlur(id));
+        draft.report_save_error("Existing save error".into());
+        let row = draft.rows[0].definition.clone();
+        let field_error = draft.rows[0].name_error.clone();
+        let dialog_error = draft.error.clone();
+        assert!(!draft.help_open);
+        for expected in [true, false] {
+            assert!(matches!(
+                draft.update(Event::Help(HelpEvent::Toggle)),
+                Outcome::None
+            ));
+            assert_eq!(draft.help_open, expected);
+        }
+        assert_eq!(draft.rows[0].definition, row);
+        assert_eq!(draft.rows[0].name_error, field_error);
+        assert_eq!(draft.error, dialog_error);
+    }
+
+    #[test]
+    fn attributes_help_keys_respect_nested_modal_precedence() {
+        use keyboard::{Key, Modifiers, key::Named};
+
+        for (child, initially_open) in [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let mut draft = State::new(&AttributeDefinitions::default());
+            if initially_open {
+                draft.update(Event::Help(HelpEvent::Open));
+            }
+            if child {
+                draft.update(Event::OpenTypeSettings(0));
+            } else {
+                draft.update(Event::Remove);
+            }
+            assert!(
+                draft
+                    .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                    .is_none()
+            );
+            assert!(matches!(
+                draft.update(Event::Help(HelpEvent::Open)),
+                Outcome::None
+            ));
+            assert_eq!(draft.help_open, initially_open);
+            let escape = draft
+                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                .unwrap();
+            assert!(matches!(draft.update(escape), Outcome::FocusName(0)));
+            assert_eq!(draft.help_open, initially_open);
+            if initially_open {
+                let dismiss = draft
+                    .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                    .unwrap();
+                assert!(matches!(draft.update(dismiss), Outcome::None));
+            }
+            assert!(!draft.help_open);
+            assert!(matches!(
+                draft.key_event(&Key::Named(Named::Escape), Modifiers::empty()),
+                Some(Event::Cancel)
+            ));
+        }
     }
 
     #[test]
