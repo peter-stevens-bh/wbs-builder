@@ -6,7 +6,7 @@ use iced::advanced::{
     widget::{Operation, Tree, tree},
 };
 use iced::widget::{Space, button, column, container, row, text};
-use iced::{Element, Event, Fill, Length, Point, Rectangle, Size, Theme, Vector, touch};
+use iced::{Element, Event, Fill, Length, Point, Rectangle, Size, Theme, Vector, keyboard, touch};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -317,6 +317,19 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
+        if self.open
+            && matches!(
+                event,
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                })
+            )
+        {
+            // Let the captured-Escape subscription dismiss help without blurring descendants.
+            shell.capture_event();
+            return;
+        }
         let position = match event {
             Event::Mouse(mouse::Event::ButtonPressed(_)) => cursor.position(),
             Event::Touch(touch::Event::FingerPressed { position, .. }) => Some(*position),

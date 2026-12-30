@@ -45,6 +45,9 @@ impl SettingsDialog {
 
     /// Converts an editor key event into the active child's dialog action.
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        if let Self::Text(_, editor) = self {
+            return editor.key_event(key, modifiers).map(Event::TextSettings);
+        }
         if let Self::Emoticon(_, editor) = self {
             return editor
                 .key_event(key, modifiers)
@@ -57,7 +60,7 @@ impl SettingsDialog {
         };
         Some(match self {
             Self::Closed => return None,
-            Self::Text(..) => Event::TextSettings(text_settings::Event::Dialog(action)),
+            Self::Text(..) => unreachable!("Text keys are handled above"),
             Self::Integer(..) => Event::IntegerSettings(integer_settings::Event::Dialog(action)),
             Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
             Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
@@ -190,6 +193,105 @@ mod tests {
     use crate::ui::components::stdwidget_attribute_editor::{DefinitionsEditor, Outcome, State};
     use crate::ui::number_locale::NumberLocale;
     use iced::keyboard::{Key, Modifiers, key::Named};
+
+    #[test]
+    fn text_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {
+        // Arrange staged settings and an invalid, touched child draft.
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Summary").unwrap();
+        definitions.set_text_settings(0, Some(1), Some(8)).unwrap();
+        let original = definitions.clone();
+        let mut editor = State::new(&definitions);
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::TextSettings(text_settings::Event::Minimum(
+            "2".into(),
+        )));
+        editor.update(Event::TextSettings(text_settings::Event::Maximum(
+            "6".into(),
+        )));
+        editor.update(Event::TextSettings(text_settings::Event::Dialog(
+            DialogAction::Save,
+        )));
+        let staged = editor.rows[0].definition.clone();
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::TextSettings(text_settings::Event::Minimum(
+            "bad".into(),
+        )));
+        editor.update(Event::TextSettings(text_settings::Event::Blur(
+            text_settings::Field::Minimum,
+        )));
+        assert!(matches!(
+            editor.update(Event::TextSettings(text_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::None
+        ));
+
+        // Act: F1 opens, rather than toggles, and the first Escape only dismisses.
+        for _ in 0..2 {
+            let event = editor
+                .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                .expect("F1 must reach active Text Settings help");
+            assert!(matches!(&event, Event::TextSettings(_)));
+            assert!(matches!(editor.update(event), Outcome::None));
+        }
+        let escape = editor
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .expect("Escape must dismiss Text Settings help");
+        assert!(matches!(&escape, Event::TextSettings(_)));
+        assert!(matches!(editor.update(escape), Outcome::None));
+
+        // Assert: the dialog is still open, invalid input remains, and nothing was staged.
+        assert!(matches!(editor.active_settings, SettingsDialog::Text(0, _)));
+        assert_eq!(editor.rows[0].definition, staged);
+        assert_eq!(definitions, original);
+        assert!(matches!(
+            editor.update(Event::TextSettings(text_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::None
+        ));
+        editor.update(Event::TextSettings(text_settings::Event::Minimum(
+            "3".into(),
+        )));
+        assert!(matches!(
+            editor.update(Event::TextSettings(text_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::FocusName(0)
+        ));
+        assert_eq!(
+            editor.rows[0].definition.kind,
+            AttributeType::Text {
+                min_length: Some(3),
+                max_length: Some(6),
+            }
+        );
+        assert_eq!(definitions, original);
+    }
+
+    #[test]
+    fn text_help_is_closed_after_saving_or_cancelling_and_reopening() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Summary").unwrap();
+        let mut editor = State::new(&definitions);
+        for action in [DialogAction::Save, DialogAction::Cancel] {
+            editor.update(Event::OpenTypeSettings(0));
+            let open = editor
+                .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                .unwrap();
+            assert!(matches!(editor.update(open), Outcome::None));
+            assert!(matches!(
+                editor.update(Event::TextSettings(text_settings::Event::Dialog(action))),
+                Outcome::FocusName(0)
+            ));
+            editor.update(Event::OpenTypeSettings(0));
+            let escape = editor
+                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                .unwrap();
+            assert!(matches!(editor.update(escape), Outcome::FocusName(0)));
+        }
+    }
 
     #[test]
     fn keyboard_shortcuts_route_to_the_active_dialog() {

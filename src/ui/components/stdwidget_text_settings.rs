@@ -4,10 +4,12 @@
 //! draft. Save returns a complete updated definition; Cancel returns no value.
 
 use crate::model::{AttributeDefinition, AttributeType, TextSettingsDraft};
+use crate::ui::components::help_tooltip::{DialogHelp, HelpContent, HelpEvent};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::style::{DialogStyleExt, Style};
-use iced::widget::{column, text};
+use iced::keyboard::{self, Key, key::Named};
+use iced::widget::column;
 use iced::{Element, Task};
 
 pub(crate) const MINIMUM_INPUT_ID: &str = "text-settings-min";
@@ -19,6 +21,7 @@ pub(crate) enum Event {
     Minimum(String),
     Maximum(String),
     Blur(Field),
+    Help(HelpEvent),
     Dialog(DialogAction),
 }
 
@@ -46,6 +49,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: [bool; 2],
     field_errors: [Option<String>; 2],
+    help_open: bool,
 }
 
 /// Terminal or continuing result of handling a Text settings event.
@@ -106,6 +110,7 @@ impl State {
             error: None,
             touched: [false; 2],
             field_errors: Default::default(),
+            help_open: false,
         }
     }
 
@@ -134,6 +139,37 @@ impl State {
         }
     }
 
+    fn help_content() -> Option<HelpContent> {
+        Some(HelpContent::new(
+            "Help: Text Settings",
+            [
+                "Minimum and Maximum are optional non-negative whole numbers.",
+                "Lengths count Unicode scalar values.",
+                "Enter/Tab moves through fields; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        ))
+    }
+
+    /// Routes keyboard actions for the active Text settings dialog.
+    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        match key.as_ref() {
+            Key::Named(Named::F1) if Self::help_content().is_some() => {
+                Some(Event::Help(HelpEvent::Open))
+            }
+            Key::Named(Named::Escape) if self.help_open => Some(Event::Help(HelpEvent::Dismiss)),
+            Key::Named(Named::Escape) => Some(Event::Dialog(DialogAction::Cancel)),
+            Key::Named(Named::Enter) if modifiers.control() => {
+                Some(Event::Dialog(DialogAction::Save))
+            }
+            _ => stdwidget_dialog::navigation_direction(key, modifiers)
+                .map(|reverse| Event::Dialog(DialogAction::MoveFocus(reverse))),
+        }
+    }
+
     /// Applies a local field or dialog action.
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
@@ -142,6 +178,14 @@ impl State {
             Event::Blur(field) => {
                 self.touched[field.index()] = true;
                 self.refresh_field_errors();
+                return Outcome::None;
+            }
+            Event::Help(event) => {
+                match event {
+                    HelpEvent::Toggle => self.help_open = !self.help_open,
+                    HelpEvent::Open => self.help_open = true,
+                    HelpEvent::Dismiss => self.help_open = false,
+                }
                 return Outcome::None;
             }
             Event::Dialog(action) => return self.handle_action(action),
@@ -153,13 +197,7 @@ impl State {
 
     /// Builds the Text settings view.
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        column![text("Text settings").dialog_title()]
-            .dialog_help([
-                "Minimum and Maximum are optional non-negative whole numbers.",
-                "Lengths count Unicode scalar values.",
-                "Enter/Tab moves through fields; Ctrl+Enter saves; Escape cancels.",
-                "Save stages these settings; save Attributes to apply them.",
-            ])
+        let content = column![]
             .push(stdwidget_dialog::text_field(
                 "Minimum",
                 "",
@@ -179,13 +217,20 @@ impl State {
                 self.field_errors[Field::Maximum.index()].as_deref(),
             ))
             .spacing_field()
-            .dialog_error_message(self.error.as_deref())
-            .into_save_cancel_panel(
-                Self::SCOPE,
-                Style::DIALOG_SETTINGS_WIDTH,
-                Style::DIALOG_SETTINGS_HEIGHT,
-                Event::Dialog,
-            )
+            .dialog_error_message(self.error.as_deref());
+        stdwidget_dialog::panel_with_help(
+            Self::SCOPE,
+            Style::DIALOG_SETTINGS_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
+            "Text settings",
+            content,
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
+            Self::help_content()
+                .map(|content| DialogHelp::new(content, self.help_open, Event::Help)),
+        )
     }
 }
 
@@ -197,6 +242,80 @@ pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_content_is_supplied_and_initially_closed() {
+        let state = State::new_draft(TextSettingsDraft::default());
+        let content = State::help_content().expect("Text settings provide help");
+        assert_eq!(content.accessible_name, "Help: Text Settings");
+        assert_eq!(
+            content.lines,
+            [
+                "Minimum and Maximum are optional non-negative whole numbers.",
+                "Lengths count Unicode scalar values.",
+                "Enter/Tab moves through fields; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ]
+        );
+        assert!(!state.help_open);
+    }
+
+    #[test]
+    fn help_events_preserve_invalid_draft_and_validation() {
+        let mut state = State::new_draft(TextSettingsDraft {
+            min: "bad".into(),
+            max: "6".into(),
+        });
+        state.update(Event::Blur(Field::Minimum));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
+        let error = state.error.clone();
+        let touched = state.touched;
+        let field_errors = state.field_errors.clone();
+        for (event, open) in [
+            (HelpEvent::Toggle, true),
+            (HelpEvent::Toggle, false),
+            (HelpEvent::Open, true),
+            (HelpEvent::Dismiss, false),
+        ] {
+            assert!(matches!(state.update(Event::Help(event)), Outcome::None));
+            assert_eq!(state.help_open, open);
+            assert_eq!(state.draft.min, "bad");
+            assert_eq!(state.draft.max, "6");
+            assert_eq!(state.error, error);
+            assert_eq!(state.touched, touched);
+            assert_eq!(state.field_errors, field_errors);
+        }
+        state.update(Event::Minimum("3".into()));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::Save(_)
+        ));
+    }
+
+    #[test]
+    fn f1_opens_idempotently_and_escape_dismisses_before_cancel() {
+        let mut state = State::new_draft(TextSettingsDraft::default());
+        let modifiers = keyboard::Modifiers::empty();
+        for _ in 0..2 {
+            let event = state.key_event(&Key::Named(Named::F1), modifiers).unwrap();
+            assert!(matches!(event, Event::Help(HelpEvent::Open)));
+            assert!(matches!(state.update(event), Outcome::None));
+            assert!(state.help_open);
+        }
+        let event = state
+            .key_event(&Key::Named(Named::Escape), modifiers)
+            .unwrap();
+        assert!(matches!(event, Event::Help(HelpEvent::Dismiss)));
+        assert!(matches!(state.update(event), Outcome::None));
+        assert!(!state.help_open);
+        let event = state
+            .key_event(&Key::Named(Named::Escape), modifiers)
+            .unwrap();
+        assert!(matches!(state.update(event), Outcome::Cancel));
+    }
 
     #[test]
     fn invalid_drafts_are_revalidated_without_losing_input() {

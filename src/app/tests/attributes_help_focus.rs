@@ -1,8 +1,10 @@
 //! Behavioral regressions for the D021 help trigger and Definitions focus tasks.
 
 use super::*;
+use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_attribute_editor::{self as definitions, Event as Definition};
 use crate::ui::components::stdwidget_dialog::{self as dialog, DialogHelp, HelpContent, HelpEvent};
+use crate::ui::components::stdwidget_text_settings as text_settings;
 use iced::advanced::{
     clipboard,
     widget::{Operation, operation},
@@ -306,5 +308,185 @@ fn attributes_help_focus_opening_preserves_focus_stops_and_dialog_cycle() {
     assert!(
         app.workspace.shell.attributes_open,
         "help remained open throughout navigation"
+    );
+}
+
+// Use the actual Text field and shared panel with the headless renderer.
+fn text_panel(open: bool) -> Element<'static, Definition, Theme, ()> {
+    let field = dialog::text_field(
+        "Minimum",
+        "",
+        "bad",
+        text_settings::MINIMUM_INPUT_ID,
+        |value| Definition::TextSettings(text_settings::Event::Minimum(value)),
+        Definition::TextSettings(text_settings::Event::Blur(text_settings::Field::Minimum)),
+        None,
+    );
+    dialog::panel_with_help(
+        "text-settings-dialog",
+        480.0,
+        520.0,
+        "Text settings",
+        column![field],
+        dialog::save_cancel(Definition::Save, Definition::Cancel),
+        Some(DialogHelp::new(
+            HelpContent::new("Help: Text Settings", vec!["Guidance".into()]),
+            open,
+            |event| Definition::TextSettings(text_settings::Event::Help(event)),
+        )),
+    )
+}
+
+fn text_settings_open(help: bool) -> (App, Ui) {
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let task = app.update(definition_message(Definition::OpenTypeSettings(0)));
+    let _ = app.update(definition_message(Definition::TextSettings(
+        text_settings::Event::Minimum("bad".into()),
+    )));
+    if help {
+        let _ = app.handle_key(
+            keyboard::Key::Named(Named::F1),
+            keyboard::Modifiers::empty(),
+        );
+    }
+    let mut ui = mount(text_panel(help), Cache::new());
+    assert!(run(task, &mut app, &mut ui).is_empty());
+    let mut op = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut op));
+    assert!(matches!(
+        op.finish(),
+        operation::Outcome::Some(id) if id == iced::widget::Id::new(text_settings::MINIMUM_INPUT_ID)
+    ));
+    (app, ui)
+}
+
+fn escape_event() -> iced::Event {
+    let key = keyboard::Key::Named(Named::Escape);
+    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: Physical::Code(Code::Escape),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    })
+}
+
+#[test]
+fn text_help_escape_captures_before_focused_input_blurs() {
+    // An untouched invalid Text draft must not be validated when help closes.
+    let (_app, mut ui) = text_settings_open(true);
+    let (messages, status) = press(&mut ui, Named::Escape, Code::Escape);
+    assert_eq!(status, iced::event::Status::Captured);
+    assert!(
+        messages.is_empty(),
+        "unexpected local messages: {messages:?}"
+    );
+    let mut op = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut op));
+    assert!(matches!(
+        op.finish(),
+        operation::Outcome::Some(id) if id == iced::widget::Id::new(text_settings::MINIMUM_INPUT_ID)
+    ));
+}
+
+#[test]
+fn attributes_help_escape_does_not_blur_or_validate_name() {
+    // The same overlay protects an invalid, focused Definitions Name.
+    let (mut app, ui) = open(true);
+    let id = app.workspace.project.definitions.as_slice()[0].id;
+    let _ = app.update(definition_message(Definition::Name(0, String::new())));
+    let _ = app.handle_key(
+        keyboard::Key::Named(Named::F1),
+        keyboard::Modifiers::empty(),
+    );
+    let mut ui = mount(
+        panel(true, "", Some(Definition::NameBlur(id))),
+        ui.into_cache(),
+    );
+    assert_name_focused(&mut ui);
+
+    let (messages, status) = press(&mut ui, Named::Escape, Code::Escape);
+    for message in &messages {
+        let _ = app.update(definition_message(message.clone()));
+    }
+    assert_eq!(status, iced::event::Status::Captured);
+    assert!(
+        messages.is_empty(),
+        "unexpected local messages: {messages:?}"
+    );
+    assert_eq!(
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .name_error(0),
+        None
+    );
+    assert_name_focused(&mut ui);
+}
+
+#[test]
+fn text_help_closed_escape_still_blurs_and_cancels_child() {
+    // With no help, the input retains its existing Escape and blur behavior.
+    let (mut app, mut ui) = text_settings_open(false);
+    let (messages, status) = press(&mut ui, Named::Escape, Code::Escape);
+    assert_eq!(status, iced::event::Status::Captured);
+    assert!(matches!(
+        messages.as_slice(),
+        [Definition::TextSettings(text_settings::Event::Blur(
+            text_settings::Field::Minimum
+        ))]
+    ));
+    let message = forward_editor_escape(escape_event(), status, window::Id::unique()).unwrap();
+    let task = app.update(message);
+    assert!(task.units() > 0, "cancelling the child restores focus");
+    assert!(app.workspace.shell.attributes_open);
+    let draft = app.workspace.definitions_draft.as_ref().unwrap();
+    assert!(matches!(
+        draft.key_event(
+            &keyboard::Key::Named(Named::Escape),
+            keyboard::Modifiers::empty()
+        ),
+        Some(Definition::Cancel)
+    ));
+}
+
+#[test]
+fn captured_text_help_escape_reaches_active_child_once() {
+    // A single forwarded captured Escape must dismiss help, not cancel the child.
+    let (mut app, _ui) = text_settings_open(true);
+    let draft = app.workspace.definitions_draft.as_ref().unwrap();
+    assert!(matches!(
+        draft.key_event(
+            &keyboard::Key::Named(Named::Escape),
+            keyboard::Modifiers::empty()
+        ),
+        Some(Definition::TextSettings(text_settings::Event::Help(
+            HelpEvent::Dismiss
+        )))
+    ));
+    let message = forward_editor_escape(
+        escape_event(),
+        iced::event::Status::Captured,
+        window::Id::unique(),
+    )
+    .expect("captured Escape must be forwarded");
+    let _ = app.update(message);
+    assert!(app.workspace.shell.attributes_open);
+    let draft = app.workspace.definitions_draft.as_ref().unwrap();
+    assert!(
+        matches!(
+            draft.key_event(
+                &keyboard::Key::Named(Named::Escape),
+                keyboard::Modifiers::empty()
+            ),
+            Some(Definition::TextSettings(text_settings::Event::Dialog(
+                dialog::DialogAction::Cancel
+            )))
+        ),
+        "help must be dismissed exactly once while the child remains active"
     );
 }

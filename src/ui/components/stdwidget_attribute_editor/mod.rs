@@ -2273,6 +2273,8 @@ mod tests {
                 draft.update(Event::Help(HelpEvent::Open));
             }
             if child {
+                // Yes/No remains help-free even after Text gains its own help.
+                draft.update(Event::Kind(0, AttributeType::YesNo));
                 draft.update(Event::OpenTypeSettings(0));
             } else {
                 draft.update(Event::Remove);
