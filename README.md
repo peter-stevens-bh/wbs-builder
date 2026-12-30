@@ -25,6 +25,25 @@ cargo install trunk --version 0.22.2 --locked
 
 Run all following commands from the repository root.
 
+## Shared agents and skills
+
+The `.github` directory is a Git submodule of
+[skills-and-agents](https://github.com/peter-stevens-bh/skills-and-agents).
+Initialize it after cloning:
+
+```powershell
+git submodule update --init --recursive
+```
+
+Alternatively, clone this project with `git clone --recurse-submodules`.
+Each project commit pins a specific shared-configuration commit. Commit and push
+changes inside `.github` first, then commit the updated submodule pointer here.
+Use `git submodule update --init --recursive` after switching project revisions;
+preserve any uncommitted submodule changes before updating it.
+
+Project-specific `.specify` scripts and templates remain dependencies of this
+project; moving agents and skills does not restore missing Spec Kit scripts.
+
 ## Run Locally
 
 ```powershell
