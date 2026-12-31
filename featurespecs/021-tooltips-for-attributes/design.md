@@ -24,7 +24,9 @@ placement and clipping requirements.
   removal confirmation has its own panel. `State::key_event` routes to an
   active settings child first and returns even if it did not handle the key.
   `SettingsDialog` maps typed child views and updates and currently translates
-  most keys centrally; Emoticon handles its picker keys itself.
+  most keys centrally; Emoticon handles its picker keys itself. The approved
+  Text pilot wraps its typed events in an opening-identified trait-object
+  adapter; all other settings kinds retain the existing typed enum route.
 - `App::subscription` forwards ignored events, captured editor Escape and
   selected captured definitions keys. `WorkspaceState::handle_key` confines
   definitions keys to the Attributes modal. The existing text input can

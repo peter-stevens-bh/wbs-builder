@@ -6,18 +6,153 @@ use super::{
 };
 use iced::Task;
 use iced::keyboard::{self, Key};
+use std::any::Any;
+use std::fmt;
+use std::sync::Arc;
 use stdwidget_dialog::DialogAction;
 use stdwidget_dialog::DialogOutcome;
+
+/// Identity is shared with emitted messages so an old opening cannot be
+/// confused with a later one, even when both edit the same row.
+type Opening = Arc<()>;
+
+#[derive(Clone)]
+pub(crate) struct SettingsMessage {
+    opening: Opening,
+    payload: Arc<dyn Any + Send + Sync>,
+    payload_name: &'static str,
+}
+
+impl SettingsMessage {
+    fn new<T: Any + Send + Sync>(opening: Opening, payload: T) -> Self {
+        Self {
+            opening,
+            payload: Arc::new(payload),
+            payload_name: std::any::type_name::<T>(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn text_event(&self) -> Option<&text_settings::Event> {
+        self.payload.downcast_ref()
+    }
+}
+
+impl fmt::Debug for SettingsMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingsMessage")
+            .field("opening", &Arc::as_ptr(&self.opening))
+            .field("payload_type", &self.payload_name)
+            .finish()
+    }
+}
+
+/// Fixed compile-time adapter boundary; only Text uses it in this pilot.
+pub(super) trait SettingsAdapter: fmt::Debug {
+    fn clone_box(&self) -> Box<dyn SettingsAdapter>;
+    fn view(&self) -> iced::Element<'static, Event>;
+    fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event>;
+    fn move_focus(&self, reverse: bool) -> Task<Event>;
+    fn update(
+        &mut self,
+        message: SettingsMessage,
+    ) -> Option<DialogOutcome<crate::model::AttributeDefinition>>;
+    fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition>;
+    #[cfg(test)]
+    fn update_text_event(
+        &mut self,
+        event: text_settings::Event,
+    ) -> DialogOutcome<crate::model::AttributeDefinition>;
+}
+
+impl Clone for Box<dyn SettingsAdapter> {
+    fn clone(&self) -> Self {
+        self.clone_box()
+    }
+}
+
+#[derive(Debug, Clone)]
+struct TextAdapter {
+    opening: Opening,
+    state: text_settings::State,
+}
+
+impl TextAdapter {
+    fn new(definition: crate::model::AttributeDefinition) -> Self {
+        Self {
+            opening: Arc::new(()),
+            state: text_settings::State::new(definition),
+        }
+    }
+}
+
+impl SettingsAdapter for TextAdapter {
+    fn clone_box(&self) -> Box<dyn SettingsAdapter> {
+        Box::new(self.clone())
+    }
+
+    fn view(&self) -> iced::Element<'static, Event> {
+        let opening = self.opening.clone();
+        self.state
+            .view()
+            .map(move |event| Event::Settings(SettingsMessage::new(opening.clone(), event)))
+    }
+
+    fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        self.state
+            .key_event(key, modifiers)
+            .map(|event| Event::Settings(SettingsMessage::new(self.opening.clone(), event)))
+    }
+
+    fn move_focus(&self, reverse: bool) -> Task<Event> {
+        let opening = self.opening.clone();
+        text_settings::move_focus(reverse)
+            .map(move |event| Event::Settings(SettingsMessage::new(opening.clone(), event)))
+    }
+
+    fn update(
+        &mut self,
+        message: SettingsMessage,
+    ) -> Option<DialogOutcome<crate::model::AttributeDefinition>> {
+        if !Arc::ptr_eq(&self.opening, &message.opening) {
+            eprintln!("Ignoring stale Text settings event from a closed or replaced dialog.");
+            return None;
+        }
+        let Some(event) = message.payload.downcast_ref::<text_settings::Event>() else {
+            eprintln!(
+                "Ignoring invalid Text settings event payload: expected {}, received {}.",
+                std::any::type_name::<text_settings::Event>(),
+                message.payload_name
+            );
+            return None;
+        };
+        Some(self.state.update(event.clone()))
+    }
+
+    fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition> {
+        self.state
+            .update(text_settings::Event::Dialog(DialogAction::Cancel))
+    }
+
+    #[cfg(test)]
+    fn update_text_event(
+        &mut self,
+        event: text_settings::Event,
+    ) -> DialogOutcome<crate::model::AttributeDefinition> {
+        self.update(SettingsMessage::new(self.opening.clone(), event))
+            .expect("a fresh Text event must match its active adapter")
+    }
+}
 
 #[derive(Debug, Clone)]
 /// Active child settings component for one attribute definition row.
 ///
-/// This enum is the adapter between the editor's parent [`Event`] and the seven
-/// typed settings components. Every successful child update returns the same
+/// Text uses a trait-object adapter; other settings retain typed enum routing.
+/// Every successful child update returns the same
 /// normalized result type: a complete [`crate::model::AttributeDefinition`].
 pub(super) enum SettingsDialog {
     Closed,
-    Text(usize, text_settings::State),
+    Text(usize, Box<dyn SettingsAdapter>),
     Integer(usize, integer_settings::State),
     Boolean(usize, boolean_settings::State),
     Choice(usize, choice_settings::State),
@@ -28,10 +163,14 @@ pub(super) enum SettingsDialog {
 }
 
 impl SettingsDialog {
+    pub(super) fn text(index: usize, definition: crate::model::AttributeDefinition) -> Self {
+        Self::Text(index, Box::new(TextAdapter::new(definition)))
+    }
+
     /// Builds the active child view and maps its local event into the parent.
     pub(super) fn view(&self) -> Option<iced::Element<'static, Event>> {
         match self {
-            Self::Text(_, editor) => Some(editor.view().map(Event::TextSettings)),
+            Self::Text(_, editor) => Some(editor.view()),
             Self::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
             Self::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
             Self::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
@@ -48,7 +187,7 @@ impl SettingsDialog {
         let action = stdwidget_dialog::dialog_key_action(key, modifiers);
         match self {
             Self::Closed => None,
-            Self::Text(_, editor) => editor.key_event(key, modifiers).map(Event::TextSettings),
+            Self::Text(_, editor) => editor.key_event(key, modifiers),
             Self::Integer(_, editor) => {
                 editor.key_event(key, modifiers).map(Event::IntegerSettings)
             }
@@ -79,7 +218,7 @@ impl SettingsDialog {
     /// Moves focus within the active child's scope.
     pub(super) fn move_focus(&self, reverse: bool) -> Task<Event> {
         match self {
-            Self::Text(..) => text_settings::move_focus(reverse).map(Event::TextSettings),
+            Self::Text(_, editor) => editor.move_focus(reverse),
             Self::Integer(..) => integer_settings::move_focus(reverse).map(Event::IntegerSettings),
             Self::Boolean(..) => boolean_settings::move_focus(reverse).map(Event::BooleanSettings),
             Self::Choice(..) => choice_settings::move_focus(reverse).map(Event::ChoiceSettings),
@@ -103,12 +242,14 @@ impl SettingsDialog {
     ) -> Option<(usize, DialogOutcome<crate::model::AttributeDefinition>)> {
         match self {
             Self::Text(index, editor) => {
-                let event = match event {
-                    Event::TextSettings(event) => event,
-                    Event::Cancel => text_settings::Event::Dialog(DialogAction::Cancel),
+                let outcome = match event {
+                    Event::Settings(message) => editor.update(message)?,
+                    #[cfg(test)]
+                    Event::TextSettings(event) => editor.update_text_event(event),
+                    Event::Cancel => editor.cancel(),
                     _ => return None,
                 };
-                Some((*index, editor.update(event)))
+                Some((*index, outcome))
             }
             Self::Integer(index, editor) => {
                 let event = match event {
@@ -760,13 +901,13 @@ mod tests {
             let event = editor
                 .key_event(&Key::Named(Named::F1), Modifiers::empty())
                 .expect("F1 must reach active Text Settings help");
-            assert!(matches!(&event, Event::TextSettings(_)));
+            assert!(matches!(&event, Event::Settings(_)));
             assert!(matches!(editor.update(event), Outcome::None));
         }
         let escape = editor
             .key_event(&Key::Named(Named::Escape), Modifiers::empty())
             .expect("Escape must dismiss Text Settings help");
-        assert!(matches!(&escape, Event::TextSettings(_)));
+        assert!(matches!(&escape, Event::Settings(_)));
         assert!(matches!(editor.update(escape), Outcome::None));
 
         // Assert: the dialog is still open, invalid input remains, and nothing was staged.
@@ -796,6 +937,204 @@ mod tests {
             }
         );
         assert_eq!(definitions, original);
+    }
+
+    #[test]
+    fn text_settings_stale_save_cannot_stage_a_reopened_dialog() {
+        // Arrange: retain a mapped Save from the first opening of this same row.
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Summary").unwrap();
+        definitions.set_text_settings(0, Some(1), Some(8)).unwrap();
+        let original = definitions.clone();
+        let mut editor = State::new(&definitions);
+        editor.update(Event::OpenTypeSettings(0));
+        let stale_save = editor
+            .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+            .expect("the first Text opening must map Ctrl+Enter to Save");
+        assert!(matches!(
+            editor.update(Event::Cancel),
+            Outcome::FocusName(0)
+        ));
+        editor.update(Event::OpenTypeSettings(0));
+        assert!(matches!(
+            editor.update(Event::TextSettings(text_settings::Event::Minimum(
+                "3".into()
+            ))),
+            Outcome::None
+        ));
+        let unstaged = editor.rows[0].definition.clone();
+        let fresh_save = editor
+            .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+            .expect("the reopened Text dialog must map its own Save");
+
+        // Act: a delayed event from the cancelled opening reaches the new one.
+        let outcome = editor.update(stale_save);
+
+        // Assert: ignore the stale Save without staging or closing the new draft.
+        assert!(
+            matches!(outcome, Outcome::None),
+            "a Save from an earlier Text opening must be ignored"
+        );
+        assert_eq!(editor.rows[0].definition, unstaged);
+        assert_eq!(definitions, original);
+        assert!(matches!(editor.update(fresh_save), Outcome::FocusName(0)));
+        let mut expected = unstaged;
+        expected.kind = AttributeType::Text {
+            min_length: Some(3),
+            max_length: Some(8),
+        };
+        assert_eq!(editor.rows[0].definition, expected);
+        assert_eq!(definitions, original);
+    }
+
+    #[test]
+    fn text_adapter_rejects_mismatched_openings_and_payloads() {
+        let definition = crate::model::AttributeDefinition::text("Summary".into());
+        let mut adapter = TextAdapter::new(definition.clone());
+        let old_opening = Arc::new(());
+        let active_opening = adapter.opening.clone();
+        let wrong_payload = || integer_settings::Event::Minimum("99".into());
+
+        assert!(
+            adapter
+                .update(SettingsMessage::new(
+                    old_opening.clone(),
+                    text_settings::Event::Minimum("99".into())
+                ))
+                .is_none()
+        );
+        assert!(
+            adapter
+                .update(SettingsMessage::new(active_opening, wrong_payload()))
+                .is_none()
+        );
+        assert!(
+            adapter
+                .update(SettingsMessage::new(old_opening, wrong_payload()))
+                .is_none()
+        );
+
+        let save = adapter
+            .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+            .unwrap();
+        let Event::Settings(save) = save else {
+            panic!("Text key routing must use the erased envelope");
+        };
+        let Some(DialogOutcome::Save(saved)) = adapter.update(save.clone()) else {
+            panic!("fresh, cloned envelope must save");
+        };
+        assert_eq!(saved, definition);
+    }
+
+    #[test]
+    fn stale_text_navigation_cannot_move_focus_in_reopened_dialog() {
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Summary").unwrap();
+        let mut editor = State::new(&definitions);
+        editor.update(Event::OpenTypeSettings(0));
+        let stale = editor
+            .key_event(&Key::Named(Named::Tab), Modifiers::empty())
+            .unwrap();
+        editor.update(Event::Cancel);
+        editor.update(Event::OpenTypeSettings(0));
+        assert!(matches!(editor.update(stale), Outcome::None));
+        let fresh = editor
+            .key_event(&Key::Named(Named::Tab), Modifiers::empty())
+            .unwrap();
+        assert!(matches!(
+            editor.update(fresh),
+            Outcome::MoveSettingsFocus(false)
+        ));
+    }
+
+    #[test]
+    fn text_focus_task_maps_child_blur_with_opening_identity() {
+        use iced::advanced::widget::{Operation, operation};
+        use iced::futures::StreamExt;
+        use iced::widget::column;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+
+        let definition = crate::model::AttributeDefinition::text("Summary".into());
+        let mut adapter = TextAdapter::new(definition);
+        adapter
+            .state
+            .update(text_settings::Event::Minimum("bad".into()));
+        let field = stdwidget_dialog::text_field(
+            "Minimum",
+            "",
+            "bad",
+            text_settings::MINIMUM_INPUT_ID,
+            text_settings::Event::Minimum,
+            text_settings::Event::Blur(text_settings::Field::Minimum),
+            None,
+        );
+        let second = stdwidget_dialog::text_field(
+            "Maximum",
+            "",
+            "",
+            "test-text-maximum",
+            text_settings::Event::Maximum,
+            text_settings::Event::Blur(text_settings::Field::Maximum),
+            None,
+        );
+        let content: iced::Element<'static, text_settings::Event, iced::Theme, ()> =
+            stdwidget_dialog::panel(
+                "text-settings-dialog",
+                480.0,
+                520.0,
+                column![field, second],
+                column![],
+            );
+        let opening = adapter.opening.clone();
+        let content =
+            content.map(move |event| Event::Settings(SettingsMessage::new(opening.clone(), event)));
+        let mut ui = UserInterface::build(
+            content,
+            iced::Size::new(1000.0, 1000.0),
+            Cache::new(),
+            &mut (),
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut run = |task: Task<Event>| {
+            let mut messages = Vec::new();
+            if let Some(mut stream) = iced_runtime::task::into_stream(task) {
+                while let Some(action) = runtime.block_on(stream.next()) {
+                    match action {
+                        iced_runtime::Action::Widget(mut op) => loop {
+                            ui.operate(&(), op.as_mut());
+                            match op.finish() {
+                                operation::Outcome::Chain(next) => op = next,
+                                operation::Outcome::None | operation::Outcome::Some(()) => break,
+                            }
+                        },
+                        iced_runtime::Action::Output(event) => messages.push(event),
+                        other => panic!("unexpected task action: {other:?}"),
+                    }
+                }
+            }
+            messages
+        };
+        assert!(
+            run(iced::widget::operation::focus(
+                text_settings::MINIMUM_INPUT_ID
+            ))
+            .is_empty()
+        );
+        let messages = run(adapter.move_focus(false));
+        let [Event::Settings(message)] = messages.as_slice() else {
+            panic!("expected one mapped Text blur: {messages:?}");
+        };
+        assert!(Arc::ptr_eq(&message.opening, &adapter.opening));
+        assert!(matches!(
+            message.payload.downcast_ref::<text_settings::Event>(),
+            Some(text_settings::Event::Blur(text_settings::Field::Minimum))
+        ));
+        assert!(matches!(
+            adapter.update(message.clone()),
+            Some(DialogOutcome::None)
+        ));
     }
 
     #[test]

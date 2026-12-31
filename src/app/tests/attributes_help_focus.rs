@@ -466,9 +466,8 @@ fn captured_text_help_escape_reaches_active_child_once() {
             &keyboard::Key::Named(Named::Escape),
             keyboard::Modifiers::empty()
         ),
-        Some(Definition::TextSettings(text_settings::Event::Help(
-            HelpEvent::Dismiss
-        )))
+        Some(Definition::Settings(message))
+            if matches!(message.text_event(), Some(text_settings::Event::Help(HelpEvent::Dismiss)))
     ));
     let message = forward_editor_escape(
         escape_event(),
@@ -485,9 +484,11 @@ fn captured_text_help_escape_reaches_active_child_once() {
                 &keyboard::Key::Named(Named::Escape),
                 keyboard::Modifiers::empty()
             ),
-            Some(Definition::TextSettings(text_settings::Event::Dialog(
-                dialog::DialogAction::Cancel
-            )))
+            Some(Definition::Settings(message))
+                if matches!(
+                    message.text_event(),
+                    Some(text_settings::Event::Dialog(dialog::DialogAction::Cancel))
+                )
         ),
         "help must be dismissed exactly once while the child remains active"
     );

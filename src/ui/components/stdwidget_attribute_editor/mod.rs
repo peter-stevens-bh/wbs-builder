@@ -88,6 +88,8 @@ pub(crate) enum Event {
     OpenTypeSettings(usize),
     MoveFocus(bool),
     Help(HelpEvent),
+    Settings(settings_dialog::SettingsMessage),
+    #[cfg(test)]
     TextSettings(text_settings::Event),
     IntegerSettings(integer_settings::Event),
     BooleanSettings(boolean_settings::Event),
@@ -505,8 +507,7 @@ impl State {
                 date_settings::FORMAT_INPUT_ID
             }
             AttributeType::Text { .. } => {
-                self.active_settings =
-                    SettingsDialog::Text(index, text_settings::State::new(row.definition.clone()));
+                self.active_settings = SettingsDialog::text(index, row.definition.clone());
                 text_settings::MINIMUM_INPUT_ID
             }
             AttributeType::Emoticon { .. } => {
@@ -636,12 +637,17 @@ impl DefinitionsEditor for State {
     }
 
     fn update(&mut self, event: Event) -> Outcome {
+        #[cfg(test)]
+        let legacy_text_event = matches!(event, Event::TextSettings(_));
+        #[cfg(not(test))]
+        let legacy_text_event = false;
         if !matches!(self.active_settings, SettingsDialog::Closed)
+            && !legacy_text_event
             && !matches!(
                 event,
                 Event::NameBlur(_)
                     | Event::Cancel
-                    | Event::TextSettings(_)
+                    | Event::Settings(_)
                     | Event::DateSettings(_)
                     | Event::IntegerSettings(_)
                     | Event::BooleanSettings(_)
@@ -675,7 +681,9 @@ impl DefinitionsEditor for State {
                 Outcome::None
             }
             Event::NameBlur(key) => self.update_name_blur_handler(key),
-            event @ (Event::TextSettings(_)
+            #[cfg(test)]
+            event @ Event::TextSettings(_) => self.update_settings_handler(event),
+            event @ (Event::Settings(_)
             | Event::DateSettings(_)
             | Event::IntegerSettings(_)
             | Event::BooleanSettings(_)
