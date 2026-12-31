@@ -1109,6 +1109,208 @@ mod tests {
     }
 
     #[test]
+    fn help_popover_blocks_clicks_on_underlying_button() {
+        for same_batch in [true, false] {
+            for (touch, cursor_available) in [(false, true), (true, true), (true, false)] {
+                let messages = popover_button_click(false, same_batch, touch, cursor_available);
+                assert!(messages.is_empty(), "{messages:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn help_popover_preserves_nested_overlay_target_priority() {
+        for same_batch in [true, false] {
+            for touch in [false, true] {
+                assert_eq!(
+                    popover_button_click(true, same_batch, touch, true),
+                    ["target"]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn help_popover_delegates_nested_touch_without_mouse_cursor() {
+        // Iced's button requires a cursor even for touch. Delegation must preserve
+        // its normal Ignored result, not substitute a cursor or capture the event.
+        for same_batch in [true, false] {
+            let messages = popover_button_click(true, same_batch, true, false);
+            assert!(messages.is_empty(), "{messages:?}");
+        }
+    }
+
+    fn popover_button_click(
+        nested_target: bool,
+        same_batch: bool,
+        touch: bool,
+        cursor_available: bool,
+    ) -> Vec<&'static str> {
+        use iced::advanced::clipboard;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+
+        // Arrange a real button under a multi-line popover.
+        let make_dialog = || {
+            let target = button(text("Target"))
+                .width(400)
+                .height(120)
+                .on_press("target");
+            let target: Element<'_, &'static str, Theme, ()> = if nested_target {
+                iced::widget::float(iced::widget::float(target).scale(1.01))
+                    .scale(1.01)
+                    .into()
+            } else {
+                target.into()
+            };
+            panel_with_help(
+                "help-overlap-test",
+                480.0,
+                520.0,
+                "Settings",
+                target,
+                save_cancel("save", "cancel"),
+                Some(DialogHelp::new(
+                    HelpContent::new("Help", vec!["Guidance".into(); 8]),
+                    true,
+                    |event| match event {
+                        HelpEvent::Toggle => "toggle",
+                        HelpEvent::Open => "open",
+                        HelpEvent::Dismiss => "dismiss",
+                    },
+                )),
+            )
+        };
+        let mut dialog = make_dialog();
+        let mut tree = Tree::new(&dialog);
+        let node = dialog.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+        );
+        let mut layers = Layout::new(&node).children();
+        let base = layers.next().unwrap();
+        let layer = layers.next().unwrap();
+        let popover = layer
+            .children()
+            .next()
+            .unwrap()
+            .children()
+            .nth(1)
+            .unwrap()
+            .bounds()
+            .intersection(&layer.bounds())
+            .expect("visible popover");
+        fn target_bounds(layout: Layout<'_>) -> Option<Rectangle> {
+            let bounds = layout.bounds();
+            if (bounds.width - 400.0).abs() < 0.1 && (bounds.height - 120.0).abs() < 0.1 {
+                return Some(bounds);
+            }
+            layout.children().find_map(target_bounds)
+        }
+        let target = target_bounds(base).expect("underlying button layout");
+        let overlap = popover.intersection(&target).expect("button under popover");
+        let point = Point::new(overlap.center_x(), overlap.center_y());
+        assert!(popover.contains(point) && target.contains(point));
+
+        // Prove a real descendant overlay reports a hit at the obscured point.
+        {
+            let mut overlay = dialog
+                .as_widget_mut()
+                .overlay(
+                    &mut tree,
+                    Layout::new(&node),
+                    &(),
+                    &Rectangle::with_size(Size::new(1000.0, 1000.0)),
+                    iced::Vector::ZERO,
+                )
+                .expect("help observer overlay");
+            let overlay_node = overlay
+                .as_overlay_mut()
+                .layout(&(), Size::new(1000.0, 1000.0));
+            assert_eq!(
+                overlay.as_overlay().mouse_interaction(
+                    Layout::new(&overlay_node),
+                    mouse::Cursor::Available(point),
+                    &(),
+                ),
+                if nested_target {
+                    mouse::Interaction::Pointer
+                } else {
+                    mouse::Interaction::None
+                }
+            );
+        }
+
+        // Act with a complete click at the measured overlapping point.
+        let mut renderer = ();
+        let mut ui = UserInterface::build(
+            dialog,
+            Size::new(1000.0, 1000.0),
+            Cache::new(),
+            &mut renderer,
+        );
+        let mut messages = Vec::new();
+        let events = if touch {
+            [
+                Event::Touch(iced::touch::Event::FingerPressed {
+                    id: iced::touch::Finger(0),
+                    position: point,
+                }),
+                Event::Touch(iced::touch::Event::FingerLifted {
+                    id: iced::touch::Finger(0),
+                    position: point,
+                }),
+            ]
+        } else {
+            [
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]
+        };
+        let cursor = if cursor_available {
+            mouse::Cursor::Available(point)
+        } else {
+            mouse::Cursor::Unavailable
+        };
+        let batches = if same_batch {
+            vec![events.as_slice()]
+        } else {
+            vec![&events[..1], &events[1..]]
+        };
+        for (index, batch) in batches.into_iter().enumerate() {
+            if index > 0 {
+                let cache = ui.into_cache();
+                ui = UserInterface::build(
+                    make_dialog(),
+                    Size::new(1000.0, 1000.0),
+                    cache,
+                    &mut renderer,
+                );
+            }
+            let (_, statuses) = ui.update(
+                batch,
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            assert!(
+                statuses.iter().all(|status| *status
+                    == if nested_target && !cursor_available {
+                        iced::event::Status::Ignored
+                    } else {
+                        iced::event::Status::Captured
+                    }),
+                "nested={nested_target}, same_batch={same_batch}, touch={touch}, cursor_available={cursor_available}: {statuses:?}"
+            );
+        }
+
+        // Neither shielding nor descendant hit priority should dismiss help.
+        assert!(!messages.contains(&"dismiss"), "{messages:?}");
+        messages
+    }
+
+    #[test]
     fn help_panel_observes_pointer_without_capturing_and_ignores_help_body() {
         use iced::advanced::clipboard;
         use iced::{event, touch};

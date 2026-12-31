@@ -331,16 +331,44 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
             return;
         }
         let position = match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_)) => cursor.position(),
-            Event::Touch(touch::Event::FingerPressed { position, .. }) => Some(*position),
+            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_)) => {
+                cursor.position()
+            }
+            Event::Touch(
+                touch::Event::FingerPressed { position, .. }
+                | touch::Event::FingerLifted { position, .. }
+                | touch::Event::FingerLost { position, .. },
+            ) => Some(*position),
             _ => None,
         };
         if self.open
             && let Some(position) = position
             && !self.trigger.is_some_and(|bounds| bounds.contains(position))
-            && !self.popover.is_some_and(|bounds| bounds.contains(position))
         {
-            shell.publish((self.on_event)(HelpEvent::Dismiss));
+            if self.popover.is_some_and(|bounds| bounds.contains(position)) {
+                // Descendant overlays are drawn above the popover. Respect their
+                // current hit test, including touch events without a mouse cursor.
+                let nested_hit = match (self.nested.get_mut().as_mut(), layout.children().next()) {
+                    (Some(nested), Some(layout)) => {
+                        nested.mouse_interaction(
+                            layout,
+                            mouse::Cursor::Available(position),
+                            renderer,
+                        ) != mouse::Interaction::None
+                    }
+                    _ => false,
+                };
+                if !nested_hit {
+                    shell.capture_event();
+                    return;
+                }
+            } else if matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(_))
+                    | Event::Touch(touch::Event::FingerPressed { .. })
+            ) {
+                shell.publish((self.on_event)(HelpEvent::Dismiss));
+            }
         }
         if let (Some(nested), Some(layout)) =
             (self.nested.get_mut().as_mut(), layout.children().next())
@@ -386,5 +414,169 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
 
     fn index(&self) -> f32 {
         self.index
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+    use crate::ui::components::stdwidget_dialog;
+    use iced::advanced::clipboard;
+
+    #[test]
+    fn overlay_shields_only_the_translated_visible_popover() {
+        // Arrange a real measured help panel, then translate it and clip the
+        // popover's lower edge while leaving the trigger visible.
+        let help = DialogHelp::new(
+            HelpContent::new("Help", vec!["Guidance".into(); 4]),
+            true,
+            |event| match event {
+                HelpEvent::Toggle => "toggle",
+                HelpEvent::Open => "open",
+                HelpEvent::Dismiss => "dismiss",
+            },
+        );
+        let mut panel: Element<'_, &'static str, Theme, ()> = stdwidget_dialog::panel_with_help(
+            "help-hit-shield-test",
+            480.0,
+            520.0,
+            "Settings",
+            Space::new().height(200),
+            stdwidget_dialog::save_cancel("save", "cancel"),
+            Some(help),
+        );
+        let mut tree = Tree::new(&panel);
+        let window = Size::new(1000.0, 800.0);
+        let node =
+            panel
+                .as_widget_mut()
+                .layout(&mut tree, &(), &layout::Limits::new(Size::ZERO, window));
+        let translation = Vector::new(29.0, 23.0);
+
+        let mut children = Layout::new(&node).children();
+        let base = children.next().expect("panel base layout");
+        let trigger = base
+            .children()
+            .next()
+            .expect("panel column")
+            .children()
+            .next()
+            .expect("panel header")
+            .children()
+            .nth(2)
+            .expect("help trigger")
+            .bounds();
+        let popover_layer = children.next().expect("popover layer");
+        let popover = popover_layer
+            .children()
+            .next()
+            .expect("popover container")
+            .children()
+            .nth(1)
+            .expect("measured popover")
+            .bounds()
+            .intersection(&popover_layer.bounds())
+            .expect("popover intersects its layer");
+        let translate = |bounds: Rectangle| Rectangle {
+            x: bounds.x + translation.x,
+            y: bounds.y + translation.y,
+            ..bounds
+        };
+        let translated_trigger = translate(trigger);
+        let translated_popover = translate(popover);
+        let viewport = Rectangle::new(
+            Point::new(translation.x, translation.y),
+            Size::new(
+                node.size().width,
+                translated_popover.y + translated_popover.height - translation.y - 8.0,
+            ),
+        );
+        let visible_popover = translated_popover
+            .intersection(&viewport)
+            .expect("clipped popover remains visible");
+        let inside = visible_popover.center();
+        let clipped_away = Point::new(
+            translated_popover.center_x(),
+            translated_popover.y + translated_popover.height - 4.0,
+        );
+        let trigger_point = translated_trigger.center();
+        let outside = Point::new(
+            translated_popover.x + translated_popover.width + 20.0,
+            translated_popover.center_y(),
+        );
+        assert!(viewport.contains(trigger_point));
+        assert!(translated_popover.contains(clipped_away));
+        assert!(!viewport.contains(clipped_away));
+        assert!(!translated_trigger.contains(inside));
+        assert!(!translated_popover.contains(outside));
+        assert!(!translated_trigger.contains(outside));
+
+        let mut overlay = panel
+            .as_widget_mut()
+            .overlay(&mut tree, Layout::new(&node), &(), &viewport, translation)
+            .expect("help observer supplies its overlay");
+        let overlay_node = overlay.as_overlay_mut().layout(&(), window);
+
+        // Act: press and release in the visible measured popover.
+        for event in [
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ] {
+            let mut messages = Vec::new();
+            let mut shell = Shell::new(&mut messages);
+            overlay.as_overlay_mut().update(
+                &event,
+                Layout::new(&overlay_node),
+                mouse::Cursor::Available(inside),
+                &(),
+                &mut clipboard::Null,
+                &mut shell,
+            );
+            assert!(shell.is_event_captured());
+            assert!(messages.is_empty());
+        }
+
+        // A point in the original popover but clipped from view is outside:
+        // its press dismisses help and is not captured.
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        overlay.as_overlay_mut().update(
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Layout::new(&overlay_node),
+            mouse::Cursor::Available(clipped_away),
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+        );
+        assert!(!shell.is_event_captured());
+        assert_eq!(messages, ["dismiss"]);
+
+        // A point beyond the measured popover is also outside and dismisses.
+        messages.clear();
+        let mut shell = Shell::new(&mut messages);
+        overlay.as_overlay_mut().update(
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Layout::new(&overlay_node),
+            mouse::Cursor::Available(outside),
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+        );
+        assert!(!shell.is_event_captured());
+        assert_eq!(messages, ["dismiss"]);
+
+        // A visible trigger point is never treated as popover shield area.
+        messages.clear();
+        let mut shell = Shell::new(&mut messages);
+        overlay.as_overlay_mut().update(
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Layout::new(&overlay_node),
+            mouse::Cursor::Available(trigger_point),
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+        );
+        assert!(!shell.is_event_captured());
+        assert!(messages.is_empty());
     }
 }
