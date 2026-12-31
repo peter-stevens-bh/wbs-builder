@@ -344,12 +344,7 @@ impl State {
                 _ => None,
             };
         }
-        let action = match key.as_ref() {
-            Key::Named(Named::Escape) => DialogAction::Cancel,
-            Key::Named(Named::Enter) if modifiers.control() => DialogAction::Save,
-            _ => DialogAction::MoveFocus(stdwidget_dialog::navigation_direction(key, modifiers)?),
-        };
-        Some(Event::Dialog(action))
+        stdwidget_dialog::dialog_key_action(key, modifiers).map(Event::Dialog)
     }
 
     fn picker<Renderer: iced::advanced::text::Renderer + 'static>(

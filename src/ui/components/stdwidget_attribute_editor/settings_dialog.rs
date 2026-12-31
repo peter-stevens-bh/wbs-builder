@@ -5,7 +5,7 @@ use super::{
     integer_settings, number_settings, stdwidget_dialog, text_settings,
 };
 use iced::Task;
-use iced::keyboard::{self, Key, key::Named};
+use iced::keyboard::{self, Key};
 use stdwidget_dialog::DialogAction;
 use stdwidget_dialog::DialogOutcome;
 
@@ -64,11 +64,7 @@ impl SettingsDialog {
                 .key_event(key, modifiers)
                 .map(Event::EmoticonSettings);
         }
-        let action = match key.as_ref() {
-            Key::Named(Named::Escape) => DialogAction::Cancel,
-            Key::Named(Named::Enter) if modifiers.control() => DialogAction::Save,
-            _ => DialogAction::MoveFocus(stdwidget_dialog::navigation_direction(key, modifiers)?),
-        };
+        let action = stdwidget_dialog::dialog_key_action(key, modifiers)?;
         Some(match self {
             Self::Closed => return None,
             Self::Text(..) => unreachable!("Text keys are handled above"),

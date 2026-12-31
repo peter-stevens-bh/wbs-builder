@@ -7,7 +7,7 @@ use crate::ui::components::stdwidget_dialog::{
 };
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{DialogStyleExt, Style};
-use iced::keyboard::{self, Key, key::Named};
+use iced::keyboard::{self, Key};
 use iced::widget::column;
 use iced::{Element, Task};
 
@@ -281,18 +281,13 @@ impl State {
 
     /// Routes keyboard actions for the active number settings dialog.
     pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
-        match key.as_ref() {
-            Key::Named(Named::F1) if Self::help_content().is_some() => {
-                Some(Event::Help(HelpEvent::Open))
-            }
-            Key::Named(Named::Escape) if self.help_open => Some(Event::Help(HelpEvent::Dismiss)),
-            Key::Named(Named::Escape) => Some(Event::Dialog(DialogAction::Cancel)),
-            Key::Named(Named::Enter) if modifiers.control() => {
-                Some(Event::Dialog(DialogAction::Save))
-            }
-            _ => stdwidget_dialog::navigation_direction(key, modifiers)
-                .map(|reverse| Event::Dialog(DialogAction::MoveFocus(reverse))),
-        }
+        stdwidget_dialog::settings_key_action(key, modifiers, self.help_open, || {
+            Self::help_content().is_some()
+        })
+        .map(|action| match action {
+            stdwidget_dialog::SettingsKeyAction::Help(event) => Event::Help(event),
+            stdwidget_dialog::SettingsKeyAction::Dialog(action) => Event::Dialog(action),
+        })
     }
 
     /// Updates the draft and returns a validated save or cancellation outcome.

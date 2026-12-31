@@ -23,6 +23,12 @@ pub(crate) enum DialogAction {
     MoveFocus(bool),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SettingsKeyAction {
+    Help(HelpEvent),
+    Dialog(DialogAction),
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DialogOutcome<T> {
     None,
@@ -49,6 +55,36 @@ pub(crate) trait DialogHandler {
                 }
             },
         }
+    }
+}
+
+pub(crate) fn settings_key_action(
+    key: &keyboard::Key,
+    modifiers: keyboard::Modifiers,
+    help_open: bool,
+    has_help: impl FnOnce() -> bool,
+) -> Option<SettingsKeyAction> {
+    use keyboard::{Key, key::Named};
+
+    if matches!(key.as_ref(), Key::Named(Named::F1)) && has_help() {
+        return Some(SettingsKeyAction::Help(HelpEvent::Open));
+    }
+    if matches!(key.as_ref(), Key::Named(Named::Escape)) && help_open {
+        return Some(SettingsKeyAction::Help(HelpEvent::Dismiss));
+    }
+    dialog_key_action(key, modifiers).map(SettingsKeyAction::Dialog)
+}
+
+pub(crate) fn dialog_key_action(
+    key: &keyboard::Key,
+    modifiers: keyboard::Modifiers,
+) -> Option<DialogAction> {
+    use keyboard::{Key, key::Named};
+
+    match key.as_ref() {
+        Key::Named(Named::Escape) => Some(DialogAction::Cancel),
+        Key::Named(Named::Enter) if modifiers.control() => Some(DialogAction::Save),
+        _ => navigation_direction(key, modifiers).map(DialogAction::MoveFocus),
     }
 }
 
@@ -765,6 +801,39 @@ pub(crate) fn save_cancel<Message: Clone + 'static, Renderer: TextRenderer + 'st
 mod tests {
     use super::*;
     use iced::Point;
+
+    #[test]
+    fn settings_key_actions_share_help_and_dialog_shortcuts() {
+        use keyboard::{Key, Modifiers, key::Named};
+
+        let modifiers = Modifiers::empty();
+        let key = |named| Key::Named(named);
+
+        assert_eq!(
+            settings_key_action(&key(Named::F1), modifiers, false, || true),
+            Some(SettingsKeyAction::Help(HelpEvent::Open))
+        );
+        assert_eq!(
+            settings_key_action(&key(Named::F1), modifiers, false, || false),
+            None
+        );
+        assert_eq!(
+            settings_key_action(&key(Named::Escape), modifiers, true, || false),
+            Some(SettingsKeyAction::Help(HelpEvent::Dismiss))
+        );
+        assert_eq!(
+            settings_key_action(&key(Named::Escape), modifiers, false, || false),
+            Some(SettingsKeyAction::Dialog(DialogAction::Cancel))
+        );
+        assert_eq!(
+            dialog_key_action(&key(Named::Enter), Modifiers::CTRL),
+            Some(DialogAction::Save)
+        );
+        assert_eq!(
+            dialog_key_action(&key(Named::Tab), Modifiers::SHIFT),
+            Some(DialogAction::MoveFocus(true))
+        );
+    }
 
     fn help_trigger_count(
         dialog: &mut Element<'_, &'static str, Theme, ()>,
