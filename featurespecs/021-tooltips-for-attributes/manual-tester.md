@@ -1,7 +1,8 @@
 # D021 — manual verification plan
 
-**Status:** Planned only. No manual scenarios have been run; this document
-contains no pass/fail results.
+**Status:** The user reported that manual tests pass (2026-12-31). This session
+did not independently run the manual scenarios. The report did not include
+scenario-by-scenario results, target versions, or evidence.
 
 ## Basis and execution gate
 
@@ -174,11 +175,9 @@ completion claim is permitted without supported assistive-technology evidence.
 
 ## Known blockers / not yet verified
 
-- The approved product notes report that implementation and manual execution
-  have not occurred. Source inspection likewise did not establish mounted
-  D021 tooltips; the plan must wait for an implementation build.
-- No build/commit, native run, browser run, browser version, or screenshot was
-  supplied for this planning request. All scenarios above remain **planned**,
-  not results.
-- Screen-reader availability is unknown. Treat M08 as blocked if the supported
-  screen reader/inspection environment is unavailable at execution time.
+- The user reported that manual tests pass on 2026-12-31. This is an aggregate
+  user-reported result; individual M01–M08 outcomes, target/platform versions,
+  steps, and evidence were not supplied.
+- This session did not independently run native/browser or assistive-
+  technology scenarios. Do not treat the report as independently observed
+  screen-reader evidence.

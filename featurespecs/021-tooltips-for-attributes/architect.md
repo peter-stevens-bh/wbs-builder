@@ -318,5 +318,7 @@ in-column `dialog_help` extension was removed after its final callers moved.
 Focused component and adapter tests, a headless app-level test that drives the
 real Choice/Date help trigger through the active adapter and root dispatch,
 the full 493-test binary suite, native and WebAssembly checks, formatting, and
-diff checks passed. Native/browser pointer click-through, focus behavior, and
-screen-reader support remain unverified.
+diff checks passed. The user reported manual tests passed on 2026-12-31;
+scenario-by-scenario results and platform details were not supplied, and this
+session did not independently verify them. Screen-reader support is not
+independently confirmed.
