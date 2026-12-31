@@ -562,12 +562,15 @@ fn integer_help_escape_preserves_focus_and_reaches_child_once() {
     let _ = app.update(message);
     let draft = app.workspace.definitions_draft.as_ref().unwrap();
     assert!(matches!(
-        draft.key_event(
-            &keyboard::Key::Named(Named::Escape),
-            keyboard::Modifiers::empty()
-        ),
-        Some(Definition::IntegerSettings(
-            integer_settings::Event::Dialog(dialog::DialogAction::Cancel)
+        draft
+            .key_event(
+                &keyboard::Key::Named(Named::Escape),
+                keyboard::Modifiers::empty()
+            )
+            .as_ref()
+            .and_then(Definition::settings_event::<integer_settings::Event>),
+        Some(integer_settings::Event::Dialog(
+            dialog::DialogAction::Cancel
         ))
     ));
 }
@@ -653,13 +656,17 @@ fn currency_help_escape_preserves_focus_and_routes_to_active_child() {
     );
     assert!(run(task, &mut app, &mut ui).is_empty());
     assert!(matches!(
-        app.workspace.definitions_draft.as_ref().unwrap().key_event(
-            &keyboard::Key::Named(Named::Escape),
-            keyboard::Modifiers::empty()
-        ),
-        Some(Definition::CurrencySettings(
-            currency_settings::Event::Help(HelpEvent::Dismiss)
-        ))
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .key_event(
+                &keyboard::Key::Named(Named::Escape),
+                keyboard::Modifiers::empty()
+            )
+            .as_ref()
+            .and_then(Definition::settings_event::<currency_settings::Event>),
+        Some(currency_settings::Event::Help(HelpEvent::Dismiss))
     ));
     ui = mount(panel(true), ui.into_cache());
 
@@ -678,12 +685,18 @@ fn currency_help_escape_preserves_focus_and_routes_to_active_child() {
     let _ = app.update(message);
     assert!(app.workspace.shell.attributes_open);
     assert!(matches!(
-        app.workspace.definitions_draft.as_ref().unwrap().key_event(
-            &keyboard::Key::Named(Named::Escape),
-            keyboard::Modifiers::empty()
-        ),
-        Some(Definition::CurrencySettings(
-            currency_settings::Event::Dialog(dialog::DialogAction::Cancel)
+        app.workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .key_event(
+                &keyboard::Key::Named(Named::Escape),
+                keyboard::Modifiers::empty()
+            )
+            .as_ref()
+            .and_then(Definition::settings_event::<currency_settings::Event>),
+        Some(currency_settings::Event::Dialog(
+            dialog::DialogAction::Cancel
         ))
     ));
 

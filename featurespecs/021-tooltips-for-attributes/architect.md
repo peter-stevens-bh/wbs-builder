@@ -30,10 +30,13 @@
 - `SettingsDialog` in
   `src/ui/components/stdwidget_attribute_editor/settings_dialog.rs` maps
   child views with `.map(...)`, delegates updates, maps focus `Task`s, and
-  currently centralizes most key-to-`DialogAction` translation. Emoticon has
-  its own picker-aware key handler. Text and Emoticon use a generic,
-  opening-identified trait-object adapter; other settings retain typed enum routing. Neither
-  route is a help-support registry.
+  delegates keys to the component's handler or shared `DialogAction` logic. Emoticon has
+  its own picker-aware key handler. All eight current configurable kinds use
+  `ComponentAdapter<S>` via the fixed `SettingsComponent` contract and
+  object-safe `SettingsAdapter`. `SettingsDialog` contains only `Closed` or
+  one active adapter with its row index. The `AttributeType` construction and
+  initial-focus-ID match in `mod.rs` remains the fixed compile-time factory,
+  not runtime event dispatch or a help-support registry.
 - `App::subscription` in `src/app.rs` forwards ignored events, captured
   Escape for editor cancellation, and selected captured definitions keys.
   `forward_definitions_key` uses
@@ -184,9 +187,12 @@ target. Do not create a click shield or swallow only one half of the click.
   draft-dependent example into one optional help value. Keep validation,
   labels, and actions in the dialog.
 - `src/ui/components/stdwidget_attribute_editor/settings_dialog.rs` —
-  retain typed child view/update/focus routing; delegate key handling to the
-  active child or shared help-agnostic key logic without querying a support
-  registry.
+  envelope every typed child view/key/focus event in an opening-identified
+  `Event::Settings(SettingsMessage)`; check opening identity and payload
+  downcast before local update, explicitly reporting stale/invalid messages.
+  Test-only typed injections use the same checked path. Delegate key handling
+  to the active child or shared help-agnostic key logic without querying a
+  support registry.
 - `src/ui/components/stdwidget_boolean_settings.rs` and
   `src/ui/components/stdwidget_emoticon_settings.rs` — provide no help
   content. Preserve Boolean's current behavior and Emoticon's picker-first

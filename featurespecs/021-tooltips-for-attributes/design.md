@@ -24,10 +24,12 @@ placement and clipping requirements.
   removal confirmation has its own panel. `State::key_event` routes to an
   active settings child first and returns even if it did not handle the key.
   `SettingsDialog` maps typed child views and updates and currently translates
-  most keys centrally; Emoticon handles its picker keys itself. The approved
-  Text and Emoticon pilot wraps their typed events in a generic,
-  opening-identified trait-object adapter; all other settings kinds retain
-  the existing typed enum route.
+  keys through one active adapter; Emoticon handles its picker keys itself.
+  All eight current configurable kinds wrap their typed events in the generic
+  opening-identified `ComponentAdapter<S>` / `SettingsAdapter` boundary.
+  `SettingsDialog` has only `Closed` and one active adapter with a row index.
+  The `AttributeType` state-construction and initial-focus-ID enum match in
+  `mod.rs` remains the fixed compile-time factory, not runtime routing.
 - `App::subscription` forwards ignored events, captured editor Escape and
   selected captured definitions keys. `WorkspaceState::handle_key` confines
   definitions keys to the Attributes modal. The existing text input can
@@ -130,8 +132,12 @@ verified; record any platform or framework limitation.
    navigation/save/cancel translation. Preserve Emoticon's picker-first
    behavior and Boolean's existing behavior; both have no help content, so F1
    does not reach Attributes. Map child messages and focus/blur tasks through
-   the existing routes. Construct new child states with help closed; discard
-   visibility on close or replacement.
+   the single production `Event::Settings(SettingsMessage)` route. Check opening
+   identity and typed payload downcast before update; report and ignore
+   stale/invalid messages. Test-only typed setup events wrap the active opening
+   and use this same checked update; read-only state inspection replaces
+   old kind-variant assertions. Construct new child states with help closed;
+   discard visibility on close or replacement.
 4. Add F1 to `stdwidget_attribute_editor::forwards_captured_key`; retain the
    existing modal-only captured-key subscription in `app.rs`/`app/events.rs`
    and the ignored-event path. In Attributes key handling, check active child

@@ -36,6 +36,11 @@ impl SettingsMessage {
     pub(crate) fn text_event(&self) -> Option<&text_settings::Event> {
         self.payload.downcast_ref()
     }
+
+    #[cfg(test)]
+    pub(super) fn event<T: 'static>(&self) -> Option<&T> {
+        self.payload.downcast_ref()
+    }
 }
 
 impl fmt::Debug for SettingsMessage {
@@ -106,6 +111,61 @@ impl SettingsComponent for emoticon::State {
     }
 }
 
+// The fixed factory instantiates these adapters at compile time. Components
+// keep their own validation, help, and typed events.
+macro_rules! settings_component {
+    ($module:ident, $keys:expr) => {
+        impl SettingsComponent for $module::State {
+            type Event = $module::Event;
+
+            fn view(&self) -> iced::Element<'static, Self::Event> {
+                self.view()
+            }
+
+            fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Self::Event> {
+                ($keys)(self, key, modifiers)
+            }
+
+            fn move_focus(reverse: bool) -> Task<Self::Event> {
+                $module::move_focus(reverse)
+            }
+
+            fn update(
+                &mut self,
+                event: Self::Event,
+            ) -> DialogOutcome<crate::model::AttributeDefinition> {
+                self.update(event)
+            }
+
+            fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition> {
+                self.update($module::Event::Dialog(DialogAction::Cancel))
+            }
+        }
+    };
+}
+
+settings_component!(integer_settings, integer_settings::State::key_event);
+settings_component!(number_settings, number_settings::State::key_event);
+settings_component!(currency_settings, currency_settings::State::key_event);
+settings_component!(
+    boolean_settings,
+    |_: &boolean_settings::State, key: &Key, modifiers| {
+        stdwidget_dialog::dialog_key_action(key, modifiers).map(boolean_settings::Event::Dialog)
+    }
+);
+settings_component!(
+    choice_settings,
+    |_: &choice_settings::State, key: &Key, modifiers| {
+        stdwidget_dialog::dialog_key_action(key, modifiers).map(choice_settings::Event::Dialog)
+    }
+);
+settings_component!(
+    date_settings,
+    |_: &date_settings::State, key: &Key, modifiers| {
+        stdwidget_dialog::dialog_key_action(key, modifiers).map(date_settings::Event::Dialog)
+    }
+);
+
 /// Object-safe boundary for the fixed compile-time adapters.
 pub(super) trait SettingsAdapter: fmt::Debug {
     fn clone_box(&self) -> Box<dyn SettingsAdapter>;
@@ -119,6 +179,8 @@ pub(super) trait SettingsAdapter: fmt::Debug {
     fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition>;
     #[cfg(test)]
     fn opening(&self) -> Opening;
+    #[cfg(test)]
+    fn state(&self) -> &dyn Any;
 }
 
 impl Clone for Box<dyn SettingsAdapter> {
@@ -193,23 +255,22 @@ impl<S: SettingsComponent> SettingsAdapter for ComponentAdapter<S> {
     fn opening(&self) -> Opening {
         self.opening.clone()
     }
+
+    #[cfg(test)]
+    fn state(&self) -> &dyn Any {
+        &self.state
+    }
 }
 
 #[derive(Debug, Clone)]
 /// Active child settings component for one attribute definition row.
 ///
-/// Text and Emoticon use a trait-object adapter; other settings retain typed enum routing.
+/// All configurable kinds use one opening-identified trait-object adapter.
 /// Every successful child update returns the same
 /// normalized result type: a complete [`crate::model::AttributeDefinition`].
 pub(super) enum SettingsDialog {
     Closed,
     Component(usize, Box<dyn SettingsAdapter>),
-    Integer(usize, integer_settings::State),
-    Boolean(usize, boolean_settings::State),
-    Choice(usize, choice_settings::State),
-    Number(usize, number_settings::State),
-    Currency(usize, currency_settings::State),
-    Date(usize, date_settings::State),
 }
 
 impl SettingsDialog {
@@ -221,38 +282,15 @@ impl SettingsDialog {
     pub(super) fn view(&self) -> Option<iced::Element<'static, Event>> {
         match self {
             Self::Component(_, editor) => Some(editor.view()),
-            Self::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
-            Self::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
-            Self::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
-            Self::Number(_, editor) => Some(editor.view().map(Event::NumberSettings)),
-            Self::Currency(_, editor) => Some(editor.view().map(Event::CurrencySettings)),
-            Self::Date(_, editor) => Some(editor.view().map(Event::DateSettings)),
             Self::Closed => None,
         }
     }
 
     /// Converts an editor key event into the active child's dialog action.
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
-        let action = stdwidget_dialog::dialog_key_action(key, modifiers);
         match self {
             Self::Closed => None,
             Self::Component(_, editor) => editor.key_event(key, modifiers),
-            Self::Integer(_, editor) => {
-                editor.key_event(key, modifiers).map(Event::IntegerSettings)
-            }
-            Self::Boolean(..) => action
-                .map(boolean_settings::Event::Dialog)
-                .map(Event::BooleanSettings),
-            Self::Choice(..) => action
-                .map(choice_settings::Event::Dialog)
-                .map(Event::ChoiceSettings),
-            Self::Number(_, editor) => editor.key_event(key, modifiers).map(Event::NumberSettings),
-            Self::Currency(_, editor) => editor
-                .key_event(key, modifiers)
-                .map(Event::CurrencySettings),
-            Self::Date(..) => action
-                .map(date_settings::Event::Dialog)
-                .map(Event::DateSettings),
         }
     }
 
@@ -265,14 +303,6 @@ impl SettingsDialog {
     pub(super) fn move_focus(&self, reverse: bool) -> Task<Event> {
         match self {
             Self::Component(_, editor) => editor.move_focus(reverse),
-            Self::Integer(..) => integer_settings::move_focus(reverse).map(Event::IntegerSettings),
-            Self::Boolean(..) => boolean_settings::move_focus(reverse).map(Event::BooleanSettings),
-            Self::Choice(..) => choice_settings::move_focus(reverse).map(Event::ChoiceSettings),
-            Self::Number(..) => number_settings::move_focus(reverse).map(Event::NumberSettings),
-            Self::Currency(..) => {
-                currency_settings::move_focus(reverse).map(Event::CurrencySettings)
-            }
-            Self::Date(..) => date_settings::move_focus(reverse).map(Event::DateSettings),
             Self::Closed => Task::none(),
         }
     }
@@ -297,60 +327,41 @@ impl SettingsDialog {
                     Event::EmoticonSettings(event) => {
                         editor.update(SettingsMessage::new(editor.opening(), event))?
                     }
+                    #[cfg(test)]
+                    Event::IntegerSettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
+                    #[cfg(test)]
+                    Event::BooleanSettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
+                    #[cfg(test)]
+                    Event::ChoiceSettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
+                    #[cfg(test)]
+                    Event::NumberSettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
+                    #[cfg(test)]
+                    Event::CurrencySettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
+                    #[cfg(test)]
+                    Event::DateSettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
                     Event::Cancel => editor.cancel(),
                     _ => return None,
                 };
                 Some((*index, outcome))
             }
-            Self::Integer(index, editor) => {
-                let event = match event {
-                    Event::IntegerSettings(event) => event,
-                    Event::Cancel => integer_settings::Event::Dialog(DialogAction::Cancel),
-                    _ => return None,
-                };
-                Some((*index, editor.update(event)))
+            Self::Closed => {
+                if matches!(event, Event::Settings(_)) {
+                    eprintln!("Ignoring stale settings event for a closed dialog.");
+                }
+                None
             }
-            Self::Boolean(index, editor) => {
-                let event = match event {
-                    Event::BooleanSettings(event) => event,
-                    Event::Cancel => boolean_settings::Event::Dialog(DialogAction::Cancel),
-                    _ => return None,
-                };
-                Some((*index, editor.update(event)))
-            }
-            Self::Choice(index, editor) => {
-                let event = match event {
-                    Event::ChoiceSettings(event) => event,
-                    Event::Cancel => choice_settings::Event::Dialog(DialogAction::Cancel),
-                    _ => return None,
-                };
-                Some((*index, editor.update(event)))
-            }
-            Self::Number(index, editor) => {
-                let event = match event {
-                    Event::NumberSettings(event) => event,
-                    Event::Cancel => number_settings::Event::Dialog(DialogAction::Cancel),
-                    _ => return None,
-                };
-                Some((*index, editor.update(event)))
-            }
-            Self::Currency(index, editor) => {
-                let event = match event {
-                    Event::CurrencySettings(event) => event,
-                    Event::Cancel => currency_settings::Event::Dialog(DialogAction::Cancel),
-                    _ => return None,
-                };
-                Some((*index, editor.update(event)))
-            }
-            Self::Date(index, editor) => {
-                let event = match event {
-                    Event::DateSettings(event) => event,
-                    Event::Cancel => date_settings::Event::Dialog(DialogAction::Cancel),
-                    _ => return None,
-                };
-                Some((*index, editor.update(event)))
-            }
-            Self::Closed => None,
         }
     }
 
@@ -358,13 +369,16 @@ impl SettingsDialog {
     pub(super) fn index(&self) -> Option<usize> {
         match self {
             Self::Closed => None,
-            Self::Component(index, _)
-            | Self::Integer(index, _)
-            | Self::Boolean(index, _)
-            | Self::Choice(index, _)
-            | Self::Number(index, _)
-            | Self::Currency(index, _)
-            | Self::Date(index, _) => Some(*index),
+            Self::Component(index, _) => Some(*index),
+        }
+    }
+
+    /// Read-only typed inspection, never a test dispatch shortcut.
+    #[cfg(test)]
+    pub(super) fn state<S: SettingsComponent>(&self) -> Option<&S> {
+        match self {
+            Self::Component(_, adapter) => adapter.state().downcast_ref(),
+            Self::Closed => None,
         }
     }
 }
@@ -560,7 +574,7 @@ mod tests {
                 );
                 assert_eq!(staged.default_value, "1234.57");
                 editor.update(Event::OpenTypeSettings(0));
-                let SettingsDialog::Currency(0, child) = &editor.active_settings else {
+                let Some(child) = editor.active_settings.state::<currency_settings::State>() else {
                     panic!("Currency Settings must reopen");
                 };
                 let localized = locale
@@ -589,7 +603,7 @@ mod tests {
                     ))),
                     Outcome::None
                 ));
-                let SettingsDialog::Currency(0, child) = &editor.active_settings else {
+                let Some(child) = editor.active_settings.state::<currency_settings::State>() else {
                     panic!("invalid Save must leave Currency Settings open");
                 };
                 // The existing snapshot convention includes the draft, locale,
@@ -608,23 +622,37 @@ mod tests {
                             .expect("F1 must reach active Currency Settings help");
                         // Assert the emitted local action without referring to a
                         // not-yet-added variant, so red is behavioral, not a compile error.
-                        assert_eq!(format!("{open:?}"), "CurrencySettings(Help(Open))");
-                        assert!(matches!(active.update(open), Outcome::None));
                         assert!(matches!(
-                            active.active_settings,
-                            SettingsDialog::Currency(0, _)
+                            open.settings_event::<currency_settings::Event>(),
+                            Some(currency_settings::Event::Help(
+                                stdwidget_dialog::HelpEvent::Open
+                            ))
                         ));
+                        assert!(matches!(active.update(open), Outcome::None));
+                        assert!(
+                            active
+                                .active_settings
+                                .state::<currency_settings::State>()
+                                .is_some()
+                        );
+                        assert_eq!(active.active_settings.index(), Some(0));
                         assert_eq!(active.rows[0].definition, staged);
                     }
                     let dismiss = active
                         .key_event(&Key::Named(Named::Escape), Modifiers::empty())
                         .expect("Escape must dismiss Currency Settings help");
-                    assert_eq!(format!("{dismiss:?}"), "CurrencySettings(Help(Dismiss))");
+                    assert!(matches!(
+                        dismiss.settings_event::<currency_settings::Event>(),
+                        Some(currency_settings::Event::Help(
+                            stdwidget_dialog::HelpEvent::Dismiss
+                        ))
+                    ));
                     assert!(matches!(active.update(dismiss), Outcome::None));
 
                     // Assert: help alone preserves invalid input and all validation
                     // state, the staged settings, and the uncommitted collection.
-                    let SettingsDialog::Currency(0, child) = &active.active_settings else {
+                    let Some(child) = active.active_settings.state::<currency_settings::State>()
+                    else {
                         panic!("first Escape must leave Currency Settings open");
                     };
                     assert_eq!(format!("{child:?}"), before_help);
@@ -693,7 +721,7 @@ mod tests {
             currency_settings::Field::Precision,
         )));
         let staged = editor.rows[0].definition.clone();
-        let SettingsDialog::Currency(_, child) = &editor.active_settings else {
+        let Some(child) = editor.active_settings.state::<currency_settings::State>() else {
             panic!("Currency Settings must be open");
         };
         let before = format!("{child:?}");
@@ -714,15 +742,18 @@ mod tests {
                 .key_event(&Key::Named(Named::Escape), Modifiers::empty())
                 .unwrap();
             assert_eq!(
-                format!("{escape:?}"),
+                format!(
+                    "{:?}",
+                    escape.settings_event::<currency_settings::Event>().unwrap()
+                ),
                 if open {
-                    "CurrencySettings(Help(Dismiss))"
+                    "Help(Dismiss)"
                 } else {
-                    "CurrencySettings(Dialog(Cancel))"
+                    "Dialog(Cancel)"
                 }
             );
         }
-        let SettingsDialog::Currency(_, child) = &editor.active_settings else {
+        let Some(child) = editor.active_settings.state::<currency_settings::State>() else {
             panic!("help events must not close Currency Settings");
         };
         assert_eq!(format!("{child:?}"), before);
@@ -738,9 +769,12 @@ mod tests {
         assert_eq!(
             format!(
                 "{:?}",
-                editor.key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                editor
+                    .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                    .as_ref()
+                    .and_then(Event::settings_event::<currency_settings::Event>)
             ),
-            "Some(CurrencySettings(Dialog(Cancel)))"
+            "Some(Dialog(Cancel))"
         );
 
         editor.update(Event::Cancel);
@@ -755,9 +789,12 @@ mod tests {
         assert_eq!(
             format!(
                 "{:?}",
-                editor.key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                editor
+                    .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                    .as_ref()
+                    .and_then(Event::settings_event::<currency_settings::Event>)
             ),
-            "Some(CurrencySettings(Dialog(Cancel)))"
+            "Some(Dialog(Cancel))"
         );
 
         editor.update(Event::Cancel);
@@ -812,7 +849,7 @@ mod tests {
             ))),
             Outcome::None
         ));
-        let SettingsDialog::Number(0, child) = &editor.active_settings else {
+        let Some(child) = editor.active_settings.state::<number_settings::State>() else {
             panic!("invalid Save must leave Number Settings open");
         };
         let field_error = child
@@ -829,9 +866,9 @@ mod tests {
                 let event = active
                     .key_event(&Key::Named(Named::F1), Modifiers::empty())
                     .expect("F1 must reach active Number Settings help");
-                assert!(matches!(&event, Event::NumberSettings(_)));
+                assert!(event.settings_event::<number_settings::Event>().is_some());
                 assert!(matches!(active.update(event), Outcome::None));
-                let SettingsDialog::Number(0, child) = &active.active_settings else {
+                let Some(child) = active.active_settings.state::<number_settings::State>() else {
                     panic!("opening help must leave Number Settings open");
                 };
                 assert_eq!(
@@ -843,11 +880,11 @@ mod tests {
             let escape = active
                 .key_event(&Key::Named(Named::Escape), Modifiers::empty())
                 .expect("Escape must dismiss Number Settings help");
-            assert!(matches!(&escape, Event::NumberSettings(_)));
+            assert!(escape.settings_event::<number_settings::Event>().is_some());
             assert!(matches!(active.update(escape), Outcome::None));
 
             // Assert help alone changed neither the draft nor staged settings.
-            let SettingsDialog::Number(0, child) = &active.active_settings else {
+            let Some(child) = active.active_settings.state::<number_settings::State>() else {
                 panic!("first Escape must leave Number Settings open");
             };
             assert_eq!(format!("{child:?}"), before_help);
@@ -910,7 +947,7 @@ mod tests {
         editor.update(Event::NumberSettings(number_settings::Event::Blur(
             number_settings::Field::Minimum,
         )));
-        let SettingsDialog::Number(_, child) = &editor.active_settings else {
+        let Some(child) = editor.active_settings.state::<number_settings::State>() else {
             panic!("Number Settings must be open");
         };
         let before = format!("{child:?}");
@@ -925,7 +962,7 @@ mod tests {
                 Outcome::None
             ));
         }
-        let SettingsDialog::Number(_, child) = &editor.active_settings else {
+        let Some(child) = editor.active_settings.state::<number_settings::State>() else {
             panic!("help events must not close Number Settings");
         };
         assert_eq!(format!("{child:?}"), before);
@@ -972,7 +1009,7 @@ mod tests {
             ))),
             Outcome::None
         ));
-        let SettingsDialog::Integer(_, child) = &editor.active_settings else {
+        let Some(child) = editor.active_settings.state::<integer_settings::State>() else {
             panic!("invalid Save must leave Integer Settings open");
         };
         // Snapshot the complete child, including draft, touched fields and errors.
@@ -983,18 +1020,18 @@ mod tests {
             let event = editor
                 .key_event(&Key::Named(Named::F1), Modifiers::empty())
                 .expect("F1 must reach active Integer Settings help");
-            assert!(matches!(&event, Event::IntegerSettings(_)));
+            assert!(event.settings_event::<integer_settings::Event>().is_some());
             assert!(matches!(editor.update(event), Outcome::None));
             assert_eq!(editor.rows[0].definition, staged);
         }
         let escape = editor
             .key_event(&Key::Named(Named::Escape), Modifiers::empty())
             .expect("Escape must dismiss Integer Settings help");
-        assert!(matches!(&escape, Event::IntegerSettings(_)));
+        assert!(escape.settings_event::<integer_settings::Event>().is_some());
         assert!(matches!(editor.update(escape), Outcome::None));
 
         // Assert: help-only actions preserve validation, draft, and staged data.
-        let SettingsDialog::Integer(0, child) = &editor.active_settings else {
+        let Some(child) = editor.active_settings.state::<integer_settings::State>() else {
             panic!("Escape must leave Integer Settings open");
         };
         assert_eq!(format!("{child:?}"), before_help);
@@ -1380,5 +1417,242 @@ mod tests {
                 .unwrap();
             assert!(matches!(draft.update(cancel), Outcome::FocusName(0)));
         }
+    }
+
+    #[test]
+    fn remaining_settings_kinds_route_tab_through_settings_envelope() {
+        // Arrange each remaining configurable kind using the existing draft setup.
+        let mut failures = Vec::new();
+        let mut tested = 0;
+        for kind in AttributeType::all() {
+            let (name, has_help) = match &kind {
+                AttributeType::Integer { .. } => ("Integer", true),
+                AttributeType::YesNo => ("Boolean", false),
+                AttributeType::Choice { .. } => ("Choice", false),
+                AttributeType::Number { .. } => ("Number", true),
+                AttributeType::Currency { .. } => ("Currency", true),
+                AttributeType::Date { .. } => ("Date", false),
+                _ => continue,
+            };
+            tested += 1;
+            let mut definitions = AttributeDefinitions::default();
+            definitions.insert_text(0, "Value").unwrap();
+            let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+            draft.update(Event::Kind(0, kind));
+            draft.update(Event::OpenTypeSettings(0));
+
+            // Act and assert: Tab uses the shared envelope and moves child focus.
+            match draft.key_event(&Key::Named(Named::Tab), Modifiers::empty()) {
+                Some(event) => {
+                    if !matches!(&event, Event::Settings(_)) {
+                        failures.push(format!("{name}: Tab emitted {event:?}, not Settings"));
+                    }
+                    if !matches!(draft.update(event), Outcome::MoveSettingsFocus(false)) {
+                        failures.push(format!("{name}: Tab did not move settings focus forward"));
+                    }
+                }
+                None => failures.push(format!("{name}: Tab was not handled")),
+            }
+
+            // F1 remains enveloped for help-capable kinds and unhandled for Boolean.
+            let help = draft.key_event(&Key::Named(Named::F1), Modifiers::empty());
+            if has_help && !matches!(&help, Some(Event::Settings(_))) {
+                failures.push(format!("{name}: F1 emitted {help:?}, not Settings"));
+            } else if name == "Boolean" && help.is_some() {
+                failures.push(format!("Boolean: F1 was unexpectedly handled: {help:?}"));
+            }
+            if let Some(help) = help {
+                assert!(matches!(draft.update(help), Outcome::None));
+                let dismiss = draft
+                    .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                    .unwrap();
+                assert!(matches!(dismiss, Event::Settings(_)));
+                assert!(matches!(draft.update(dismiss), Outcome::None));
+            }
+        }
+        assert_eq!(tested, 6, "all six remaining kinds must be tested");
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn remaining_adapters_reject_stale_and_wrong_typed_events() {
+        for kind in AttributeType::all().into_iter().filter(|kind| {
+            !matches!(
+                kind,
+                AttributeType::Text { .. }
+                    | AttributeType::Emoticon { .. }
+                    | AttributeType::Hyperlink
+            )
+        }) {
+            let mut definitions = AttributeDefinitions::default();
+            definitions.insert_text(0, "Value").unwrap();
+            let original = definitions.clone();
+            let mut draft = State::with_locale(&definitions, NumberLocale::new("en-US"));
+            draft.update(Event::Kind(0, kind));
+            draft.update(Event::OpenTypeSettings(0));
+            let stale_navigation = draft
+                .key_event(&Key::Named(Named::Tab), Modifiers::empty())
+                .unwrap();
+            let stale_save = draft
+                .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+                .unwrap();
+            let staged = draft.rows[0].definition.clone();
+            assert!(matches!(draft.update(Event::Cancel), Outcome::FocusName(0)));
+            draft.update(Event::OpenTypeSettings(0));
+            let SettingsDialog::Component(_, adapter) = &draft.active_settings else {
+                panic!("every configurable kind must use the adapter");
+            };
+            let invalid = Event::Settings(SettingsMessage::new(
+                adapter.opening(),
+                text_settings::Event::Minimum("99".into()),
+            ));
+            assert!(matches!(draft.update(stale_navigation), Outcome::None));
+            assert!(matches!(draft.update(stale_save), Outcome::None));
+            assert!(matches!(draft.update(invalid), Outcome::None));
+            // Test-only injection must use the identical checked downcast.
+            assert!(matches!(
+                draft.update(Event::TextSettings(text_settings::Event::Minimum(
+                    "99".into()
+                ))),
+                Outcome::None
+            ));
+            assert_eq!(draft.rows[0].definition, staged);
+            let fresh = draft
+                .key_event(&Key::Named(Named::Tab), Modifiers::SHIFT)
+                .unwrap();
+            assert!(matches!(
+                draft.update(fresh.clone()),
+                Outcome::MoveSettingsFocus(true)
+            ));
+            assert!(matches!(draft.update(Event::Cancel), Outcome::FocusName(0)));
+            assert!(matches!(draft.update(fresh), Outcome::None));
+            assert_eq!(draft.rows[0].definition, staged);
+            assert_eq!(definitions, original);
+        }
+    }
+
+    #[test]
+    fn remaining_focus_tasks_envelope_typed_blurs_with_opening_identity() {
+        use iced::advanced::widget::{Operation, operation};
+        use iced::futures::StreamExt;
+        use iced::widget::column;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+
+        fn check<S: SettingsComponent>(
+            state: S,
+            scope: &'static str,
+            input: &'static str,
+            on_input: fn(String) -> S::Event,
+            blur: S::Event,
+        ) {
+            let mut adapter = ComponentAdapter::new(state);
+            let second_blur = blur.clone();
+            let field =
+                stdwidget_dialog::text_field("Value", "", "bad", input, on_input, blur, None);
+            let second = stdwidget_dialog::text_field(
+                "Next",
+                "",
+                "",
+                "adapter-test-next",
+                on_input,
+                second_blur,
+                None,
+            );
+            let content: iced::Element<'static, S::Event, iced::Theme, ()> =
+                stdwidget_dialog::panel(scope, 480.0, 520.0, column![field, second], column![]);
+            let opening = adapter.opening.clone();
+            let content = content
+                .map(move |event| Event::Settings(SettingsMessage::new(opening.clone(), event)));
+            let mut ui = UserInterface::build(
+                content,
+                iced::Size::new(1000.0, 1000.0),
+                Cache::new(),
+                &mut (),
+            );
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            let mut run = |task: Task<Event>| {
+                let mut messages = Vec::new();
+                if let Some(mut stream) = iced_runtime::task::into_stream(task) {
+                    while let Some(action) = runtime.block_on(stream.next()) {
+                        match action {
+                            iced_runtime::Action::Widget(mut op) => loop {
+                                ui.operate(&(), op.as_mut());
+                                match op.finish() {
+                                    operation::Outcome::Chain(next) => op = next,
+                                    operation::Outcome::None | operation::Outcome::Some(()) => {
+                                        break;
+                                    }
+                                }
+                            },
+                            iced_runtime::Action::Output(event) => messages.push(event),
+                            other => panic!("unexpected task action: {other:?}"),
+                        }
+                    }
+                }
+                messages
+            };
+            assert!(run(iced::widget::operation::focus(input)).is_empty());
+            let messages = run(adapter.move_focus(false));
+            let [Event::Settings(message)] = messages.as_slice() else {
+                panic!("expected one enveloped blur for {scope}: {messages:?}");
+            };
+            assert!(Arc::ptr_eq(&message.opening, &adapter.opening));
+            assert!(message.payload.downcast_ref::<S::Event>().is_some());
+            assert!(matches!(
+                adapter.update(message.clone()),
+                Some(DialogOutcome::None)
+            ));
+        }
+
+        let definition = |kind| {
+            let mut definition = crate::model::AttributeDefinition::text("Value".into());
+            definition.kind = kind;
+            definition
+        };
+        let locale = NumberLocale::new("en-US");
+        check(
+            integer_settings::State::new(definition(AttributeType::integer())),
+            "integer-settings-dialog",
+            integer_settings::MINIMUM_INPUT_ID,
+            integer_settings::Event::Minimum,
+            integer_settings::Event::Blur(integer_settings::Field::Minimum),
+        );
+        check(
+            boolean_settings::State::new(definition(AttributeType::YesNo)),
+            "boolean-settings-dialog",
+            boolean_settings::DEFAULT_INPUT_ID,
+            boolean_settings::Event::Default,
+            boolean_settings::Event::Blur,
+        );
+        check(
+            choice_settings::State::new(definition(AttributeType::choice())),
+            "choice-settings-dialog",
+            choice_settings::CHOICES_INPUT_ID,
+            choice_settings::Event::Choices,
+            choice_settings::Event::Blur(choice_settings::Field::Choices),
+        );
+        check(
+            number_settings::State::new(definition(AttributeType::number()), locale.clone()),
+            "number-settings-dialog",
+            number_settings::PRECISION_INPUT_ID,
+            number_settings::Event::Precision,
+            number_settings::Event::Blur(number_settings::Field::Precision),
+        );
+        check(
+            currency_settings::State::new(definition(AttributeType::currency()), locale),
+            "currency-settings-dialog",
+            currency_settings::CURRENCY_INPUT_ID,
+            currency_settings::Event::Default,
+            currency_settings::Event::Blur(currency_settings::Field::Default),
+        );
+        check(
+            date_settings::State::new(definition(AttributeType::date())),
+            "date-settings-dialog",
+            date_settings::MINIMUM_INPUT_ID,
+            date_settings::Event::Minimum,
+            date_settings::Event::Blur(date_settings::Field::Minimum),
+        );
     }
 }

@@ -91,16 +91,33 @@ pub(crate) enum Event {
     Settings(settings_dialog::SettingsMessage),
     #[cfg(test)]
     TextSettings(text_settings::Event),
+    #[cfg(test)]
     IntegerSettings(integer_settings::Event),
+    #[cfg(test)]
     BooleanSettings(boolean_settings::Event),
+    #[cfg(test)]
     ChoiceSettings(choice_settings::Event),
+    #[cfg(test)]
     NumberSettings(number_settings::Event),
+    #[cfg(test)]
     CurrencySettings(currency_settings::Event),
+    #[cfg(test)]
     DateSettings(date_settings::Event),
     #[cfg(test)]
     EmoticonSettings(emoticon::Event),
     Save,
     Cancel,
+}
+
+#[cfg(test)]
+impl Event {
+    /// Inspect actual adapter output; typed injection events are not envelopes.
+    pub(crate) fn settings_event<T: 'static>(&self) -> Option<&T> {
+        match self {
+            Self::Settings(message) => message.event(),
+            _ => None,
+        }
+    }
 }
 
 /// Result of handling an attribute-editor event.
@@ -468,43 +485,45 @@ impl State {
         };
         let focus = match &row.definition.kind {
             AttributeType::Integer { .. } => {
-                self.active_settings = SettingsDialog::Integer(
+                self.active_settings = SettingsDialog::component(
                     index,
                     integer_settings::State::new(row.definition.clone()),
                 );
                 integer_settings::MINIMUM_INPUT_ID
             }
             AttributeType::YesNo => {
-                self.active_settings = SettingsDialog::Boolean(
+                self.active_settings = SettingsDialog::component(
                     index,
                     boolean_settings::State::new(row.definition.clone()),
                 );
                 boolean_settings::DEFAULT_INPUT_ID
             }
             AttributeType::Choice { .. } => {
-                self.active_settings = SettingsDialog::Choice(
+                self.active_settings = SettingsDialog::component(
                     index,
                     choice_settings::State::new(row.definition.clone()),
                 );
                 choice_settings::CHOICES_INPUT_ID
             }
             AttributeType::Number { .. } => {
-                self.active_settings = SettingsDialog::Number(
+                self.active_settings = SettingsDialog::component(
                     index,
                     number_settings::State::new(row.definition.clone(), self.locale.clone()),
                 );
                 number_settings::PRECISION_INPUT_ID
             }
             AttributeType::Currency { .. } => {
-                self.active_settings = SettingsDialog::Currency(
+                self.active_settings = SettingsDialog::component(
                     index,
                     currency_settings::State::new(row.definition.clone(), self.locale.clone()),
                 );
                 currency_settings::CURRENCY_INPUT_ID
             }
             AttributeType::Date { .. } => {
-                self.active_settings =
-                    SettingsDialog::Date(index, date_settings::State::new(row.definition.clone()));
+                self.active_settings = SettingsDialog::component(
+                    index,
+                    date_settings::State::new(row.definition.clone()),
+                );
                 date_settings::FORMAT_INPUT_ID
             }
             AttributeType::Text { .. } => {
@@ -642,23 +661,24 @@ impl DefinitionsEditor for State {
 
     fn update(&mut self, event: Event) -> Outcome {
         #[cfg(test)]
-        let legacy_adapter_event =
-            matches!(event, Event::TextSettings(_) | Event::EmoticonSettings(_));
+        let injected_settings_event = matches!(
+            event,
+            Event::TextSettings(_)
+                | Event::EmoticonSettings(_)
+                | Event::IntegerSettings(_)
+                | Event::BooleanSettings(_)
+                | Event::ChoiceSettings(_)
+                | Event::NumberSettings(_)
+                | Event::CurrencySettings(_)
+                | Event::DateSettings(_)
+        );
         #[cfg(not(test))]
-        let legacy_adapter_event = false;
+        let injected_settings_event = false;
         if !matches!(self.active_settings, SettingsDialog::Closed)
-            && !legacy_adapter_event
+            && !injected_settings_event
             && !matches!(
                 event,
-                Event::NameBlur(_)
-                    | Event::Cancel
-                    | Event::Settings(_)
-                    | Event::DateSettings(_)
-                    | Event::IntegerSettings(_)
-                    | Event::BooleanSettings(_)
-                    | Event::ChoiceSettings(_)
-                    | Event::NumberSettings(_)
-                    | Event::CurrencySettings(_)
+                Event::NameBlur(_) | Event::Cancel | Event::Settings(_)
             )
         {
             return Outcome::None;
@@ -686,16 +706,15 @@ impl DefinitionsEditor for State {
             }
             Event::NameBlur(key) => self.update_name_blur_handler(key),
             #[cfg(test)]
-            event @ (Event::TextSettings(_) | Event::EmoticonSettings(_)) => {
-                self.update_settings_handler(event)
-            }
-            event @ (Event::Settings(_)
-            | Event::DateSettings(_)
+            event @ (Event::TextSettings(_)
+            | Event::EmoticonSettings(_)
             | Event::IntegerSettings(_)
             | Event::BooleanSettings(_)
             | Event::ChoiceSettings(_)
             | Event::NumberSettings(_)
-            | Event::CurrencySettings(_)) => self.update_settings_handler(event),
+            | Event::CurrencySettings(_)
+            | Event::DateSettings(_)) => self.update_settings_handler(event),
+            event @ Event::Settings(_) => self.update_settings_handler(event),
             Event::MoveFocus(reverse) => self.update_move_focus_handler(reverse),
             Event::ConfirmRemove => self.update_confirm_remove_handler(),
             Event::CancelRemove => self.update_cancel_remove_handler(),
@@ -871,10 +890,13 @@ mod tests {
             ))),
             Outcome::None
         ));
-        assert!(matches!(
-            state.active_settings,
-            SettingsDialog::Boolean(0, _)
-        ));
+        assert!(
+            state
+                .active_settings
+                .state::<boolean_settings::State>()
+                .is_some()
+        );
+        assert_eq!(state.active_settings.index(), Some(0));
         assert!(matches!(
             state.update(Event::BooleanSettings(boolean_settings::Event::Dialog(
                 DialogAction::Save
@@ -888,10 +910,12 @@ mod tests {
             state.update(Event::OpenTypeSettings(1)),
             Outcome::FocusControl(integer_settings::MINIMUM_INPUT_ID)
         ));
-        assert!(matches!(
-            state.active_settings,
-            SettingsDialog::Integer(1, _)
-        ));
+        assert!(
+            state
+                .active_settings
+                .state::<integer_settings::State>()
+                .is_some()
+        );
         assert_eq!(state.active_settings.index(), Some(1));
     }
 
@@ -947,7 +971,12 @@ mod tests {
             state.update(Event::OpenTypeSettings(0)),
             Outcome::FocusControl(number_settings::PRECISION_INPUT_ID)
         ));
-        assert!(matches!(state.active_settings, SettingsDialog::Number(..)));
+        assert!(
+            state
+                .active_settings
+                .state::<number_settings::State>()
+                .is_some()
+        );
     }
 
     #[test]
@@ -1081,7 +1110,12 @@ mod tests {
         state.update(Event::Kind(0, AttributeType::yes_no()));
         state.update(Event::OpenTypeSettings(0));
         state.update(Event::NameBlur(state.rows[0].definition.id));
-        assert!(matches!(state.active_settings, SettingsDialog::Boolean(..)));
+        assert!(
+            state
+                .active_settings
+                .state::<boolean_settings::State>()
+                .is_some()
+        );
         assert!(state.rows[0].name_error.is_some());
     }
 
@@ -1295,7 +1329,12 @@ mod tests {
             ))),
             Outcome::None
         ));
-        assert!(matches!(draft.active_settings, SettingsDialog::Date(..)));
+        assert!(
+            draft
+                .active_settings
+                .state::<date_settings::State>()
+                .is_some()
+        );
         assert!(matches!(
             draft.rows[0].definition.kind,
             AttributeType::Date {
@@ -1367,31 +1406,34 @@ mod tests {
             Outcome::FocusControl(date_settings::FORMAT_INPUT_ID)
         ));
         assert!(matches!(
-            draft.key_event(
-                &keyboard::Key::Named(keyboard::key::Named::Enter),
-                keyboard::Modifiers::CTRL
-            ),
-            Some(Event::DateSettings(date_settings::Event::Dialog(
-                DialogAction::Save
-            )))
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::Enter),
+                    keyboard::Modifiers::CTRL
+                )
+                .as_ref()
+                .and_then(Event::settings_event::<date_settings::Event>),
+            Some(date_settings::Event::Dialog(DialogAction::Save))
         ));
         assert!(matches!(
-            draft.key_event(
-                &keyboard::Key::Named(keyboard::key::Named::Escape),
-                keyboard::Modifiers::empty()
-            ),
-            Some(Event::DateSettings(date_settings::Event::Dialog(
-                DialogAction::Cancel
-            )))
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::Escape),
+                    keyboard::Modifiers::empty()
+                )
+                .as_ref()
+                .and_then(Event::settings_event::<date_settings::Event>),
+            Some(date_settings::Event::Dialog(DialogAction::Cancel))
         ));
         assert!(matches!(
-            draft.key_event(
-                &keyboard::Key::Named(keyboard::key::Named::Tab),
-                keyboard::Modifiers::empty()
-            ),
-            Some(Event::DateSettings(date_settings::Event::Dialog(
-                DialogAction::MoveFocus(false)
-            )))
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::Tab),
+                    keyboard::Modifiers::empty()
+                )
+                .as_ref()
+                .and_then(Event::settings_event::<date_settings::Event>),
+            Some(date_settings::Event::Dialog(DialogAction::MoveFocus(false)))
         ));
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(
@@ -1469,12 +1511,15 @@ mod tests {
             Outcome::FocusControl("boolean-settings-default")
         ));
         assert!(matches!(
-            draft.key_event(
-                &keyboard::Key::Named(keyboard::key::Named::Tab),
-                keyboard::Modifiers::default()
-            ),
-            Some(Event::BooleanSettings(boolean_settings::Event::Dialog(
-                DialogAction::MoveFocus(false)
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::Tab),
+                    keyboard::Modifiers::default()
+                )
+                .as_ref()
+                .and_then(Event::settings_event::<boolean_settings::Event>),
+            Some(boolean_settings::Event::Dialog(DialogAction::MoveFocus(
+                false
             )))
         ));
         draft.update(Event::BooleanSettings(boolean_settings::Event::Default(
@@ -1486,7 +1531,12 @@ mod tests {
             ))),
             Outcome::None
         ));
-        assert!(matches!(draft.active_settings, SettingsDialog::Boolean(..)));
+        assert!(
+            draft
+                .active_settings
+                .state::<boolean_settings::State>()
+                .is_some()
+        );
         assert_eq!(draft.rows[0].definition.default_value, "No");
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         assert!(matches!(
@@ -1626,12 +1676,15 @@ mod tests {
             Outcome::FocusControl("integer-settings-min")
         ));
         assert!(matches!(
-            draft.key_event(
-                &keyboard::Key::Named(keyboard::key::Named::Tab),
-                keyboard::Modifiers::default()
-            ),
-            Some(Event::IntegerSettings(integer_settings::Event::Dialog(
-                DialogAction::MoveFocus(false)
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::Tab),
+                    keyboard::Modifiers::default()
+                )
+                .as_ref()
+                .and_then(Event::settings_event::<integer_settings::Event>),
+            Some(integer_settings::Event::Dialog(DialogAction::MoveFocus(
+                false
             )))
         ));
         assert!(matches!(
@@ -1649,7 +1702,12 @@ mod tests {
             ))),
             Outcome::None
         ));
-        assert!(matches!(draft.active_settings, SettingsDialog::Integer(..)));
+        assert!(
+            draft
+                .active_settings
+                .state::<integer_settings::State>()
+                .is_some()
+        );
         assert!(matches!(
             draft.rows[0].definition.kind,
             AttributeType::Integer { min: Some(0), .. }
@@ -1795,12 +1853,15 @@ mod tests {
             Outcome::FocusControl("choice-settings-choices")
         ));
         assert!(matches!(
-            draft.key_event(
-                &keyboard::Key::Named(keyboard::key::Named::Tab),
-                keyboard::Modifiers::default()
-            ),
-            Some(Event::ChoiceSettings(choice_settings::Event::Dialog(
-                DialogAction::MoveFocus(false)
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::Tab),
+                    keyboard::Modifiers::default()
+                )
+                .as_ref()
+                .and_then(Event::settings_event::<choice_settings::Event>),
+            Some(choice_settings::Event::Dialog(DialogAction::MoveFocus(
+                false
             )))
         ));
         assert!(matches!(
@@ -1818,7 +1879,12 @@ mod tests {
             ))),
             Outcome::None
         ));
-        assert!(matches!(draft.active_settings, SettingsDialog::Choice(..)));
+        assert!(
+            draft
+                .active_settings
+                .state::<choice_settings::State>()
+                .is_some()
+        );
         assert!(matches!(
             draft.rows[0].definition.kind,
             AttributeType::Choice { ref choices } if choices.is_empty()
@@ -1929,10 +1995,12 @@ mod tests {
             ))),
             Outcome::None
         ));
-        assert!(matches!(
-            draft.active_settings,
-            SettingsDialog::Currency(..)
-        ));
+        assert!(
+            draft
+                .active_settings
+                .state::<currency_settings::State>()
+                .is_some()
+        );
         assert!(matches!(draft.update(Event::Save), Outcome::None));
         draft.update(Event::CurrencySettings(
             currency_settings::Event::Precision("2".into()),
@@ -1993,12 +2061,15 @@ mod tests {
             Outcome::FocusControl("number-settings-precision")
         ));
         assert!(matches!(
-            draft.key_event(
-                &keyboard::Key::Named(keyboard::key::Named::Tab),
-                keyboard::Modifiers::SHIFT
-            ),
-            Some(Event::NumberSettings(number_settings::Event::Dialog(
-                DialogAction::MoveFocus(true)
+            draft
+                .key_event(
+                    &keyboard::Key::Named(keyboard::key::Named::Tab),
+                    keyboard::Modifiers::SHIFT
+                )
+                .as_ref()
+                .and_then(Event::settings_event::<number_settings::Event>),
+            Some(number_settings::Event::Dialog(DialogAction::MoveFocus(
+                true
             )))
         ));
         assert!(matches!(
@@ -2045,10 +2116,12 @@ mod tests {
             ))),
             Outcome::None
         ));
-        assert!(matches!(
-            invalid.active_settings,
-            SettingsDialog::Number(..)
-        ));
+        assert!(
+            invalid
+                .active_settings
+                .state::<number_settings::State>()
+                .is_some()
+        );
         assert!(matches!(invalid.update(Event::Save), Outcome::None));
         invalid.update(Event::NumberSettings(number_settings::Event::Precision(
             "2".into(),
@@ -2089,7 +2162,7 @@ mod tests {
         draft.update(Event::NumberSettings(number_settings::Event::Blur(
             number_settings::Field::Minimum,
         )));
-        let SettingsDialog::Number(_, settings) = &draft.active_settings else {
+        let Some(settings) = draft.active_settings.state::<number_settings::State>() else {
             panic!("Number settings should remain open");
         };
         assert!(
@@ -2101,7 +2174,7 @@ mod tests {
         draft.update(Event::NumberSettings(number_settings::Event::Minimum(
             "2".into(),
         )));
-        let SettingsDialog::Number(_, settings) = &draft.active_settings else {
+        let Some(settings) = draft.active_settings.state::<number_settings::State>() else {
             panic!("Number settings should remain open");
         };
         assert!(
