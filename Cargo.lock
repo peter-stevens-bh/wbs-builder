@@ -3761,6 +3761,7 @@ dependencies = [
  "chrono",
  "iced",
  "iced_runtime",
+ "iced_tiny_skia",
  "icu_calendar",
  "icu_casemap",
  "icu_datetime",

@@ -3,7 +3,9 @@
 use super::*;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_attribute_editor::{self as definitions, Event as Definition};
+use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_currency_settings as currency_settings;
+use crate::ui::components::stdwidget_date_settings as date_settings;
 use crate::ui::components::stdwidget_dialog::{self as dialog, DialogHelp, HelpContent, HelpEvent};
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_text_settings as text_settings;
@@ -727,4 +729,175 @@ fn currency_help_escape_preserves_focus_and_routes_to_active_child() {
         Some(Definition::Cancel)
     ));
     assert_eq!(app.workspace.project.definitions, original);
+}
+
+#[test]
+fn choice_and_date_real_view_help_routes_through_active_adapter_and_root() {
+    for (is_date, scope) in [
+        (false, "choice-settings-dialog"),
+        (true, "date-settings-dialog"),
+    ] {
+        // Arrange an unsaved parent edit and already-open parent help.
+        let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+        app.workspace
+            .project
+            .definitions
+            .insert_text(0, "Original")
+            .unwrap();
+        if is_date {
+            app.workspace
+                .project
+                .definitions
+                .set_date_settings(0)
+                .unwrap();
+        } else {
+            app.workspace
+                .project
+                .definitions
+                .set_choice_settings(0, vec!["Open".into(), "Done".into()], "Open".into())
+                .unwrap();
+        }
+        let original = app.workspace.project.definitions.clone();
+        let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+        let _ = app.update(definition_message(Definition::Name(0, "Draft".into())));
+        let _ = app.update(definition_message(Definition::Help(HelpEvent::Open)));
+        let _ = app.update(definition_message(Definition::OpenTypeSettings(0)));
+
+        // Mount the real parent view, including its active child adapter.
+        let view = definitions::AttributeEditorView::new(
+            app.workspace.definitions_draft.as_ref().unwrap(),
+        )
+        .view();
+        let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            iced::Font::default(),
+            iced::Pixels(16.0),
+        ));
+        let mut ui =
+            UserInterface::build(view, Size::new(1000.0, 1000.0), Cache::new(), &mut renderer);
+        let id = dialog::help_trigger_id(scope);
+        let mut focus = operation::focusable::focus::<()>(id.clone());
+        ui.operate(&renderer, &mut focus);
+        let mut focused = operation::focusable::find_focused();
+        ui.operate(&renderer, &mut operation::black_box(&mut focused));
+        assert!(matches!(focused.finish(), operation::Outcome::Some(actual) if actual == id));
+
+        // Space on the actual child help trigger must emit its typed envelope.
+        let key = keyboard::Key::Named(Named::Space);
+        let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: Physical::Code(Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut messages = Vec::new();
+        let (_, statuses) = ui.update(
+            &[event],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        assert_eq!(statuses[0], iced::event::Status::Captured);
+        let [message] = messages.as_slice() else {
+            panic!("expected one child event, got {messages:?}")
+        };
+        assert!(matches!(message, Definition::Settings(_)));
+        if is_date {
+            assert!(matches!(
+                message.settings_event::<date_settings::Event>(),
+                Some(date_settings::Event::Help(HelpEvent::Toggle))
+            ));
+            assert!(message.settings_event::<choice_settings::Event>().is_none());
+        } else {
+            assert!(matches!(
+                message.settings_event::<choice_settings::Event>(),
+                Some(choice_settings::Event::Help(HelpEvent::Toggle))
+            ));
+            assert!(message.settings_event::<date_settings::Event>().is_none());
+        }
+        let _ = app.update(definition_message(message.clone()));
+
+        // Escape first dismisses child help; another Escape would cancel it.
+        let escape = keyboard::Key::Named(Named::Escape);
+        let next = app
+            .workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .key_event(&escape, keyboard::Modifiers::empty())
+            .unwrap();
+        if is_date {
+            assert!(matches!(
+                next.settings_event::<date_settings::Event>(),
+                Some(date_settings::Event::Help(HelpEvent::Dismiss))
+            ));
+        } else {
+            assert!(matches!(
+                next.settings_event::<choice_settings::Event>(),
+                Some(choice_settings::Event::Help(HelpEvent::Dismiss))
+            ));
+        }
+        let _ = app.handle_key(escape.clone(), keyboard::Modifiers::empty());
+        let next = app
+            .workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .key_event(&escape, keyboard::Modifiers::empty())
+            .unwrap();
+        if is_date {
+            assert!(matches!(
+                next.settings_event::<date_settings::Event>(),
+                Some(date_settings::Event::Dialog(dialog::DialogAction::Cancel))
+            ));
+        } else {
+            assert!(matches!(
+                next.settings_event::<choice_settings::Event>(),
+                Some(choice_settings::Event::Dialog(dialog::DialogAction::Cancel))
+            ));
+        }
+        assert!(app.workspace.shell.attributes_open);
+        assert_eq!(app.workspace.project.definitions, original);
+
+        // Inspect a clone: cancelling only the child reveals unchanged parent help and draft.
+        let mut parent = app.workspace.definitions_draft.as_ref().unwrap().clone();
+        let _ = parent.update(Definition::Cancel);
+        assert!(matches!(
+            parent.key_event(&escape, keyboard::Modifiers::empty()),
+            Some(Definition::Help(HelpEvent::Dismiss))
+        ));
+        let definitions::Outcome::Save(saved, removed) = parent.update(Definition::Save) else {
+            panic!("parent draft should save")
+        };
+        let mut expected = original.clone();
+        expected.rename_all(&["Draft".into()]).unwrap();
+        assert_eq!(saved, expected);
+        assert!(removed.is_empty());
+
+        // An event from this opening must not affect a replacement child.
+        let _ = app.handle_key(escape.clone(), keyboard::Modifiers::empty());
+        let _ = app.update(definition_message(Definition::OpenTypeSettings(0)));
+        let _ = app.update(definition_message(message.clone()));
+        let next = app
+            .workspace
+            .definitions_draft
+            .as_ref()
+            .unwrap()
+            .key_event(&escape, keyboard::Modifiers::empty())
+            .unwrap();
+        if is_date {
+            assert!(matches!(
+                next.settings_event::<date_settings::Event>(),
+                Some(date_settings::Event::Dialog(dialog::DialogAction::Cancel))
+            ));
+        } else {
+            assert!(matches!(
+                next.settings_event::<choice_settings::Event>(),
+                Some(choice_settings::Event::Dialog(dialog::DialogAction::Cancel))
+            ));
+        }
+    }
 }

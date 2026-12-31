@@ -315,7 +315,8 @@ examples without changing validation or draft state. Both components route
 F1 and help-first Escape through the active settings adapter. The obsolete
 in-column `dialog_help` extension was removed after its final callers moved.
 
-Focused component and adapter tests, the full 492-test binary suite, native
-and WebAssembly checks, formatting, and diff checks passed. Native/browser
-interaction, click-through with the real Choice overlay, focus behavior, and
+Focused component and adapter tests, a headless app-level test that drives the
+real Choice/Date help trigger through the active adapter and root dispatch,
+the full 493-test binary suite, native and WebAssembly checks, formatting, and
+diff checks passed. Native/browser pointer click-through, focus behavior, and
 screen-reader support remain unverified.
