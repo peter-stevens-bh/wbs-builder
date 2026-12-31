@@ -31,8 +31,8 @@
   `src/ui/components/stdwidget_attribute_editor/settings_dialog.rs` maps
   child views with `.map(...)`, delegates updates, maps focus `Task`s, and
   currently centralizes most key-to-`DialogAction` translation. Emoticon has
-  its own picker-aware key handler. The Text pilot uses an opening-identified
-  trait-object adapter; other settings retain typed enum routing. Neither
+  its own picker-aware key handler. Text and Emoticon use a generic,
+  opening-identified trait-object adapter; other settings retain typed enum routing. Neither
   route is a help-support registry.
 - `App::subscription` in `src/app.rs` forwards ignored events, captured
   Escape for editor cancellation, and selected captured definitions keys.
@@ -93,7 +93,7 @@ identity is needed.
 
 ```text
 Base-panel `?` -> text_settings::Event::HelpToggle
-  -> Text adapter: map to opening-identified Event::Settings
+  -> generic component adapter: map to opening-identified Event::Settings
   -> .map(ViewEvent::Definition) -> .map(route_event)
   -> Message::Workspace(Definition(...))
   -> App::update -> WorkspaceState::update_definitions

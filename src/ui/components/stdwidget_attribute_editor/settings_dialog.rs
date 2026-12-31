@@ -47,7 +47,66 @@ impl fmt::Debug for SettingsMessage {
     }
 }
 
-/// Fixed compile-time adapter boundary; only Text uses it in this pilot.
+/// Typed contract for the fixed set of components using the adapter.
+pub(super) trait SettingsComponent: Clone + fmt::Debug + 'static {
+    type Event: Any + Clone + Send + Sync;
+
+    fn view(&self) -> iced::Element<'static, Self::Event>;
+    fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Self::Event>;
+    fn move_focus(reverse: bool) -> Task<Self::Event>;
+    fn update(&mut self, event: Self::Event) -> DialogOutcome<crate::model::AttributeDefinition>;
+    fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition>;
+}
+
+impl SettingsComponent for text_settings::State {
+    type Event = text_settings::Event;
+
+    fn view(&self) -> iced::Element<'static, Self::Event> {
+        self.view()
+    }
+
+    fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Self::Event> {
+        self.key_event(key, modifiers)
+    }
+
+    fn move_focus(reverse: bool) -> Task<Self::Event> {
+        text_settings::move_focus(reverse)
+    }
+
+    fn update(&mut self, event: Self::Event) -> DialogOutcome<crate::model::AttributeDefinition> {
+        self.update(event)
+    }
+
+    fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition> {
+        self.update(text_settings::Event::Dialog(DialogAction::Cancel))
+    }
+}
+
+impl SettingsComponent for emoticon::State {
+    type Event = emoticon::Event;
+
+    fn view(&self) -> iced::Element<'static, Self::Event> {
+        self.view()
+    }
+
+    fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Self::Event> {
+        self.key_event(key, modifiers)
+    }
+
+    fn move_focus(reverse: bool) -> Task<Self::Event> {
+        emoticon::move_focus(reverse)
+    }
+
+    fn update(&mut self, event: Self::Event) -> DialogOutcome<crate::model::AttributeDefinition> {
+        self.update(event)
+    }
+
+    fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition> {
+        self.update(emoticon::Event::Dialog(DialogAction::Cancel))
+    }
+}
+
+/// Object-safe boundary for the fixed compile-time adapters.
 pub(super) trait SettingsAdapter: fmt::Debug {
     fn clone_box(&self) -> Box<dyn SettingsAdapter>;
     fn view(&self) -> iced::Element<'static, Event>;
@@ -59,10 +118,7 @@ pub(super) trait SettingsAdapter: fmt::Debug {
     ) -> Option<DialogOutcome<crate::model::AttributeDefinition>>;
     fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition>;
     #[cfg(test)]
-    fn update_text_event(
-        &mut self,
-        event: text_settings::Event,
-    ) -> DialogOutcome<crate::model::AttributeDefinition>;
+    fn opening(&self) -> Opening;
 }
 
 impl Clone for Box<dyn SettingsAdapter> {
@@ -72,21 +128,21 @@ impl Clone for Box<dyn SettingsAdapter> {
 }
 
 #[derive(Debug, Clone)]
-struct TextAdapter {
+struct ComponentAdapter<S> {
     opening: Opening,
-    state: text_settings::State,
+    state: S,
 }
 
-impl TextAdapter {
-    fn new(definition: crate::model::AttributeDefinition) -> Self {
+impl<S> ComponentAdapter<S> {
+    fn new(state: S) -> Self {
         Self {
             opening: Arc::new(()),
-            state: text_settings::State::new(definition),
+            state,
         }
     }
 }
 
-impl SettingsAdapter for TextAdapter {
+impl<S: SettingsComponent> SettingsAdapter for ComponentAdapter<S> {
     fn clone_box(&self) -> Box<dyn SettingsAdapter> {
         Box::new(self.clone())
     }
@@ -106,7 +162,7 @@ impl SettingsAdapter for TextAdapter {
 
     fn move_focus(&self, reverse: bool) -> Task<Event> {
         let opening = self.opening.clone();
-        text_settings::move_focus(reverse)
+        S::move_focus(reverse)
             .map(move |event| Event::Settings(SettingsMessage::new(opening.clone(), event)))
     }
 
@@ -115,13 +171,13 @@ impl SettingsAdapter for TextAdapter {
         message: SettingsMessage,
     ) -> Option<DialogOutcome<crate::model::AttributeDefinition>> {
         if !Arc::ptr_eq(&self.opening, &message.opening) {
-            eprintln!("Ignoring stale Text settings event from a closed or replaced dialog.");
+            eprintln!("Ignoring stale settings event from a closed or replaced dialog.");
             return None;
         }
-        let Some(event) = message.payload.downcast_ref::<text_settings::Event>() else {
+        let Some(event) = message.payload.downcast_ref::<S::Event>() else {
             eprintln!(
-                "Ignoring invalid Text settings event payload: expected {}, received {}.",
-                std::any::type_name::<text_settings::Event>(),
+                "Ignoring invalid settings event payload: expected {}, received {}.",
+                std::any::type_name::<S::Event>(),
                 message.payload_name
             );
             return None;
@@ -130,54 +186,47 @@ impl SettingsAdapter for TextAdapter {
     }
 
     fn cancel(&mut self) -> DialogOutcome<crate::model::AttributeDefinition> {
-        self.state
-            .update(text_settings::Event::Dialog(DialogAction::Cancel))
+        self.state.cancel()
     }
 
     #[cfg(test)]
-    fn update_text_event(
-        &mut self,
-        event: text_settings::Event,
-    ) -> DialogOutcome<crate::model::AttributeDefinition> {
-        self.update(SettingsMessage::new(self.opening.clone(), event))
-            .expect("a fresh Text event must match its active adapter")
+    fn opening(&self) -> Opening {
+        self.opening.clone()
     }
 }
 
 #[derive(Debug, Clone)]
 /// Active child settings component for one attribute definition row.
 ///
-/// Text uses a trait-object adapter; other settings retain typed enum routing.
+/// Text and Emoticon use a trait-object adapter; other settings retain typed enum routing.
 /// Every successful child update returns the same
 /// normalized result type: a complete [`crate::model::AttributeDefinition`].
 pub(super) enum SettingsDialog {
     Closed,
-    Text(usize, Box<dyn SettingsAdapter>),
+    Component(usize, Box<dyn SettingsAdapter>),
     Integer(usize, integer_settings::State),
     Boolean(usize, boolean_settings::State),
     Choice(usize, choice_settings::State),
     Number(usize, number_settings::State),
     Currency(usize, currency_settings::State),
     Date(usize, date_settings::State),
-    Emoticon(usize, emoticon::State),
 }
 
 impl SettingsDialog {
-    pub(super) fn text(index: usize, definition: crate::model::AttributeDefinition) -> Self {
-        Self::Text(index, Box::new(TextAdapter::new(definition)))
+    pub(super) fn component<S: SettingsComponent>(index: usize, state: S) -> Self {
+        Self::Component(index, Box::new(ComponentAdapter::new(state)))
     }
 
     /// Builds the active child view and maps its local event into the parent.
     pub(super) fn view(&self) -> Option<iced::Element<'static, Event>> {
         match self {
-            Self::Text(_, editor) => Some(editor.view()),
+            Self::Component(_, editor) => Some(editor.view()),
             Self::Integer(_, editor) => Some(editor.view().map(Event::IntegerSettings)),
             Self::Boolean(_, editor) => Some(editor.view().map(Event::BooleanSettings)),
             Self::Choice(_, editor) => Some(editor.view().map(Event::ChoiceSettings)),
             Self::Number(_, editor) => Some(editor.view().map(Event::NumberSettings)),
             Self::Currency(_, editor) => Some(editor.view().map(Event::CurrencySettings)),
             Self::Date(_, editor) => Some(editor.view().map(Event::DateSettings)),
-            Self::Emoticon(_, editor) => Some(editor.view().map(Event::EmoticonSettings)),
             Self::Closed => None,
         }
     }
@@ -187,7 +236,7 @@ impl SettingsDialog {
         let action = stdwidget_dialog::dialog_key_action(key, modifiers);
         match self {
             Self::Closed => None,
-            Self::Text(_, editor) => editor.key_event(key, modifiers),
+            Self::Component(_, editor) => editor.key_event(key, modifiers),
             Self::Integer(_, editor) => {
                 editor.key_event(key, modifiers).map(Event::IntegerSettings)
             }
@@ -204,9 +253,6 @@ impl SettingsDialog {
             Self::Date(..) => action
                 .map(date_settings::Event::Dialog)
                 .map(Event::DateSettings),
-            Self::Emoticon(_, editor) => editor
-                .key_event(key, modifiers)
-                .map(Event::EmoticonSettings),
         }
     }
 
@@ -218,7 +264,7 @@ impl SettingsDialog {
     /// Moves focus within the active child's scope.
     pub(super) fn move_focus(&self, reverse: bool) -> Task<Event> {
         match self {
-            Self::Text(_, editor) => editor.move_focus(reverse),
+            Self::Component(_, editor) => editor.move_focus(reverse),
             Self::Integer(..) => integer_settings::move_focus(reverse).map(Event::IntegerSettings),
             Self::Boolean(..) => boolean_settings::move_focus(reverse).map(Event::BooleanSettings),
             Self::Choice(..) => choice_settings::move_focus(reverse).map(Event::ChoiceSettings),
@@ -227,7 +273,6 @@ impl SettingsDialog {
                 currency_settings::move_focus(reverse).map(Event::CurrencySettings)
             }
             Self::Date(..) => date_settings::move_focus(reverse).map(Event::DateSettings),
-            Self::Emoticon(..) => emoticon::move_focus(reverse).map(Event::EmoticonSettings),
             Self::Closed => Task::none(),
         }
     }
@@ -241,11 +286,17 @@ impl SettingsDialog {
         event: Event,
     ) -> Option<(usize, DialogOutcome<crate::model::AttributeDefinition>)> {
         match self {
-            Self::Text(index, editor) => {
+            Self::Component(index, editor) => {
                 let outcome = match event {
                     Event::Settings(message) => editor.update(message)?,
                     #[cfg(test)]
-                    Event::TextSettings(event) => editor.update_text_event(event),
+                    Event::TextSettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
+                    #[cfg(test)]
+                    Event::EmoticonSettings(event) => {
+                        editor.update(SettingsMessage::new(editor.opening(), event))?
+                    }
                     Event::Cancel => editor.cancel(),
                     _ => return None,
                 };
@@ -299,14 +350,6 @@ impl SettingsDialog {
                 };
                 Some((*index, editor.update(event)))
             }
-            Self::Emoticon(index, editor) => {
-                let event = match event {
-                    Event::EmoticonSettings(event) => event,
-                    Event::Cancel => emoticon::Event::Dialog(DialogAction::Cancel),
-                    _ => return None,
-                };
-                Some((*index, editor.update(event)))
-            }
             Self::Closed => None,
         }
     }
@@ -315,14 +358,13 @@ impl SettingsDialog {
     pub(super) fn index(&self) -> Option<usize> {
         match self {
             Self::Closed => None,
-            Self::Text(index, _)
+            Self::Component(index, _)
             | Self::Integer(index, _)
             | Self::Boolean(index, _)
             | Self::Choice(index, _)
             | Self::Number(index, _)
             | Self::Currency(index, _)
-            | Self::Date(index, _)
-            | Self::Emoticon(index, _) => Some(*index),
+            | Self::Date(index, _) => Some(*index),
         }
     }
 }
@@ -334,6 +376,139 @@ mod tests {
     use crate::ui::components::stdwidget_attribute_editor::{DefinitionsEditor, Outcome, State};
     use crate::ui::number_locale::NumberLocale;
     use iced::keyboard::{Key, Modifiers, key::Named};
+
+    #[test]
+    fn emoticon_picker_keys_use_settings_envelope_before_dialog_cancel() {
+        use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId};
+
+        fn emoticon_event(event: &Event) -> &emoticon::Event {
+            let Event::Settings(message) = event else {
+                panic!("Emoticon key must use the generic Settings envelope: {event:?}");
+            };
+            message
+                .payload
+                .downcast_ref::<emoticon::Event>()
+                .expect("Settings envelope must contain an Emoticon event")
+        }
+
+        // Arrange an open picker in an unstaged Emoticon settings dialog.
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        let id = EmoticonOptionId::new();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id,
+                    emoticon: EMOTICON_PALETTE[0].into(),
+                    description: "Blocked".into(),
+                }],
+                None,
+            )
+            .unwrap();
+        let original = definitions.clone();
+        let mut editor = State::new(&definitions);
+        editor.update(Event::OpenTypeSettings(0));
+        let staged = editor.rows[0].definition.clone();
+        assert!(matches!(
+            editor.update(Event::EmoticonSettings(emoticon::Event::Toggle(
+                emoticon::Picker::Icon(id)
+            ))),
+            Outcome::None
+        ));
+
+        // Act and assert: navigation and the first Escape go to the picker.
+        let down = editor
+            .key_event(&Key::Named(Named::ArrowDown), Modifiers::empty())
+            .expect("ArrowDown must reach the open picker");
+        assert!(matches!(
+            emoticon_event(&down),
+            emoticon::Event::PickerMove(false)
+        ));
+        assert!(matches!(editor.update(down), Outcome::None));
+        let escape = editor
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .expect("Escape must reach the open picker");
+        assert!(matches!(
+            emoticon_event(&escape),
+            emoticon::Event::PickerCancel
+        ));
+        assert!(matches!(editor.update(escape), Outcome::None));
+        assert_eq!(editor.rows[0].definition, staged);
+
+        // A second Escape cancels the dialog without staging the highlight.
+        let escape = editor
+            .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            .expect("Escape must cancel the dialog after closing the picker");
+        assert!(matches!(
+            emoticon_event(&escape),
+            emoticon::Event::Dialog(DialogAction::Cancel)
+        ));
+        assert!(matches!(editor.update(escape), Outcome::FocusName(0)));
+        assert!(matches!(editor.active_settings, SettingsDialog::Closed));
+        assert_eq!(editor.rows[0].definition, staged);
+        assert_eq!(definitions, original);
+    }
+
+    #[test]
+    fn emoticon_adapter_stages_fresh_events_and_rejects_stale_events() {
+        use crate::model::{EMOTICON_PALETTE, EmoticonOption, EmoticonOptionId};
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Status").unwrap();
+        let id = EmoticonOptionId::new();
+        definitions
+            .set_emoticon_settings(
+                0,
+                vec![EmoticonOption {
+                    id,
+                    emoticon: EMOTICON_PALETTE[0].into(),
+                    description: "Blocked".into(),
+                }],
+                None,
+            )
+            .unwrap();
+        let original = definitions.clone();
+        let mut editor = State::new(&definitions);
+        editor.update(Event::OpenTypeSettings(0));
+        assert!(
+            editor
+                .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                .is_none()
+        );
+        assert!(!editor.help_open);
+        let stale_save = editor
+            .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+            .expect("Emoticon Save must be routed");
+        assert!(matches!(
+            editor.update(Event::Cancel),
+            Outcome::FocusName(0)
+        ));
+        editor.update(Event::OpenTypeSettings(0));
+        let SettingsDialog::Component(_, adapter) = &editor.active_settings else {
+            panic!("Emoticon must use the component adapter");
+        };
+        let opening = adapter.opening();
+        assert!(matches!(
+            editor.update(Event::Settings(SettingsMessage::new(
+                opening.clone(),
+                emoticon::Event::Description(id, "Ready".into())
+            ))),
+            Outcome::None
+        ));
+        assert!(matches!(editor.update(stale_save), Outcome::None));
+        assert_eq!(editor.rows[0].definition, original.as_slice()[0]);
+        let save = Event::Settings(SettingsMessage::new(
+            opening,
+            emoticon::Event::Dialog(DialogAction::Save),
+        ));
+        assert!(matches!(editor.update(save), Outcome::FocusName(0)));
+        let AttributeType::Emoticon { options } = &editor.rows[0].definition.kind else {
+            panic!("staged definition must remain Emoticon");
+        };
+        assert_eq!(options[0].description, "Ready");
+        assert_eq!(definitions, original);
+    }
 
     #[test]
     fn currency_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {
@@ -911,7 +1086,10 @@ mod tests {
         assert!(matches!(editor.update(escape), Outcome::None));
 
         // Assert: the dialog is still open, invalid input remains, and nothing was staged.
-        assert!(matches!(editor.active_settings, SettingsDialog::Text(0, _)));
+        assert!(matches!(
+            editor.active_settings,
+            SettingsDialog::Component(0, _)
+        ));
         assert_eq!(editor.rows[0].definition, staged);
         assert_eq!(definitions, original);
         assert!(matches!(
@@ -990,7 +1168,7 @@ mod tests {
     #[test]
     fn text_adapter_rejects_mismatched_openings_and_payloads() {
         let definition = crate::model::AttributeDefinition::text("Summary".into());
-        let mut adapter = TextAdapter::new(definition.clone());
+        let mut adapter = ComponentAdapter::new(text_settings::State::new(definition.clone()));
         let old_opening = Arc::new(());
         let active_opening = adapter.opening.clone();
         let wrong_payload = || integer_settings::Event::Minimum("99".into());
@@ -1055,7 +1233,7 @@ mod tests {
         use iced_runtime::user_interface::{Cache, UserInterface};
 
         let definition = crate::model::AttributeDefinition::text("Summary".into());
-        let mut adapter = TextAdapter::new(definition);
+        let mut adapter = ComponentAdapter::new(text_settings::State::new(definition));
         adapter
             .state
             .update(text_settings::Event::Minimum("bad".into()));

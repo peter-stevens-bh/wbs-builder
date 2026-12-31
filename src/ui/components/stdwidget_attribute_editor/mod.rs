@@ -97,6 +97,7 @@ pub(crate) enum Event {
     NumberSettings(number_settings::Event),
     CurrencySettings(currency_settings::Event),
     DateSettings(date_settings::Event),
+    #[cfg(test)]
     EmoticonSettings(emoticon::Event),
     Save,
     Cancel,
@@ -507,7 +508,10 @@ impl State {
                 date_settings::FORMAT_INPUT_ID
             }
             AttributeType::Text { .. } => {
-                self.active_settings = SettingsDialog::text(index, row.definition.clone());
+                self.active_settings = SettingsDialog::component(
+                    index,
+                    text_settings::State::new(row.definition.clone()),
+                );
                 text_settings::MINIMUM_INPUT_ID
             }
             AttributeType::Emoticon { .. } => {
@@ -516,7 +520,7 @@ impl State {
                     .get(&row.definition.id)
                     .cloned()
                     .unwrap_or_default();
-                self.active_settings = SettingsDialog::Emoticon(
+                self.active_settings = SettingsDialog::component(
                     index,
                     emoticon::State::new(row.definition.clone(), used),
                 );
@@ -638,11 +642,12 @@ impl DefinitionsEditor for State {
 
     fn update(&mut self, event: Event) -> Outcome {
         #[cfg(test)]
-        let legacy_text_event = matches!(event, Event::TextSettings(_));
+        let legacy_adapter_event =
+            matches!(event, Event::TextSettings(_) | Event::EmoticonSettings(_));
         #[cfg(not(test))]
-        let legacy_text_event = false;
+        let legacy_adapter_event = false;
         if !matches!(self.active_settings, SettingsDialog::Closed)
-            && !legacy_text_event
+            && !legacy_adapter_event
             && !matches!(
                 event,
                 Event::NameBlur(_)
@@ -654,7 +659,6 @@ impl DefinitionsEditor for State {
                     | Event::ChoiceSettings(_)
                     | Event::NumberSettings(_)
                     | Event::CurrencySettings(_)
-                    | Event::EmoticonSettings(_)
             )
         {
             return Outcome::None;
@@ -682,15 +686,16 @@ impl DefinitionsEditor for State {
             }
             Event::NameBlur(key) => self.update_name_blur_handler(key),
             #[cfg(test)]
-            event @ Event::TextSettings(_) => self.update_settings_handler(event),
+            event @ (Event::TextSettings(_) | Event::EmoticonSettings(_)) => {
+                self.update_settings_handler(event)
+            }
             event @ (Event::Settings(_)
             | Event::DateSettings(_)
             | Event::IntegerSettings(_)
             | Event::BooleanSettings(_)
             | Event::ChoiceSettings(_)
             | Event::NumberSettings(_)
-            | Event::CurrencySettings(_)
-            | Event::EmoticonSettings(_)) => self.update_settings_handler(event),
+            | Event::CurrencySettings(_)) => self.update_settings_handler(event),
             Event::MoveFocus(reverse) => self.update_move_focus_handler(reverse),
             Event::ConfirmRemove => self.update_confirm_remove_handler(),
             Event::CancelRemove => self.update_cancel_remove_handler(),
