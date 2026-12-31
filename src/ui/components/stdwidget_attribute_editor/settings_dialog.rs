@@ -45,37 +45,30 @@ impl SettingsDialog {
 
     /// Converts an editor key event into the active child's dialog action.
     pub(super) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
-        if let Self::Text(_, editor) = self {
-            return editor.key_event(key, modifiers).map(Event::TextSettings);
-        }
-        if let Self::Integer(_, editor) = self {
-            return editor.key_event(key, modifiers).map(Event::IntegerSettings);
-        }
-        if let Self::Number(_, editor) = self {
-            return editor.key_event(key, modifiers).map(Event::NumberSettings);
-        }
-        if let Self::Currency(_, editor) = self {
-            return editor
+        let action = stdwidget_dialog::dialog_key_action(key, modifiers);
+        match self {
+            Self::Closed => None,
+            Self::Text(_, editor) => editor.key_event(key, modifiers).map(Event::TextSettings),
+            Self::Integer(_, editor) => {
+                editor.key_event(key, modifiers).map(Event::IntegerSettings)
+            }
+            Self::Boolean(..) => action
+                .map(boolean_settings::Event::Dialog)
+                .map(Event::BooleanSettings),
+            Self::Choice(..) => action
+                .map(choice_settings::Event::Dialog)
+                .map(Event::ChoiceSettings),
+            Self::Number(_, editor) => editor.key_event(key, modifiers).map(Event::NumberSettings),
+            Self::Currency(_, editor) => editor
                 .key_event(key, modifiers)
-                .map(Event::CurrencySettings);
-        }
-        if let Self::Emoticon(_, editor) = self {
-            return editor
+                .map(Event::CurrencySettings),
+            Self::Date(..) => action
+                .map(date_settings::Event::Dialog)
+                .map(Event::DateSettings),
+            Self::Emoticon(_, editor) => editor
                 .key_event(key, modifiers)
-                .map(Event::EmoticonSettings);
+                .map(Event::EmoticonSettings),
         }
-        let action = stdwidget_dialog::dialog_key_action(key, modifiers)?;
-        Some(match self {
-            Self::Closed => return None,
-            Self::Text(..) => unreachable!("Text keys are handled above"),
-            Self::Integer(..) => unreachable!("Integer keys are handled above"),
-            Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
-            Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
-            Self::Number(..) => unreachable!("Number keys are handled above"),
-            Self::Currency(..) => unreachable!("Currency keys are handled above"),
-            Self::Date(..) => Event::DateSettings(date_settings::Event::Dialog(action)),
-            Self::Emoticon(..) => unreachable!("Emoticon keys are handled above"),
-        })
     }
 
     /// Closes the child settings component without changing its definition row.
