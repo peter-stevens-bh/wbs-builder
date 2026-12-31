@@ -2,10 +2,13 @@
 
 use crate::model::{AttributeDefinition, AttributeType, NumberSettingsDraft};
 use crate::ui::components::stdwidget_dialog;
-use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
+use crate::ui::components::stdwidget_dialog::{
+    DialogAction, DialogHandler, DialogHelp, DialogOutcome, HelpContent, HelpEvent,
+};
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{DialogStyleExt, Style};
-use iced::widget::{column, text};
+use iced::keyboard::{self, Key, key::Named};
+use iced::widget::column;
 use iced::{Element, Task};
 
 pub(crate) const PRECISION_INPUT_ID: &str = "number-settings-precision";
@@ -20,6 +23,7 @@ pub(crate) enum Event {
     Maximum(String),
     Default(String),
     Blur(Field),
+    Help(HelpEvent),
     Dialog(DialogAction),
 }
 
@@ -50,6 +54,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: [bool; 4],
     field_errors: [Option<String>; 4],
+    help_open: bool,
 }
 
 pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
@@ -145,6 +150,7 @@ impl State {
             error: None,
             touched: [false; 4],
             field_errors: Default::default(),
+            help_open: false,
         }
     }
 
@@ -258,6 +264,37 @@ impl State {
         })
     }
 
+    fn help_content() -> Option<HelpContent> {
+        Some(HelpContent::new(
+            "Help: Number Settings",
+            [
+                "Precision is 0–9 decimal places. Bounds are inclusive and optional.",
+                "Use regional number separators. Leave the default empty for no default.",
+                "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        ))
+    }
+
+    /// Routes keyboard actions for the active number settings dialog.
+    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        match key.as_ref() {
+            Key::Named(Named::F1) if Self::help_content().is_some() => {
+                Some(Event::Help(HelpEvent::Open))
+            }
+            Key::Named(Named::Escape) if self.help_open => Some(Event::Help(HelpEvent::Dismiss)),
+            Key::Named(Named::Escape) => Some(Event::Dialog(DialogAction::Cancel)),
+            Key::Named(Named::Enter) if modifiers.control() => {
+                Some(Event::Dialog(DialogAction::Save))
+            }
+            _ => stdwidget_dialog::navigation_direction(key, modifiers)
+                .map(|reverse| Event::Dialog(DialogAction::MoveFocus(reverse))),
+        }
+    }
+
     /// Updates the draft and returns a validated save or cancellation outcome.
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
@@ -273,6 +310,14 @@ impl State {
                 }
                 return Outcome::None;
             }
+            Event::Help(event) => {
+                match event {
+                    HelpEvent::Toggle => self.help_open = !self.help_open,
+                    HelpEvent::Open => self.help_open = true,
+                    HelpEvent::Dismiss => self.help_open = false,
+                }
+                return Outcome::None;
+            }
             Event::Dialog(action) => return self.handle_action(action),
         }
         self.error = None;
@@ -282,13 +327,7 @@ impl State {
 
     /// Builds the number settings dialog and emits its local events.
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        let content = column![text("Number settings").dialog_title()]
-            .dialog_help([
-                "Precision is 0–9 decimal places. Bounds are inclusive and optional.",
-                "Use regional number separators. Leave the default empty for no default.",
-                "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
-                "Save stages these settings; save Attributes to apply them.",
-            ])
+        let content = column![]
             .push(stdwidget_dialog::text_field(
                 "Precision",
                 "",
@@ -325,15 +364,21 @@ impl State {
                 Event::Blur(Field::Default),
                 self.field_errors[Field::Default.index()].as_deref(),
             ))
-            .spacing_field();
-        content
-            .dialog_error_message(self.error.as_deref())
-            .into_save_cancel_panel(
-                Self::SCOPE,
-                Style::DIALOG_SETTINGS_WIDTH,
-                Style::DIALOG_SETTINGS_HEIGHT,
-                Event::Dialog,
-            )
+            .spacing_field()
+            .dialog_error_message(self.error.as_deref());
+        stdwidget_dialog::panel_with_help(
+            Self::SCOPE,
+            Style::DIALOG_SETTINGS_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
+            "Number settings",
+            content,
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
+            Self::help_content()
+                .map(|content| DialogHelp::new(content, self.help_open, Event::Help)),
+        )
     }
 }
 
@@ -352,6 +397,53 @@ mod tests {
             min: String::new(),
             max: String::new(),
             default_value: String::new(),
+        }
+    }
+
+    #[test]
+    fn help_content_is_supplied_and_initially_closed() {
+        let state = State::new_draft(draft(), NumberLocale::new("de-DE"));
+        let content = State::help_content().expect("Number settings provide help");
+        assert_eq!(content.accessible_name, "Help: Number Settings");
+        assert_eq!(
+            content.lines,
+            [
+                "Precision is 0–9 decimal places. Bounds are inclusive and optional.",
+                "Use regional number separators. Leave the default empty for no default.",
+                "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ]
+        );
+        assert!(!state.help_open);
+    }
+
+    #[test]
+    fn help_events_preserve_invalid_draft_validation_and_locale_errors() {
+        for locale in [
+            NumberLocale::new("de-DE"),
+            Err("Locale unavailable.".into()),
+        ] {
+            let mut state = State::new_draft(draft(), locale);
+            state.update(Event::Minimum("1.5".into()));
+            state.update(Event::Blur(Field::Minimum));
+            assert!(matches!(
+                state.update(Event::Dialog(DialogAction::Save)),
+                Outcome::None
+            ));
+            let before = format!("{state:?}");
+            for (event, open) in [
+                (HelpEvent::Toggle, true),
+                (HelpEvent::Toggle, false),
+                (HelpEvent::Open, true),
+                (HelpEvent::Open, true),
+                (HelpEvent::Dismiss, false),
+            ] {
+                assert!(matches!(state.update(Event::Help(event)), Outcome::None));
+                assert_eq!(state.help_open, open);
+                let mut closed = state.clone();
+                closed.help_open = false;
+                assert_eq!(format!("{closed:?}"), before);
+            }
         }
     }
 

@@ -51,6 +51,9 @@ impl SettingsDialog {
         if let Self::Integer(_, editor) = self {
             return editor.key_event(key, modifiers).map(Event::IntegerSettings);
         }
+        if let Self::Number(_, editor) = self {
+            return editor.key_event(key, modifiers).map(Event::NumberSettings);
+        }
         if let Self::Emoticon(_, editor) = self {
             return editor
                 .key_event(key, modifiers)
@@ -67,7 +70,7 @@ impl SettingsDialog {
             Self::Integer(..) => unreachable!("Integer keys are handled above"),
             Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
             Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
-            Self::Number(..) => Event::NumberSettings(number_settings::Event::Dialog(action)),
+            Self::Number(..) => unreachable!("Number keys are handled above"),
             Self::Currency(..) => Event::CurrencySettings(currency_settings::Event::Dialog(action)),
             Self::Date(..) => Event::DateSettings(date_settings::Event::Dialog(action)),
             Self::Emoticon(..) => unreachable!("Emoticon keys are handled above"),
@@ -196,6 +199,167 @@ mod tests {
     use crate::ui::components::stdwidget_attribute_editor::{DefinitionsEditor, Outcome, State};
     use crate::ui::number_locale::NumberLocale;
     use iced::keyboard::{Key, Modifiers, key::Named};
+
+    #[test]
+    fn number_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {
+        // Arrange localized staged settings and a touched, invalid Number draft.
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Amount").unwrap();
+        definitions
+            .set_number_settings(0, 2, Some(0.into()), Some(10.into()), "2".into())
+            .unwrap();
+        let original = definitions.clone();
+        let mut editor = State::with_locale(&definitions, NumberLocale::new("de-DE"));
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::NumberSettings(number_settings::Event::Minimum(
+            "-1,50".into(),
+        )));
+        editor.update(Event::NumberSettings(number_settings::Event::Maximum(
+            "8,00".into(),
+        )));
+        editor.update(Event::NumberSettings(number_settings::Event::Default(
+            "3,455".into(),
+        )));
+        assert!(matches!(
+            editor.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::FocusName(0)
+        ));
+        let staged = editor.rows[0].definition.clone();
+        assert_eq!(staged.default_value, "3.46");
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::NumberSettings(number_settings::Event::Minimum(
+            "1.5".into(),
+        )));
+        editor.update(Event::NumberSettings(number_settings::Event::Blur(
+            number_settings::Field::Minimum,
+        )));
+        assert!(matches!(
+            editor.update(Event::NumberSettings(number_settings::Event::Dialog(
+                DialogAction::Save
+            ))),
+            Outcome::None
+        ));
+        let SettingsDialog::Number(0, child) = &editor.active_settings else {
+            panic!("invalid Save must leave Number Settings open");
+        };
+        let field_error = child
+            .field_error(number_settings::Field::Minimum)
+            .expect("invalid localized minimum must be marked")
+            .to_owned();
+        // The snapshot includes the draft, touched fields and validation errors.
+        let before_help = format!("{child:?}");
+
+        // Act: one or two F1 presses must both leave help open for Escape.
+        for presses in [1, 2] {
+            let mut active = editor.clone();
+            for _ in 0..presses {
+                let event = active
+                    .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                    .expect("F1 must reach active Number Settings help");
+                assert!(matches!(&event, Event::NumberSettings(_)));
+                assert!(matches!(active.update(event), Outcome::None));
+                let SettingsDialog::Number(0, child) = &active.active_settings else {
+                    panic!("opening help must leave Number Settings open");
+                };
+                assert_eq!(
+                    child.field_error(number_settings::Field::Minimum),
+                    Some(field_error.as_str())
+                );
+                assert_eq!(active.rows[0].definition, staged);
+            }
+            let escape = active
+                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                .expect("Escape must dismiss Number Settings help");
+            assert!(matches!(&escape, Event::NumberSettings(_)));
+            assert!(matches!(active.update(escape), Outcome::None));
+
+            // Assert help alone changed neither the draft nor staged settings.
+            let SettingsDialog::Number(0, child) = &active.active_settings else {
+                panic!("first Escape must leave Number Settings open");
+            };
+            assert_eq!(format!("{child:?}"), before_help);
+            assert_eq!(active.rows[0].definition, staged);
+            assert_eq!(definitions, original);
+
+            // A second Escape cancels the child without discarding staged settings.
+            let mut cancelled = active.clone();
+            let escape = cancelled
+                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                .expect("Escape must cancel after help is dismissed");
+            assert!(matches!(cancelled.update(escape), Outcome::FocusName(0)));
+            assert!(matches!(cancelled.active_settings, SettingsDialog::Closed));
+            assert_eq!(cancelled.rows[0].definition, staged);
+
+            // Invalid Save still fails; localized correction can be staged normally.
+            assert!(matches!(
+                active.update(Event::NumberSettings(number_settings::Event::Dialog(
+                    DialogAction::Save
+                ))),
+                Outcome::None
+            ));
+            active.update(Event::NumberSettings(number_settings::Event::Minimum(
+                "2,50".into(),
+            )));
+            assert!(matches!(
+                active.update(Event::NumberSettings(number_settings::Event::Dialog(
+                    DialogAction::Save
+                ))),
+                Outcome::FocusName(0)
+            ));
+            assert_eq!(
+                active.rows[0].definition.kind,
+                AttributeType::Number {
+                    precision: 2,
+                    min: Some("2.50".parse().unwrap()),
+                    max: Some("8.00".parse().unwrap()),
+                }
+            );
+            assert_eq!(active.rows[0].definition.default_value, "3.46");
+            assert_eq!(definitions, original);
+        }
+    }
+
+    #[test]
+    fn number_help_toggle_and_outside_dismiss_route_to_active_child() {
+        use stdwidget_dialog::HelpEvent;
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Amount").unwrap();
+        definitions
+            .set_number_settings(0, 2, None, None, String::new())
+            .unwrap();
+        let mut editor = State::with_locale(&definitions, NumberLocale::new("de-DE"));
+        editor.update(Event::OpenTypeSettings(0));
+        let staged = editor.rows[0].definition.clone();
+        editor.update(Event::NumberSettings(number_settings::Event::Minimum(
+            "1.5".into(),
+        )));
+        editor.update(Event::NumberSettings(number_settings::Event::Blur(
+            number_settings::Field::Minimum,
+        )));
+        let SettingsDialog::Number(_, child) = &editor.active_settings else {
+            panic!("Number Settings must be open");
+        };
+        let before = format!("{child:?}");
+        for help in [
+            HelpEvent::Toggle,
+            HelpEvent::Toggle,
+            HelpEvent::Open,
+            HelpEvent::Dismiss,
+        ] {
+            assert!(matches!(
+                editor.update(Event::NumberSettings(number_settings::Event::Help(help))),
+                Outcome::None
+            ));
+        }
+        let SettingsDialog::Number(_, child) = &editor.active_settings else {
+            panic!("help events must not close Number Settings");
+        };
+        assert_eq!(format!("{child:?}"), before);
+        assert_eq!(editor.rows[0].definition, staged);
+    }
 
     #[test]
     fn integer_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {
