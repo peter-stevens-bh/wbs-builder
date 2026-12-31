@@ -1,9 +1,11 @@
 //! Adapts the single-choice settings draft to a child settings dialog.
 
 use crate::model::{AttributeDefinition, AttributeType, ChoiceSettingsDraft};
+use crate::ui::components::help_tooltip::{DialogHelp, HelpContent, HelpEvent};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{DialogStyleExt, Style};
+use iced::keyboard::{self, Key};
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
 
@@ -15,6 +17,7 @@ pub(crate) enum Event {
     Choices(String),
     Default(String),
     Blur(Field),
+    Help(HelpEvent),
     Dialog(DialogAction),
 }
 
@@ -40,6 +43,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: [bool; 2],
     field_errors: [Option<String>; 2],
+    help_open: bool,
 }
 
 pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
@@ -86,6 +90,7 @@ impl State {
             error: None,
             touched: [false; 2],
             field_errors: Default::default(),
+            help_open: false,
         }
     }
 
@@ -111,6 +116,32 @@ impl State {
         }
     }
 
+    fn help_content() -> Option<HelpContent> {
+        Some(HelpContent::new(
+            "Help: Choice Settings",
+            [
+                "Enter distinct choices separated by commas.",
+                "The default must match a choice, or be empty.",
+                "Choose a default from the list; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        ))
+    }
+
+    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        stdwidget_dialog::settings_key_event(
+            key,
+            modifiers,
+            self.help_open,
+            || Self::help_content().is_some(),
+            Event::Help,
+            Event::Dialog,
+        )
+    }
+
     /// Updates the draft and returns a validated save or cancellation outcome.
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
@@ -120,6 +151,14 @@ impl State {
             Event::Blur(field) => {
                 self.touched[field.index()] = true;
                 self.refresh_field_errors();
+                return Outcome::None;
+            }
+            Event::Help(event) => {
+                match event {
+                    HelpEvent::Toggle => self.help_open = !self.help_open,
+                    HelpEvent::Open => self.help_open = true,
+                    HelpEvent::Dismiss => self.help_open = false,
+                }
                 return Outcome::None;
             }
             Event::Dialog(action) => return self.handle_action(action),
@@ -167,13 +206,7 @@ impl State {
         if let Some(error) = default_error {
             default_field = default_field.push(text(error).dialog_error());
         }
-        let content = column![text("Choice settings").dialog_title()]
-            .dialog_help([
-                "Enter distinct choices separated by commas.",
-                "The default must match a choice, or be empty.",
-                "Choose a default from the list; Ctrl+Enter saves; Escape cancels.",
-                "Save stages these settings; save Attributes to apply them.",
-            ])
+        let content = column![]
             .push(stdwidget_dialog::text_field(
                 "Choices",
                 "",
@@ -189,14 +222,20 @@ impl State {
                     .align_y(iced::Alignment::Center),
             )
             .spacing_field();
-        content
-            .dialog_error_message(self.error.as_deref())
-            .into_save_cancel_panel(
-                Self::SCOPE,
-                Style::DIALOG_SETTINGS_WIDTH,
-                Style::DIALOG_SETTINGS_HEIGHT,
-                Event::Dialog,
-            )
+        let content = content.dialog_error_message(self.error.as_deref());
+        stdwidget_dialog::panel_with_help(
+            Self::SCOPE,
+            Style::DIALOG_SETTINGS_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
+            "Choice settings",
+            content,
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
+            Self::help_content()
+                .map(|content| DialogHelp::new(content, self.help_open, Event::Help)),
+        )
     }
 }
 
@@ -208,6 +247,7 @@ pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::keyboard::{Modifiers, key::Named};
 
     #[test]
     fn default_selection_and_removed_choices_are_validated() {
@@ -265,5 +305,65 @@ mod tests {
         ));
         assert!(untouched.field_errors[Field::Choices.index()].is_some());
         assert_eq!(untouched.draft.choices, "One,");
+    }
+
+    #[test]
+    fn help_routes_keyboard_actions_without_changing_invalid_draft() {
+        let mut state = State::new_draft(ChoiceSettingsDraft {
+            choices: "One, one".into(),
+            default_value: "One".into(),
+        });
+        state.update(Event::Blur(Field::Choices));
+        assert!(matches!(
+            state.update(Event::Dialog(DialogAction::Save)),
+            Outcome::None
+        ));
+        let draft = state.draft.clone();
+        let error = state.error.clone();
+        let field_errors = state.field_errors.clone();
+
+        assert!(!state.help_open);
+        assert!(matches!(
+            state.key_event(&iced::keyboard::Key::Named(Named::F1), Modifiers::empty()),
+            Some(Event::Help(HelpEvent::Open))
+        ));
+        state.update(Event::Help(HelpEvent::Open));
+        assert_eq!(state.draft, draft);
+        assert_eq!(state.error, error);
+        assert_eq!(state.field_errors, field_errors);
+
+        assert!(matches!(
+            state.key_event(
+                &iced::keyboard::Key::Named(Named::Escape),
+                Modifiers::empty()
+            ),
+            Some(Event::Help(HelpEvent::Dismiss))
+        ));
+        state.update(Event::Help(HelpEvent::Dismiss));
+        assert_eq!(state.draft, draft);
+        assert_eq!(state.error, error);
+        assert_eq!(state.field_errors, field_errors);
+        assert!(matches!(
+            state.key_event(
+                &iced::keyboard::Key::Named(Named::Escape),
+                Modifiers::empty()
+            ),
+            Some(Event::Dialog(DialogAction::Cancel))
+        ));
+    }
+
+    #[test]
+    fn help_content_preserves_choice_guidance() {
+        let content = State::help_content().expect("Choice Settings provides help");
+        assert_eq!(content.accessible_name, "Help: Choice Settings");
+        assert_eq!(
+            content.lines,
+            [
+                "Enter distinct choices separated by commas.",
+                "The default must match a choice, or be empty.",
+                "Choose a default from the list; Ctrl+Enter saves; Escape cancels.",
+                "Save stages these settings; save Attributes to apply them.",
+            ]
+        );
     }
 }

@@ -87,13 +87,6 @@ pub(crate) trait ApplyDialogStyle<Marker> {
     fn apply_dialog_style(self) -> Self;
 }
 
-pub(crate) trait ApplyDialogHelp {
-    fn apply_dialog_help<I, S>(self, lines: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>;
-}
-
 pub(crate) trait ApplyDialogError {
     fn apply_dialog_error(self, error: Option<&str>) -> Self;
 }
@@ -223,15 +216,6 @@ pub(crate) trait DialogStyleExt: Sized {
         self.apply_dialog_style()
     }
 
-    fn dialog_help<I, S>(self, lines: I) -> Self
-    where
-        Self: ApplyDialogHelp,
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.apply_dialog_help(lines)
-    }
-
     fn dialog_error_message(self, error: Option<&str>) -> Self
     where
         Self: ApplyDialogError,
@@ -303,25 +287,6 @@ macro_rules! impl_dialog_layout_style {
 
 impl_dialog_layout_style!(Column);
 impl_dialog_layout_style!(Row);
-
-impl<'a, Message, Theme, Renderer> ApplyDialogHelp
-    for iced::widget::Column<'a, Message, Theme, Renderer>
-where
-    Message: 'a,
-    Theme: iced::widget::text::Catalog + 'a,
-    Renderer: iced::advanced::Renderer + iced::advanced::text::Renderer + 'a,
-    Theme::Class<'a>: From<iced::widget::text::StyleFn<'a, Theme>>,
-{
-    fn apply_dialog_help<I, S>(self, lines: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        lines.into_iter().fold(self, |column, line| {
-            column.push(iced::widget::Text::<'a, Theme, Renderer>::new(line.into()).dialog_detail())
-        })
-    }
-}
 
 impl<'a, Message, Renderer> ApplyDialogError for iced::widget::Column<'a, Message, Theme, Renderer>
 where

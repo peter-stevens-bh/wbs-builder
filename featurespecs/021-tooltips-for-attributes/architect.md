@@ -305,3 +305,17 @@ Tasks/subscriptions, or a nested help modal. Do not reuse the full-screen
 `HelpDialog` or mount the experimental measured helper unchanged. No product
 or architecture blocker is unresolved; native/browser focus, event capture,
 clipping, and screen-reader behavior remain verification dependencies.
+
+## Implementation progress — Choice and Date
+
+Choice and Date Settings now supply dialog-specific help through the shared
+panel. Their existing explanatory text moved out of the body; Date's custom
+pattern example is recomputed from the current draft and reports unavailable
+examples without changing validation or draft state. Both components route
+F1 and help-first Escape through the active settings adapter. The obsolete
+in-column `dialog_help` extension was removed after its final callers moved.
+
+Focused component and adapter tests, the full 492-test binary suite, native
+and WebAssembly checks, formatting, and diff checks passed. Native/browser
+interaction, click-through with the real Choice overlay, focus behavior, and
+screen-reader support remain unverified.

@@ -153,18 +153,8 @@ settings_component!(
         stdwidget_dialog::dialog_key_action(key, modifiers).map(boolean_settings::Event::Dialog)
     }
 );
-settings_component!(
-    choice_settings,
-    |_: &choice_settings::State, key: &Key, modifiers| {
-        stdwidget_dialog::dialog_key_action(key, modifiers).map(choice_settings::Event::Dialog)
-    }
-);
-settings_component!(
-    date_settings,
-    |_: &date_settings::State, key: &Key, modifiers| {
-        stdwidget_dialog::dialog_key_action(key, modifiers).map(date_settings::Event::Dialog)
-    }
-);
+settings_component!(choice_settings, choice_settings::State::key_event);
+settings_component!(date_settings, date_settings::State::key_event);
 
 /// Object-safe boundary for the fixed compile-time adapters.
 pub(super) trait SettingsAdapter: fmt::Debug {
@@ -1428,10 +1418,10 @@ mod tests {
             let (name, has_help) = match &kind {
                 AttributeType::Integer { .. } => ("Integer", true),
                 AttributeType::YesNo => ("Boolean", false),
-                AttributeType::Choice { .. } => ("Choice", false),
+                AttributeType::Choice { .. } => ("Choice", true),
                 AttributeType::Number { .. } => ("Number", true),
                 AttributeType::Currency { .. } => ("Currency", true),
-                AttributeType::Date { .. } => ("Date", false),
+                AttributeType::Date { .. } => ("Date", true),
                 _ => continue,
             };
             tested += 1;
