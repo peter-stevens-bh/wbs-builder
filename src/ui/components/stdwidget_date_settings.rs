@@ -9,7 +9,7 @@ use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, Dialo
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{DialogStyleExt, Style};
 use iced::keyboard::{self, Key};
-use iced::widget::{column, row, text};
+use iced::widget::{Column, column, row, text};
 use iced::{Element, Task};
 
 const EXAMPLE_PATTERN: &str = "d/mm/yyyy";
@@ -337,7 +337,7 @@ impl State {
         )
     }
 
-    pub(crate) fn view(&self) -> Element<'static, Event> {
+    fn format_fields(&self) -> Column<'static, Event> {
         let format_invalid = self.field_error(Field::Format).is_some();
         let mut content = column![
             row![text("Format").dialog_label(), {
@@ -373,12 +373,48 @@ impl State {
                 self.field_error(Field::Pattern),
             ));
         }
-        content = content
-            .push(text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.").dialog_detail())
-            .push(stdwidget_dialog::text_field("Minimum", "Optional date", &self.draft.min, MINIMUM_INPUT_ID, Event::Minimum, Event::Blur(Field::Minimum), self.field_error(Field::Minimum)))
-            .push(stdwidget_dialog::text_field("Maximum", "Optional date", &self.draft.max, MAXIMUM_INPUT_ID, Event::Maximum, Event::Blur(Field::Maximum), self.field_error(Field::Maximum)))
-            .push(stdwidget_dialog::text_field("Default", "Optional date", &self.draft.default_value, DEFAULT_INPUT_ID, Event::Default, Event::Blur(Field::Default), self.field_error(Field::Default)));
-        let content = content.dialog_error_message(self.error.as_deref());
+        content
+    }
+
+    fn date_bounds_fields(&self, content: Column<'static, Event>) -> Column<'static, Event> {
+        content
+            .push(
+                text("Bounds are inclusive. Enter dates in local order or ISO; leave fields empty for none.")
+                    .dialog_detail(),
+            )
+            .push(stdwidget_dialog::text_field(
+                "Minimum",
+                "Optional date",
+                &self.draft.min,
+                MINIMUM_INPUT_ID,
+                Event::Minimum,
+                Event::Blur(Field::Minimum),
+                self.field_error(Field::Minimum),
+            ))
+            .push(stdwidget_dialog::text_field(
+                "Maximum",
+                "Optional date",
+                &self.draft.max,
+                MAXIMUM_INPUT_ID,
+                Event::Maximum,
+                Event::Blur(Field::Maximum),
+                self.field_error(Field::Maximum),
+            ))
+            .push(stdwidget_dialog::text_field(
+                "Default",
+                "Optional date",
+                &self.draft.default_value,
+                DEFAULT_INPUT_ID,
+                Event::Default,
+                Event::Blur(Field::Default),
+                self.field_error(Field::Default),
+            ))
+    }
+
+    pub(crate) fn view(&self) -> Element<'static, Event> {
+        let content = self
+            .date_bounds_fields(self.format_fields())
+            .dialog_error_message(self.error.as_deref());
         stdwidget_dialog::panel_with_help(
             Self::SCOPE,
             Style::DIALOG_STANDARD_WIDTH,
