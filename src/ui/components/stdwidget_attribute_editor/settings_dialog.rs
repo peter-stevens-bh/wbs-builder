@@ -54,6 +54,11 @@ impl SettingsDialog {
         if let Self::Number(_, editor) = self {
             return editor.key_event(key, modifiers).map(Event::NumberSettings);
         }
+        if let Self::Currency(_, editor) = self {
+            return editor
+                .key_event(key, modifiers)
+                .map(Event::CurrencySettings);
+        }
         if let Self::Emoticon(_, editor) = self {
             return editor
                 .key_event(key, modifiers)
@@ -71,7 +76,7 @@ impl SettingsDialog {
             Self::Boolean(..) => Event::BooleanSettings(boolean_settings::Event::Dialog(action)),
             Self::Choice(..) => Event::ChoiceSettings(choice_settings::Event::Dialog(action)),
             Self::Number(..) => unreachable!("Number keys are handled above"),
-            Self::Currency(..) => Event::CurrencySettings(currency_settings::Event::Dialog(action)),
+            Self::Currency(..) => unreachable!("Currency keys are handled above"),
             Self::Date(..) => Event::DateSettings(date_settings::Event::Dialog(action)),
             Self::Emoticon(..) => unreachable!("Emoticon keys are handled above"),
         })
@@ -199,6 +204,267 @@ mod tests {
     use crate::ui::components::stdwidget_attribute_editor::{DefinitionsEditor, Outcome, State};
     use crate::ui::number_locale::NumberLocale;
     use iced::keyboard::{Key, Modifiers, key::Named};
+
+    #[test]
+    fn currency_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {
+        use crate::model::CurrencyFormat;
+        use currency_settings::{CurrencyChoice, CurrencyFormatChoice, Field};
+        use iso_currency::Currency;
+
+        for locale_name in ["de-DE", "en-US"] {
+            for (format_choice, format) in [
+                (CurrencyFormatChoice::Symbol, CurrencyFormat::Symbol),
+                (CurrencyFormatChoice::Code, CurrencyFormat::Code),
+            ] {
+                // Arrange: stage a changed currency/format and a rounded localized
+                // default before opening a second, invalid and touched draft.
+                let locale = NumberLocale::new(locale_name).unwrap();
+                let mut definitions = AttributeDefinitions::default();
+                definitions.insert_text(0, "Cost").unwrap();
+                definitions
+                    .set_currency_settings(0, Currency::EUR, CurrencyFormat::Code, 2, "2".into())
+                    .unwrap();
+                let original = definitions.clone();
+                let mut editor = State::with_locale(&definitions, Ok(locale.clone()));
+                editor.update(Event::OpenTypeSettings(0));
+                editor.update(Event::CurrencySettings(currency_settings::Event::Currency(
+                    CurrencyChoice(Currency::USD),
+                )));
+                editor.update(Event::CurrencySettings(currency_settings::Event::Format(
+                    format_choice,
+                )));
+                editor.update(Event::CurrencySettings(currency_settings::Event::Default(
+                    locale
+                        .format_currency(Currency::USD, format, "1234.565")
+                        .unwrap(),
+                )));
+                assert!(matches!(
+                    editor.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+                        DialogAction::Save
+                    ))),
+                    Outcome::FocusName(0)
+                ));
+                let staged = editor.rows[0].definition.clone();
+                assert_eq!(
+                    staged.kind,
+                    AttributeType::Currency {
+                        currency: Currency::USD,
+                        format,
+                        precision: 2,
+                    }
+                );
+                assert_eq!(staged.default_value, "1234.57");
+                editor.update(Event::OpenTypeSettings(0));
+                let SettingsDialog::Currency(0, child) = &editor.active_settings else {
+                    panic!("Currency Settings must reopen");
+                };
+                let localized = locale
+                    .format_currency(Currency::USD, format, "1234.57")
+                    .unwrap();
+                assert!(format!("{child:?}").contains(&format!("default_value: {localized:?}")));
+                editor.update(Event::CurrencySettings(
+                    currency_settings::Event::Precision("1".into()),
+                ));
+                // A differently configured currency is invalid even though its
+                // number separators are correct for the active locale.
+                let invalid_default = locale
+                    .format_currency(Currency::EUR, format, "9.99")
+                    .unwrap();
+                editor.update(Event::CurrencySettings(currency_settings::Event::Default(
+                    invalid_default.clone(),
+                )));
+                for field in [Field::Precision, Field::Default] {
+                    editor.update(Event::CurrencySettings(currency_settings::Event::Blur(
+                        field,
+                    )));
+                }
+                assert!(matches!(
+                    editor.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+                        DialogAction::Save
+                    ))),
+                    Outcome::None
+                ));
+                let SettingsDialog::Currency(0, child) = &editor.active_settings else {
+                    panic!("invalid Save must leave Currency Settings open");
+                };
+                // The existing snapshot convention includes the draft, locale,
+                // touched flags, field errors, dialog error and original definition.
+                let before_help = format!("{child:?}");
+                assert!(before_help.contains(&format!("default_value: {invalid_default:?}")));
+                assert!(before_help.contains("touched: [true, true]"));
+                assert!(before_help.contains("field_errors: [Some("));
+
+                // Act: both one F1 and repeated F1 must open help, not toggle it.
+                for presses in [1, 2] {
+                    let mut active = editor.clone();
+                    for _ in 0..presses {
+                        let open = active
+                            .key_event(&Key::Named(Named::F1), Modifiers::empty())
+                            .expect("F1 must reach active Currency Settings help");
+                        // Assert the emitted local action without referring to a
+                        // not-yet-added variant, so red is behavioral, not a compile error.
+                        assert_eq!(format!("{open:?}"), "CurrencySettings(Help(Open))");
+                        assert!(matches!(active.update(open), Outcome::None));
+                        assert!(matches!(
+                            active.active_settings,
+                            SettingsDialog::Currency(0, _)
+                        ));
+                        assert_eq!(active.rows[0].definition, staged);
+                    }
+                    let dismiss = active
+                        .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                        .expect("Escape must dismiss Currency Settings help");
+                    assert_eq!(format!("{dismiss:?}"), "CurrencySettings(Help(Dismiss))");
+                    assert!(matches!(active.update(dismiss), Outcome::None));
+
+                    // Assert: help alone preserves invalid input and all validation
+                    // state, the staged settings, and the uncommitted collection.
+                    let SettingsDialog::Currency(0, child) = &active.active_settings else {
+                        panic!("first Escape must leave Currency Settings open");
+                    };
+                    assert_eq!(format!("{child:?}"), before_help);
+                    assert_eq!(active.rows[0].definition, staged);
+                    assert_eq!(definitions, original);
+
+                    let mut cancelled = active.clone();
+                    let cancel = cancelled
+                        .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                        .expect("second Escape must retain ordinary cancellation");
+                    assert!(matches!(cancelled.update(cancel), Outcome::FocusName(0)));
+                    assert!(matches!(cancelled.active_settings, SettingsDialog::Closed));
+                    assert_eq!(cancelled.rows[0].definition, staged);
+
+                    // Invalid Save still fails. Correcting both fields accepts the
+                    // configured affixes and localized decimals, then rounds normally.
+                    assert!(matches!(
+                        active.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+                            DialogAction::Save
+                        ))),
+                        Outcome::None
+                    ));
+                    active.update(Event::CurrencySettings(
+                        currency_settings::Event::Precision("2".into()),
+                    ));
+                    active.update(Event::CurrencySettings(currency_settings::Event::Default(
+                        locale
+                            .format_currency(Currency::USD, format, "9.995")
+                            .unwrap(),
+                    )));
+                    let save = active
+                        .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
+                        .expect("Ctrl+Enter must still stage corrected Currency Settings");
+                    assert!(matches!(active.update(save), Outcome::FocusName(0)));
+                    assert!(matches!(active.active_settings, SettingsDialog::Closed));
+                    assert_eq!(active.rows[0].definition.kind, staged.kind);
+                    assert_eq!(active.rows[0].definition.default_value, "10.00");
+                    assert_eq!(definitions, original);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn currency_help_toggle_and_outside_dismiss_route_only_to_active_child() {
+        use crate::model::CurrencyFormat;
+        use stdwidget_dialog::HelpEvent;
+
+        let mut definitions = AttributeDefinitions::default();
+        definitions.insert_text(0, "Cost").unwrap();
+        definitions
+            .set_currency_settings(
+                0,
+                iso_currency::Currency::EUR,
+                CurrencyFormat::Code,
+                2,
+                String::new(),
+            )
+            .unwrap();
+        let mut editor = State::with_locale(&definitions, NumberLocale::new("de-DE"));
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::CurrencySettings(
+            currency_settings::Event::Precision("1".into()),
+        ));
+        editor.update(Event::CurrencySettings(currency_settings::Event::Blur(
+            currency_settings::Field::Precision,
+        )));
+        let staged = editor.rows[0].definition.clone();
+        let SettingsDialog::Currency(_, child) = &editor.active_settings else {
+            panic!("Currency Settings must be open");
+        };
+        let before = format!("{child:?}");
+
+        for (event, open) in [
+            (HelpEvent::Toggle, true),
+            (HelpEvent::Toggle, false),
+            (HelpEvent::Open, true),
+            (HelpEvent::Dismiss, false),
+        ] {
+            assert!(matches!(
+                editor.update(Event::CurrencySettings(currency_settings::Event::Help(
+                    event
+                ))),
+                Outcome::None
+            ));
+            let escape = editor
+                .key_event(&Key::Named(Named::Escape), Modifiers::empty())
+                .unwrap();
+            assert_eq!(
+                format!("{escape:?}"),
+                if open {
+                    "CurrencySettings(Help(Dismiss))"
+                } else {
+                    "CurrencySettings(Dialog(Cancel))"
+                }
+            );
+        }
+        let SettingsDialog::Currency(_, child) = &editor.active_settings else {
+            panic!("help events must not close Currency Settings");
+        };
+        assert_eq!(format!("{child:?}"), before);
+        assert_eq!(editor.rows[0].definition, staged);
+
+        editor.update(Event::Cancel);
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::CurrencySettings(currency_settings::Event::Help(
+            HelpEvent::Open,
+        )));
+        editor.update(Event::Cancel);
+        editor.update(Event::OpenTypeSettings(0));
+        assert_eq!(
+            format!(
+                "{:?}",
+                editor.key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            ),
+            "Some(CurrencySettings(Dialog(Cancel)))"
+        );
+
+        editor.update(Event::Cancel);
+        editor.update(Event::OpenTypeSettings(0));
+        editor.update(Event::CurrencySettings(currency_settings::Event::Help(
+            HelpEvent::Open,
+        )));
+        editor.update(Event::CurrencySettings(currency_settings::Event::Dialog(
+            DialogAction::Save,
+        )));
+        editor.update(Event::OpenTypeSettings(0));
+        assert_eq!(
+            format!(
+                "{:?}",
+                editor.key_event(&Key::Named(Named::Escape), Modifiers::empty())
+            ),
+            "Some(CurrencySettings(Dialog(Cancel)))"
+        );
+
+        editor.update(Event::Cancel);
+        assert!(
+            editor
+                .active_settings
+                .update(Event::CurrencySettings(currency_settings::Event::Help(
+                    HelpEvent::Open
+                )))
+                .is_none()
+        );
+    }
 
     #[test]
     fn number_settings_help_f1_and_escape_preserve_invalid_draft_and_staged_settings() {

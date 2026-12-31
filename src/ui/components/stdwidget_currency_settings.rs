@@ -1,10 +1,13 @@
 //! Adapts currency settings to a localized child dialog.
 
 use crate::model::{AttributeDefinition, AttributeType, CurrencyFormat, CurrencySettingsDraft};
-use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
+use crate::ui::components::stdwidget_dialog::{
+    DialogAction, DialogHandler, DialogHelp, DialogOutcome, HelpContent, HelpEvent,
+};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::number_locale::NumberLocale;
 use crate::ui::style::{DialogStyleExt, Style};
+use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, row, text};
 use iced::{Element, Task};
 use iso_currency::IntoEnumIterator;
@@ -54,6 +57,7 @@ pub(crate) enum Event {
     Precision(String),
     Default(String),
     Blur(Field),
+    Help(HelpEvent),
     Dialog(DialogAction),
 }
 
@@ -88,6 +92,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: [bool; 2],
     field_errors: [Option<String>; 2],
+    help_open: bool,
 }
 
 pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
@@ -167,6 +172,7 @@ impl State {
             error: None,
             touched: [false; 2],
             field_errors: Default::default(),
+            help_open: false,
         }
     }
 
@@ -229,6 +235,34 @@ impl State {
         })
     }
 
+    fn help_content() -> Option<HelpContent> {
+        Some(HelpContent::new(
+            "Help: Currency Settings",
+            [
+                "Precision is 0 or 2 decimal places. Use regional number separators.",
+                "Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        ))
+    }
+
+    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        match key.as_ref() {
+            Key::Named(Named::F1) if Self::help_content().is_some() => {
+                Some(Event::Help(HelpEvent::Open))
+            }
+            Key::Named(Named::Escape) if self.help_open => Some(Event::Help(HelpEvent::Dismiss)),
+            Key::Named(Named::Escape) => Some(Event::Dialog(DialogAction::Cancel)),
+            Key::Named(Named::Enter) if modifiers.control() => {
+                Some(Event::Dialog(DialogAction::Save))
+            }
+            _ => stdwidget_dialog::navigation_direction(key, modifiers)
+                .map(|reverse| Event::Dialog(DialogAction::MoveFocus(reverse))),
+        }
+    }
+
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
             Event::Currency(value) => self.draft.currency = value,
@@ -243,6 +277,14 @@ impl State {
                 }
                 return Outcome::None;
             }
+            Event::Help(event) => {
+                match event {
+                    HelpEvent::Toggle => self.help_open = !self.help_open,
+                    HelpEvent::Open => self.help_open = true,
+                    HelpEvent::Dismiss => self.help_open = false,
+                }
+                return Outcome::None;
+            }
             Event::Dialog(action) => return self.handle_action(action),
         }
         self.error = None;
@@ -251,11 +293,7 @@ impl State {
     }
 
     pub(crate) fn view(&self) -> Element<'static, Event> {
-        let content = column![text("Currency settings").dialog_title()]
-            .dialog_help([
-                "Precision is 0 or 2 decimal places. Use regional number separators.",
-                "Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.",
-            ])
+        let content = column![]
             .push(
                 row![
                     text("Currency").dialog_label(),
@@ -290,15 +328,21 @@ impl State {
                 Event::Blur(Field::Default),
                 self.field_errors[Field::Default.index()].as_deref(),
             ))
-            .spacing_field();
-        content
-            .dialog_error_message(self.error.as_deref())
-            .into_save_cancel_panel(
-                Self::SCOPE,
-                Style::DIALOG_STANDARD_WIDTH,
-                Style::DIALOG_SETTINGS_HEIGHT,
-                Event::Dialog,
-            )
+            .spacing_field()
+            .dialog_error_message(self.error.as_deref());
+        stdwidget_dialog::panel_with_help(
+            Self::SCOPE,
+            Style::DIALOG_STANDARD_WIDTH,
+            Style::DIALOG_SETTINGS_HEIGHT,
+            "Currency settings",
+            content,
+            stdwidget_dialog::save_cancel(
+                Event::Dialog(DialogAction::Save),
+                Event::Dialog(DialogAction::Cancel),
+            ),
+            Self::help_content()
+                .map(|content| DialogHelp::new(content, self.help_open, Event::Help)),
+        )
     }
 }
 
@@ -338,6 +382,49 @@ mod tests {
             format: CurrencyFormatChoice::Code,
             precision: "2".into(),
             default_value: String::new(),
+        }
+    }
+
+    #[test]
+    fn help_content_is_supplied_and_initially_closed() {
+        let state = State::new_draft(draft(), NumberLocale::new("de-DE"));
+        let content = State::help_content().expect("Currency settings provide help");
+        assert_eq!(content.accessible_name, "Help: Currency Settings");
+        assert_eq!(
+            content.lines,
+            [
+                "Precision is 0 or 2 decimal places. Use regional number separators.",
+                "Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.",
+            ]
+        );
+        assert!(!state.help_open);
+    }
+
+    #[test]
+    fn help_events_preserve_invalid_draft_validation_and_locale_errors() {
+        for locale in [NumberLocale::new("de-DE"), Err("locale unavailable".into())] {
+            let mut state = State::new_draft(draft(), locale);
+            state.update(Event::Precision("1".into()));
+            state.update(Event::Default("invalid".into()));
+            state.update(Event::Blur(Field::Default));
+            assert!(matches!(
+                state.update(Event::Dialog(DialogAction::Save)),
+                Outcome::None
+            ));
+            let before = format!("{state:?}");
+            for (event, open) in [
+                (HelpEvent::Toggle, true),
+                (HelpEvent::Toggle, false),
+                (HelpEvent::Open, true),
+                (HelpEvent::Open, true),
+                (HelpEvent::Dismiss, false),
+            ] {
+                assert!(matches!(state.update(Event::Help(event)), Outcome::None));
+                assert_eq!(state.help_open, open);
+                let mut closed = state.clone();
+                closed.help_open = false;
+                assert_eq!(format!("{closed:?}"), before);
+            }
         }
     }
 

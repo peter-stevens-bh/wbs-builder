@@ -3,6 +3,7 @@
 use super::*;
 use crate::ui::components::stdwidget_attribute_editor::DefinitionsEditor;
 use crate::ui::components::stdwidget_attribute_editor::{self as definitions, Event as Definition};
+use crate::ui::components::stdwidget_currency_settings as currency_settings;
 use crate::ui::components::stdwidget_dialog::{self as dialog, DialogHelp, HelpContent, HelpEvent};
 use crate::ui::components::stdwidget_integer_settings as integer_settings;
 use crate::ui::components::stdwidget_text_settings as text_settings;
@@ -568,4 +569,148 @@ fn integer_help_escape_preserves_focus_and_reaches_child_once() {
             integer_settings::Event::Dialog(dialog::DialogAction::Cancel)
         ))
     ));
+}
+
+#[test]
+fn currency_help_escape_preserves_focus_and_routes_to_active_child() {
+    // Arrange a Currency child with an untouched invalid precision. The
+    // headless panel mirrors the relevant IDs and blur event of the real view.
+    let mut app = App::new(|| {}, |_| {}, project::ProjectState::default());
+    app.workspace
+        .project
+        .definitions
+        .insert_text(0, "Cost")
+        .unwrap();
+    app.workspace
+        .project
+        .definitions
+        .set_currency_settings(
+            0,
+            iso_currency::Currency::EUR,
+            crate::model::CurrencyFormat::Code,
+            2,
+            "2".into(),
+        )
+        .unwrap();
+    let original = app.workspace.project.definitions.clone();
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    let focus = app.update(definition_message(Definition::OpenTypeSettings(0)));
+    let _ = app.update(definition_message(Definition::CurrencySettings(
+        currency_settings::Event::Precision("1".into()),
+    )));
+    let panel = |help_open| {
+        let currency = text_input("Currency", "EUR").id(currency_settings::CURRENCY_INPUT_ID);
+        let precision = dialog::text_field(
+            "Precision",
+            "",
+            "1",
+            "currency-settings-precision",
+            |value| Definition::CurrencySettings(currency_settings::Event::Precision(value)),
+            Definition::CurrencySettings(currency_settings::Event::Blur(
+                currency_settings::Field::Precision,
+            )),
+            None,
+        );
+        dialog::panel_with_help(
+            "currency-settings-dialog",
+            480.0,
+            520.0,
+            "Currency settings",
+            column![currency, precision],
+            dialog::save_cancel(Definition::Save, Definition::Cancel),
+            Some(DialogHelp::new(
+                HelpContent::new("Help: Currency Settings", vec!["Guidance".into()]),
+                help_open,
+                |event| Definition::CurrencySettings(currency_settings::Event::Help(event)),
+            )),
+        )
+    };
+    let mut ui = mount(panel(false), Cache::new());
+    assert!(run(focus, &mut app, &mut ui).is_empty());
+    let mut focused = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut focused));
+    assert!(matches!(
+        focused.finish(),
+        operation::Outcome::Some(id) if id == iced::widget::Id::new(currency_settings::CURRENCY_INPUT_ID)
+    ));
+
+    // Act through root keyboard routing, moving to Precision and opening help.
+    let task = app.handle_key(
+        keyboard::Key::Named(Named::Enter),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(run(task, &mut app, &mut ui).is_empty());
+    let mut focused = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut focused));
+    assert!(matches!(
+        focused.finish(),
+        operation::Outcome::Some(id) if id == iced::widget::Id::new("currency-settings-precision")
+    ));
+    let task = app.handle_key(
+        keyboard::Key::Named(Named::F1),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(run(task, &mut app, &mut ui).is_empty());
+    assert!(matches!(
+        app.workspace.definitions_draft.as_ref().unwrap().key_event(
+            &keyboard::Key::Named(Named::Escape),
+            keyboard::Modifiers::empty()
+        ),
+        Some(Definition::CurrencySettings(
+            currency_settings::Event::Help(HelpEvent::Dismiss)
+        ))
+    ));
+    ui = mount(panel(true), ui.into_cache());
+
+    // Assert that the captured Escape neither blurs Precision nor cancels the
+    // child, and that forwarding it dismisses help exactly once.
+    let (messages, status) = press(&mut ui, Named::Escape, Code::Escape);
+    assert_eq!(status, iced::event::Status::Captured);
+    assert!(messages.is_empty(), "unexpected blur: {messages:?}");
+    let mut focused = operation::focusable::find_focused();
+    ui.operate(&(), &mut operation::black_box(&mut focused));
+    assert!(matches!(
+        focused.finish(),
+        operation::Outcome::Some(id) if id == iced::widget::Id::new("currency-settings-precision")
+    ));
+    let message = forward_editor_escape(escape_event(), status, window::Id::unique()).unwrap();
+    let _ = app.update(message);
+    assert!(app.workspace.shell.attributes_open);
+    assert!(matches!(
+        app.workspace.definitions_draft.as_ref().unwrap().key_event(
+            &keyboard::Key::Named(Named::Escape),
+            keyboard::Modifiers::empty()
+        ),
+        Some(Definition::CurrencySettings(
+            currency_settings::Event::Dialog(dialog::DialogAction::Cancel)
+        ))
+    ));
+
+    // A second Escape cancels the child and restores the parent Name focus.
+    ui = mount(panel(false), ui.into_cache());
+    let (messages, status) = press(&mut ui, Named::Escape, Code::Escape);
+    assert_eq!(status, iced::event::Status::Captured);
+    assert!(matches!(
+        messages.as_slice(),
+        [Definition::CurrencySettings(
+            currency_settings::Event::Blur(currency_settings::Field::Precision)
+        )]
+    ));
+    for event in messages {
+        let _ = app.update(definition_message(event));
+    }
+    let message = forward_editor_escape(escape_event(), status, window::Id::unique()).unwrap();
+    let task = app.update(message);
+    let mut parent = mount(self::panel(false, "Cost", None), ui.into_cache());
+    assert!(run(task, &mut app, &mut parent).is_empty());
+    assert_name_focused(&mut parent);
+    assert!(app.workspace.shell.attributes_open);
+    assert!(matches!(
+        app.workspace.definitions_draft.as_ref().unwrap().key_event(
+            &keyboard::Key::Named(Named::Escape),
+            keyboard::Modifiers::empty()
+        ),
+        Some(Definition::Cancel)
+    ));
+    assert_eq!(app.workspace.project.definitions, original);
 }
