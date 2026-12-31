@@ -75,6 +75,20 @@ pub(crate) fn settings_key_action(
     dialog_key_action(key, modifiers).map(SettingsKeyAction::Dialog)
 }
 
+pub(crate) fn settings_key_event<Message>(
+    key: &keyboard::Key,
+    modifiers: keyboard::Modifiers,
+    help_open: bool,
+    has_help: impl FnOnce() -> bool,
+    on_help: impl FnOnce(HelpEvent) -> Message,
+    on_dialog: impl FnOnce(DialogAction) -> Message,
+) -> Option<Message> {
+    match settings_key_action(key, modifiers, help_open, has_help)? {
+        SettingsKeyAction::Help(event) => Some(on_help(event)),
+        SettingsKeyAction::Dialog(action) => Some(on_dialog(action)),
+    }
+}
+
 pub(crate) fn dialog_key_action(
     key: &keyboard::Key,
     modifiers: keyboard::Modifiers,

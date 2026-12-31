@@ -281,13 +281,14 @@ impl State {
 
     /// Routes keyboard actions for the active number settings dialog.
     pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
-        stdwidget_dialog::settings_key_action(key, modifiers, self.help_open, || {
-            Self::help_content().is_some()
-        })
-        .map(|action| match action {
-            stdwidget_dialog::SettingsKeyAction::Help(event) => Event::Help(event),
-            stdwidget_dialog::SettingsKeyAction::Dialog(action) => Event::Dialog(action),
-        })
+        stdwidget_dialog::settings_key_event(
+            key,
+            modifiers,
+            self.help_open,
+            || Self::help_content().is_some(),
+            Event::Help,
+            Event::Dialog,
+        )
     }
 
     /// Updates the draft and returns a validated save or cancellation outcome.
