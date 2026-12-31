@@ -35,6 +35,25 @@ pub(crate) enum HelpEvent {
     Dismiss,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct DialogHelpState {
+    open: bool,
+}
+
+impl DialogHelpState {
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub(crate) fn update(&mut self, event: HelpEvent) {
+        match event {
+            HelpEvent::Toggle => self.open = !self.open,
+            HelpEvent::Open => self.open = true,
+            HelpEvent::Dismiss => self.open = false,
+        }
+    }
+}
+
 pub(crate) struct DialogHelp<'a, Message> {
     pub(crate) content: HelpContent,
     pub(crate) open: bool,
@@ -422,6 +441,24 @@ mod tests {
     use super::*;
     use crate::ui::components::stdwidget_dialog;
     use iced::advanced::clipboard;
+
+    #[test]
+    fn help_visibility_transitions_are_idempotent_for_open_and_dismiss() {
+        let mut state = DialogHelpState::default();
+        assert!(!state.is_open());
+        for (event, expected) in [
+            (HelpEvent::Dismiss, false),
+            (HelpEvent::Open, true),
+            (HelpEvent::Open, true),
+            (HelpEvent::Toggle, false),
+            (HelpEvent::Toggle, true),
+            (HelpEvent::Dismiss, false),
+            (HelpEvent::Dismiss, false),
+        ] {
+            state.update(event);
+            assert_eq!(state.is_open(), expected);
+        }
+    }
 
     #[test]
     fn overlay_shields_only_the_translated_visible_popover() {

@@ -4,7 +4,7 @@ use crate::model::{
     AttributeDefinition, AttributeType, DateFormat, DatePresentation, DateSettings,
     DateSettingsDraft,
 };
-use crate::ui::components::help_tooltip::{DialogHelp, HelpContent, HelpEvent};
+use crate::ui::components::help_tooltip::{DialogHelp, DialogHelpState, HelpContent, HelpEvent};
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::components::{stdwidget_choice, stdwidget_dialog};
 use crate::ui::style::{DialogStyleExt, Style};
@@ -60,7 +60,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: [bool; 5],
     field_errors: [Option<String>; 5],
-    help_open: bool,
+    help: DialogHelpState,
 }
 
 pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
@@ -122,7 +122,7 @@ impl State {
             error: None,
             touched: [false; 5],
             field_errors: [None, None, None, None, None],
-            help_open: false,
+            help: DialogHelpState::default(),
         }
     }
 
@@ -273,11 +273,7 @@ impl State {
                 return Outcome::None;
             }
             Event::Help(event) => {
-                match event {
-                    HelpEvent::Toggle => self.help_open = !self.help_open,
-                    HelpEvent::Open => self.help_open = true,
-                    HelpEvent::Dismiss => self.help_open = false,
-                }
+                self.help.update(event);
                 return Outcome::None;
             }
             Event::Dialog(action) => return self.handle_action(action),
@@ -334,7 +330,7 @@ impl State {
         stdwidget_dialog::settings_key_event(
             key,
             modifiers,
-            self.help_open,
+            self.help.is_open(),
             || self.help_content().is_some(),
             Event::Help,
             Event::Dialog,
@@ -394,7 +390,7 @@ impl State {
                 Event::Dialog(DialogAction::Cancel),
             ),
             self.help_content()
-                .map(|content| DialogHelp::new(content, self.help_open, Event::Help)),
+                .map(|content| DialogHelp::new(content, self.help.is_open(), Event::Help)),
         )
     }
 }
@@ -510,7 +506,7 @@ mod tests {
         let draft = state.draft.clone();
         let error = state.error.clone();
         let field_errors = state.field_errors.clone();
-        assert!(!state.help_open);
+        assert!(!state.help.is_open());
         assert!(matches!(
             state.key_event(&iced::keyboard::Key::Named(Named::F1), Modifiers::empty()),
             Some(Event::Help(HelpEvent::Open))

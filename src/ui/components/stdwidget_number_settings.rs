@@ -1,6 +1,7 @@
 //! Adapts the number settings draft to a localized child settings dialog.
 
 use crate::model::{AttributeDefinition, AttributeType, NumberSettingsDraft};
+use crate::ui::components::help_tooltip::DialogHelpState;
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{
     DialogAction, DialogHandler, DialogHelp, DialogOutcome, HelpContent, HelpEvent,
@@ -54,7 +55,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: [bool; 4],
     field_errors: [Option<String>; 4],
-    help_open: bool,
+    help: DialogHelpState,
 }
 
 pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
@@ -150,7 +151,7 @@ impl State {
             error: None,
             touched: [false; 4],
             field_errors: Default::default(),
-            help_open: false,
+            help: DialogHelpState::default(),
         }
     }
 
@@ -284,7 +285,7 @@ impl State {
         stdwidget_dialog::settings_key_event(
             key,
             modifiers,
-            self.help_open,
+            self.help.is_open(),
             || Self::help_content().is_some(),
             Event::Help,
             Event::Dialog,
@@ -307,11 +308,7 @@ impl State {
                 return Outcome::None;
             }
             Event::Help(event) => {
-                match event {
-                    HelpEvent::Toggle => self.help_open = !self.help_open,
-                    HelpEvent::Open => self.help_open = true,
-                    HelpEvent::Dismiss => self.help_open = false,
-                }
+                self.help.update(event);
                 return Outcome::None;
             }
             Event::Dialog(action) => return self.handle_action(action),
@@ -373,7 +370,7 @@ impl State {
                 Event::Dialog(DialogAction::Cancel),
             ),
             Self::help_content()
-                .map(|content| DialogHelp::new(content, self.help_open, Event::Help)),
+                .map(|content| DialogHelp::new(content, self.help.is_open(), Event::Help)),
         )
     }
 }
@@ -410,7 +407,7 @@ mod tests {
                 "Save stages these settings; save Attributes to apply them.",
             ]
         );
-        assert!(!state.help_open);
+        assert!(!state.help.is_open());
     }
 
     #[test]
@@ -435,9 +432,9 @@ mod tests {
                 (HelpEvent::Dismiss, false),
             ] {
                 assert!(matches!(state.update(Event::Help(event)), Outcome::None));
-                assert_eq!(state.help_open, open);
+                assert_eq!(state.help.is_open(), open);
                 let mut closed = state.clone();
-                closed.help_open = false;
+                closed.help.update(HelpEvent::Dismiss);
                 assert_eq!(format!("{closed:?}"), before);
             }
         }

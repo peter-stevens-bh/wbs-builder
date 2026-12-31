@@ -322,3 +322,12 @@ diff checks passed. The user reported manual tests passed on 2026-12-31;
 scenario-by-scenario results and platform details were not supplied, and this
 session did not independently verify them. Screen-reader support is not
 independently confirmed.
+
+## Help visibility refactor
+
+Each participating dialog owns a `DialogHelpState` that applies the shared
+open, toggle, and dismiss transitions. Content, key precedence, and event
+routing remain with the existing dialog owners. Automated verification passed
+after the refactor: 494 binary tests, native and WebAssembly checks,
+formatting, and diff checks. The user's earlier manual-test report predates
+this refactor; manual behavior on the updated code has not been reverified.

@@ -15,6 +15,7 @@ use crate::model::{
     AttributeDefinition, AttributeDefinitions, AttributeId, AttributeType, EmoticonOptionId,
     WorkBreakdownStructure,
 };
+use crate::ui::components::help_tooltip::DialogHelpState;
 use crate::ui::components::stdwidget_boolean_settings as boolean_settings;
 use crate::ui::components::stdwidget_choice_settings as choice_settings;
 use crate::ui::components::stdwidget_currency_settings as currency_settings;
@@ -55,7 +56,7 @@ pub(crate) struct State {
     menu: Option<usize>,
     confirming_removal: Option<usize>,
     active_settings: SettingsDialog,
-    help_open: bool,
+    help: DialogHelpState,
     drag: Option<usize>,
     locale: Result<NumberLocale, String>,
     emoticon_usage:
@@ -207,7 +208,7 @@ impl State {
             menu: None,
             confirming_removal: None,
             active_settings: SettingsDialog::Closed,
-            help_open: false,
+            help: DialogHelpState::default(),
             drag: None,
             locale,
             emoticon_usage: Default::default(),
@@ -634,7 +635,9 @@ impl DefinitionsEditor for State {
             Key::Named(Named::F1) if Self::help_content().is_some() => {
                 Some(Event::Help(HelpEvent::Open))
             }
-            Key::Named(Named::Escape) if self.help_open => Some(Event::Help(HelpEvent::Dismiss)),
+            Key::Named(Named::Escape) if self.help.is_open() => {
+                Some(Event::Help(HelpEvent::Dismiss))
+            }
             Key::Named(Named::Escape) => Some(Event::Cancel),
             Key::Named(Named::ArrowUp) if modifiers.control() && modifiers.shift() => {
                 Some(Event::Reorder(true))
@@ -697,11 +700,7 @@ impl DefinitionsEditor for State {
         }
         match event {
             Event::Help(event) => {
-                match event {
-                    HelpEvent::Toggle => self.help_open = !self.help_open,
-                    HelpEvent::Open => self.help_open = true,
-                    HelpEvent::Dismiss => self.help_open = false,
-                }
+                self.help.update(event);
                 Outcome::None
             }
             Event::NameBlur(key) => self.update_name_blur_handler(key),
@@ -2335,13 +2334,13 @@ mod tests {
         let row = draft.rows[0].definition.clone();
         let field_error = draft.rows[0].name_error.clone();
         let dialog_error = draft.error.clone();
-        assert!(!draft.help_open);
+        assert!(!draft.help.is_open());
         for expected in [true, false] {
             assert!(matches!(
                 draft.update(Event::Help(HelpEvent::Toggle)),
                 Outcome::None
             ));
-            assert_eq!(draft.help_open, expected);
+            assert_eq!(draft.help.is_open(), expected);
         }
         assert_eq!(draft.rows[0].definition, row);
         assert_eq!(draft.rows[0].name_error, field_error);
@@ -2374,19 +2373,19 @@ mod tests {
                 draft.update(Event::Help(HelpEvent::Open)),
                 Outcome::None
             ));
-            assert_eq!(draft.help_open, initially_open);
+            assert_eq!(draft.help.is_open(), initially_open);
             let escape = draft
                 .key_event(&Key::Named(Named::Escape), Modifiers::empty())
                 .unwrap();
             assert!(matches!(draft.update(escape), Outcome::FocusName(0)));
-            assert_eq!(draft.help_open, initially_open);
+            assert_eq!(draft.help.is_open(), initially_open);
             if initially_open {
                 let dismiss = draft
                     .key_event(&Key::Named(Named::Escape), Modifiers::empty())
                     .unwrap();
                 assert!(matches!(draft.update(dismiss), Outcome::None));
             }
-            assert!(!draft.help_open);
+            assert!(!draft.help.is_open());
             assert!(matches!(
                 draft.key_event(&Key::Named(Named::Escape), Modifiers::empty()),
                 Some(Event::Cancel)

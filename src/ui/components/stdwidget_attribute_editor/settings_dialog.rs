@@ -480,7 +480,7 @@ mod tests {
                 .key_event(&Key::Named(Named::F1), Modifiers::empty())
                 .is_none()
         );
-        assert!(!editor.help_open);
+        assert!(!editor.help.is_open());
         let stale_save = editor
             .key_event(&Key::Named(Named::Enter), Modifiers::CTRL)
             .expect("Emoticon Save must be routed");

@@ -71,7 +71,7 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
     if let Some(notice) = state.notice {
         content = content.push(text(notice).size(14).color_ink());
     }
-    let parent = definitions_panel(content, state.error.as_deref(), state.help_open);
+    let parent = definitions_panel(content, state.error.as_deref(), state.help.is_open());
     let child = state.active_settings.view();
     if let Some(child) = child {
         stack![

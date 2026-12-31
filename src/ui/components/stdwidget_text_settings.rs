@@ -4,7 +4,7 @@
 //! draft. Save returns a complete updated definition; Cancel returns no value.
 
 use crate::model::{AttributeDefinition, AttributeType, TextSettingsDraft};
-use crate::ui::components::help_tooltip::{DialogHelp, HelpContent, HelpEvent};
+use crate::ui::components::help_tooltip::{DialogHelp, DialogHelpState, HelpContent, HelpEvent};
 use crate::ui::components::stdwidget_dialog;
 use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
 use crate::ui::style::{DialogStyleExt, Style};
@@ -49,7 +49,7 @@ pub(crate) struct State {
     error: Option<String>,
     touched: [bool; 2],
     field_errors: [Option<String>; 2],
-    help_open: bool,
+    help: DialogHelpState,
 }
 
 /// Terminal or continuing result of handling a Text settings event.
@@ -110,7 +110,7 @@ impl State {
             error: None,
             touched: [false; 2],
             field_errors: Default::default(),
-            help_open: false,
+            help: DialogHelpState::default(),
         }
     }
 
@@ -159,7 +159,7 @@ impl State {
         stdwidget_dialog::settings_key_event(
             key,
             modifiers,
-            self.help_open,
+            self.help.is_open(),
             || Self::help_content().is_some(),
             Event::Help,
             Event::Dialog,
@@ -177,11 +177,7 @@ impl State {
                 return Outcome::None;
             }
             Event::Help(event) => {
-                match event {
-                    HelpEvent::Toggle => self.help_open = !self.help_open,
-                    HelpEvent::Open => self.help_open = true,
-                    HelpEvent::Dismiss => self.help_open = false,
-                }
+                self.help.update(event);
                 return Outcome::None;
             }
             Event::Dialog(action) => return self.handle_action(action),
@@ -225,7 +221,7 @@ impl State {
                 Event::Dialog(DialogAction::Cancel),
             ),
             Self::help_content()
-                .map(|content| DialogHelp::new(content, self.help_open, Event::Help)),
+                .map(|content| DialogHelp::new(content, self.help.is_open(), Event::Help)),
         )
     }
 }
@@ -254,7 +250,7 @@ mod tests {
                 "Save stages these settings; save Attributes to apply them.",
             ]
         );
-        assert!(!state.help_open);
+        assert!(!state.help.is_open());
     }
 
     #[test]
@@ -278,7 +274,7 @@ mod tests {
             (HelpEvent::Dismiss, false),
         ] {
             assert!(matches!(state.update(Event::Help(event)), Outcome::None));
-            assert_eq!(state.help_open, open);
+            assert_eq!(state.help.is_open(), open);
             assert_eq!(state.draft.min, "bad");
             assert_eq!(state.draft.max, "6");
             assert_eq!(state.error, error);
@@ -300,14 +296,14 @@ mod tests {
             let event = state.key_event(&Key::Named(Named::F1), modifiers).unwrap();
             assert!(matches!(event, Event::Help(HelpEvent::Open)));
             assert!(matches!(state.update(event), Outcome::None));
-            assert!(state.help_open);
+            assert!(state.help.is_open());
         }
         let event = state
             .key_event(&Key::Named(Named::Escape), modifiers)
             .unwrap();
         assert!(matches!(event, Event::Help(HelpEvent::Dismiss)));
         assert!(matches!(state.update(event), Outcome::None));
-        assert!(!state.help_open);
+        assert!(!state.help.is_open());
         let event = state
             .key_event(&Key::Named(Named::Escape), modifiers)
             .unwrap();
