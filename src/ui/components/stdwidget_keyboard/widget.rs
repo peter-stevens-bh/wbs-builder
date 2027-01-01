@@ -1,33 +1,8 @@
-//! Intercepts keyboard events before they reach a widget's content.
+//! Implements keyboard interception while forwarding other widget operations.
 
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Rectangle, Size, Theme, Vector, keyboard};
-
-pub(crate) fn capture<Message: 'static, Renderer: iced::advanced::Renderer + 'static>(
-    content: Element<'static, Message, Theme, Renderer>,
-    key_event: impl Fn(&keyboard::Key, keyboard::Modifiers) -> Option<Message> + 'static,
-) -> Element<'static, Message, Theme, Renderer> {
-    intercept(content, move |event, _clipboard| match event {
-        keyboard::Event::KeyPressed { key, modifiers, .. }
-            if !matches!(
-                key.as_ref(),
-                keyboard::Key::Named(keyboard::key::Named::Escape)
-            ) =>
-        {
-            Some(key_event(key, *modifiers))
-        }
-        keyboard::Event::KeyReleased { key, .. }
-            if !matches!(
-                key.as_ref(),
-                keyboard::Key::Named(keyboard::key::Named::Escape)
-            ) =>
-        {
-            Some(None)
-        }
-        _ => None,
-    })
-}
 
 pub(crate) fn intercept<Message: 'static, Renderer: iced::advanced::Renderer + 'static>(
     content: Element<'static, Message, Theme, Renderer>,
