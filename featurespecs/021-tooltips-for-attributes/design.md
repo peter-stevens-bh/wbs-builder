@@ -10,9 +10,12 @@ confirmation and other dialogs remain help-free.
 
 Help opens on `?` or F1, closes on `?`, outside click or Escape, and never
 changes a draft or validation by itself. F1 opens rather than toggles. Outside
-clicks also reach the active dialog target once; Escape closes help before
-cancelling the dialog. Preserve the UX document's focus, accessibility,
-placement and clipping requirements.
+clicks close help without activating the underlying target; a second click
+performs the normal action. While help is open, descendant overlays are
+hidden and cannot receive pointer input. Escape closes help before cancelling
+the dialog. This dismissal behavior supersedes earlier click-through and
+overlay-priority decisions in the feature records. Preserve the UX document's
+focus, accessibility, placement and clipping requirements.
 
 ## Existing integration points
 

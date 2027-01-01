@@ -741,7 +741,7 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
     };
 
     let observer = DismissiblePopover::new(help.open, true);
-    let header = help_tooltip::header(title, &help, help_trigger_id(scope), &observer);
+    let header = help_tooltip::header(title, &help, help_trigger_id(scope));
     let reading = scrollable(content).width(Fill).height(Length::Shrink);
     let reserved = f32::from(Style::DIALOG_PADDING) * 2.0
         + Style::DIALOG_SECTION_SPACING
@@ -987,7 +987,7 @@ mod tests {
     }
 
     #[test]
-    fn help_panel_nested_overlay_target_survives_dismissal() {
+    fn help_panel_nested_overlay_target_requires_a_second_click() {
         use iced::advanced::clipboard;
         use iced_runtime::user_interface::{Cache, UserInterface};
 
@@ -1081,6 +1081,21 @@ mod tests {
                     &mut messages,
                 );
             }
+            assert_eq!(messages, ["dismiss"]);
+            let cache = ui.into_cache();
+            ui = UserInterface::build(
+                dialog(false),
+                Size::new(1000.0, 1000.0),
+                cache,
+                &mut renderer,
+            );
+            ui.update(
+                &events,
+                mouse::Cursor::Available(point),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
             results.push(messages);
         }
         assert_eq!(
@@ -1090,7 +1105,141 @@ mod tests {
     }
 
     #[test]
-    fn help_panel_outside_save_and_trigger_clicks_dispatch_once() {
+    fn help_hides_an_open_choice_list_without_losing_its_state() {
+        use crate::ui::components::stdwidget_choice;
+        use iced::advanced::clipboard;
+
+        fn dialog(open: bool) -> Element<'static, &'static str, Theme, ()> {
+            let choice = stdwidget_choice::focusable(
+                vec!["First", "Second"],
+                Some("First"),
+                |_| "selected",
+                Some("help-choice-test"),
+            );
+            panel_with_help(
+                "help-choice-dialog",
+                480.0,
+                520.0,
+                "Settings",
+                choice,
+                save_cancel("save", "cancel"),
+                Some(DialogHelp::new(
+                    HelpContent::new("Help", ["Guidance"]),
+                    open,
+                    |_| "dismiss",
+                )),
+            )
+        }
+
+        let window = Size::new(1000.0, 1000.0);
+        let viewport = Rectangle::with_size(window);
+        let limits = layout::Limits::new(Size::ZERO, window);
+        let mut closed = dialog(false);
+        let mut tree = Tree::new(&closed);
+        let node = closed.as_widget_mut().layout(&mut tree, &(), &limits);
+        let mut focus = operation::focusable::focus::<()>(widget::Id::new("help-choice-test"));
+        closed
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &(), &mut focus);
+        let key = keyboard::Key::Named(keyboard::key::Named::Space);
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Space),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        closed.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+            &viewport,
+        );
+        assert!(shell.is_event_captured());
+        assert!(messages.is_empty());
+        assert!(
+            closed
+                .as_widget_mut()
+                .overlay(&mut tree, Layout::new(&node), &(), &viewport, Vector::ZERO)
+                .is_some()
+        );
+
+        let mut open = dialog(true);
+        open.as_widget_mut().diff(&mut tree);
+        let node = open.as_widget_mut().layout(&mut tree, &(), &limits);
+        {
+            let mut overlay = open
+                .as_widget_mut()
+                .overlay(&mut tree, Layout::new(&node), &(), &viewport, Vector::ZERO)
+                .expect("help shield");
+            let overlay_node = overlay.as_overlay_mut().layout(&(), window);
+            assert!(overlay_node.children().is_empty());
+            for (named, code) in [
+                (
+                    keyboard::key::Named::ArrowDown,
+                    keyboard::key::Code::ArrowDown,
+                ),
+                (keyboard::key::Named::Enter, keyboard::key::Code::Enter),
+            ] {
+                let key = keyboard::Key::Named(named);
+                let mut shell = Shell::new(&mut messages);
+                overlay.as_overlay_mut().update(
+                    &Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: key.clone(),
+                        modified_key: key,
+                        physical_key: keyboard::key::Physical::Code(code),
+                        location: keyboard::Location::Standard,
+                        modifiers: keyboard::Modifiers::empty(),
+                        text: None,
+                        repeat: false,
+                    }),
+                    Layout::new(&overlay_node),
+                    mouse::Cursor::Unavailable,
+                    &(),
+                    &mut clipboard::Null,
+                    &mut shell,
+                );
+                assert!(shell.is_event_captured());
+            }
+            assert!(messages.is_empty());
+            let mut shell = Shell::new(&mut messages);
+            overlay.as_overlay_mut().update(
+                &Event::Touch(iced::touch::Event::FingerPressed {
+                    id: iced::touch::Finger(0),
+                    position: Point::new(10.0, 100.0),
+                }),
+                Layout::new(&overlay_node),
+                mouse::Cursor::Unavailable,
+                &(),
+                &mut clipboard::Null,
+                &mut shell,
+            );
+            assert!(shell.is_event_captured());
+        }
+        assert_eq!(messages, ["dismiss"]);
+
+        let mut closed = dialog(false);
+        closed.as_widget_mut().diff(&mut tree);
+        let node = closed.as_widget_mut().layout(&mut tree, &(), &limits);
+        assert!(
+            closed
+                .as_widget_mut()
+                .overlay(&mut tree, Layout::new(&node), &(), &viewport, Vector::ZERO)
+                .is_some(),
+            "choice list remains open after help closes"
+        );
+    }
+
+    #[test]
+    fn help_panel_outside_save_and_trigger_require_a_second_click() {
         use iced::advanced::clipboard;
         use iced_runtime::user_interface::{Cache, UserInterface};
 
@@ -1102,7 +1251,7 @@ mod tests {
             )
         }
 
-        fn click(trigger: bool, same_batch: bool) -> Vec<&'static str> {
+        fn click(trigger: bool, same_batch: bool, touch: bool) -> Vec<&'static str> {
             let mut dialog = make_dialog(true);
             let mut tree = Tree::new(&dialog);
             let node = layout(&mut dialog, &mut tree);
@@ -1123,15 +1272,34 @@ mod tests {
                 Cache::new(),
                 &mut renderer,
             );
-            let events = [
+            let mouse_events = [
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
             ];
+            let events = if touch {
+                [
+                    Event::Touch(iced::touch::Event::FingerPressed {
+                        id: iced::touch::Finger(0),
+                        position: point,
+                    }),
+                    Event::Touch(iced::touch::Event::FingerLifted {
+                        id: iced::touch::Finger(0),
+                        position: point,
+                    }),
+                ]
+            } else {
+                mouse_events.clone()
+            };
+            let cursor = if touch {
+                mouse::Cursor::Unavailable
+            } else {
+                mouse::Cursor::Available(point)
+            };
             let mut clipboard = clipboard::Null;
             if same_batch {
                 ui.update(
                     &events,
-                    mouse::Cursor::Available(point),
+                    cursor,
                     &mut renderer,
                     &mut clipboard,
                     &mut messages,
@@ -1139,7 +1307,7 @@ mod tests {
             } else {
                 ui.update(
                     &events[..1],
-                    mouse::Cursor::Available(point),
+                    cursor,
                     &mut renderer,
                     &mut clipboard,
                     &mut messages,
@@ -1153,26 +1321,42 @@ mod tests {
                 );
                 ui.update(
                     &events[1..],
-                    mouse::Cursor::Available(point),
+                    cursor,
                     &mut renderer,
                     &mut clipboard,
                     &mut messages,
                 );
             }
+            assert_eq!(messages, ["dismiss"]);
+            let cache = ui.into_cache();
+            ui = UserInterface::build(
+                make_dialog(false),
+                Size::new(1000.0, 1000.0),
+                cache,
+                &mut renderer,
+            );
+            ui.update(
+                &mouse_events,
+                mouse::Cursor::Available(point),
+                &mut renderer,
+                &mut clipboard,
+                &mut messages,
+            );
             messages
         }
 
-        let results: Vec<_> = [true, false]
-            .into_iter()
-            .map(|same_batch| (click(true, same_batch), click(false, same_batch)))
-            .collect();
-        assert_eq!(
-            results,
-            [
-                (vec!["toggle"], vec!["dismiss", "save"]),
-                (vec!["toggle"], vec!["dismiss", "save"]),
-            ]
-        );
+        for same_batch in [true, false] {
+            for touch in [true, false] {
+                assert_eq!(
+                    (
+                        click(true, same_batch, touch),
+                        click(false, same_batch, touch)
+                    ),
+                    (vec!["dismiss", "toggle"], vec!["dismiss", "save"]),
+                    "same_batch={same_batch}, touch={touch}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1186,21 +1370,16 @@ mod tests {
     }
 
     #[test]
-    fn help_popover_preserves_nested_overlay_target_priority() {
+    fn help_popover_blocks_nested_overlay_targets() {
         for same_batch in [true, false] {
             for touch in [false, true] {
-                assert_eq!(
-                    popover_button_click(true, same_batch, touch, true),
-                    ["target"]
-                );
+                assert!(popover_button_click(true, same_batch, touch, true).is_empty());
             }
         }
     }
 
     #[test]
-    fn help_popover_delegates_nested_touch_without_mouse_cursor() {
-        // Iced's button requires a cursor even for touch. Delegation must preserve
-        // its normal Ignored result, not substitute a cursor or capture the event.
+    fn help_popover_blocks_nested_touch_without_mouse_cursor() {
         for same_batch in [true, false] {
             let messages = popover_button_click(true, same_batch, true, false);
             assert!(messages.is_empty(), "{messages:?}");
@@ -1279,32 +1458,55 @@ mod tests {
         let point = Point::new(overlap.center_x(), overlap.center_y());
         assert!(popover.contains(point) && target.contains(point));
 
-        // Prove a real descendant overlay reports a hit at the obscured point.
-        {
-            let mut overlay = dialog
+        // The underlying overlay is available after help closes.
+        if nested_target {
+            let mut closed = panel_with_help(
+                "help-overlap-test",
+                480.0,
+                520.0,
+                "Settings",
+                iced::widget::float(
+                    iced::widget::float(
+                        button(text("Target"))
+                            .width(400)
+                            .height(120)
+                            .on_press("target"),
+                    )
+                    .scale(1.01),
+                )
+                .scale(1.01),
+                save_cancel("save", "cancel"),
+                Some(DialogHelp::new(
+                    HelpContent::new("Help", ["Guidance"; 8]),
+                    false,
+                    |_| "dismiss",
+                )),
+            );
+            let mut closed_tree = Tree::new(&closed);
+            let closed_node = closed.as_widget_mut().layout(
+                &mut closed_tree,
+                &(),
+                &layout::Limits::new(Size::ZERO, Size::new(1000.0, 1000.0)),
+            );
+            let overlay = closed
                 .as_widget_mut()
                 .overlay(
-                    &mut tree,
-                    Layout::new(&node),
+                    &mut closed_tree,
+                    Layout::new(&closed_node),
                     &(),
                     &Rectangle::with_size(Size::new(1000.0, 1000.0)),
                     iced::Vector::ZERO,
                 )
                 .expect("help observer overlay");
-            let overlay_node = overlay
-                .as_overlay_mut()
-                .layout(&(), Size::new(1000.0, 1000.0));
+            let mut overlay = overlay::Nested::new(overlay);
+            let overlay_node = overlay.layout(&(), Size::new(1000.0, 1000.0));
             assert_eq!(
-                overlay.as_overlay().mouse_interaction(
+                overlay.mouse_interaction(
                     Layout::new(&overlay_node),
                     mouse::Cursor::Available(point),
                     &(),
                 ),
-                if nested_target {
-                    mouse::Interaction::Pointer
-                } else {
-                    mouse::Interaction::None
-                }
+                mouse::Interaction::Pointer
             );
         }
 
@@ -1362,23 +1564,20 @@ mod tests {
                 &mut messages,
             );
             assert!(
-                statuses.iter().all(|status| *status
-                    == if nested_target && !cursor_available {
-                        iced::event::Status::Ignored
-                    } else {
-                        iced::event::Status::Captured
-                    }),
+                statuses
+                    .iter()
+                    .all(|status| *status == iced::event::Status::Captured),
                 "nested={nested_target}, same_batch={same_batch}, touch={touch}, cursor_available={cursor_available}: {statuses:?}"
             );
         }
 
-        // Neither shielding nor descendant hit priority should dismiss help.
+        // Pressing the help itself must not dismiss it.
         assert!(!messages.contains(&"dismiss"), "{messages:?}");
         messages
     }
 
     #[test]
-    fn help_panel_observes_pointer_without_capturing_and_ignores_help_body() {
+    fn help_panel_captures_outside_presses_and_ignores_help_body() {
         use iced::advanced::clipboard;
         use iced::{event, touch};
         use iced_runtime::user_interface::{Cache, UserInterface};
@@ -1429,7 +1628,7 @@ mod tests {
             &mut messages,
         );
         assert_eq!(messages, ["dismiss"]);
-        assert_eq!(statuses, [event::Status::Ignored]);
+        assert_eq!(statuses, [event::Status::Captured]);
 
         messages.clear();
         let (_, statuses) = ui.update(
@@ -1443,7 +1642,7 @@ mod tests {
             &mut messages,
         );
         assert_eq!(messages, ["dismiss"]);
-        assert_eq!(statuses, [event::Status::Ignored]);
+        assert_eq!(statuses, [event::Status::Captured]);
     }
 
     #[test]

@@ -14,7 +14,6 @@ pub(crate) fn header<'a, Message: Clone + 'a, Renderer: TextRenderer + 'a>(
     title: &'static str,
     help: &DialogHelp<'a, Message>,
     id: iced::widget::Id,
-    popover: &DismissiblePopover,
 ) -> Element<'a, Message, Theme, Renderer> {
     let toggle = (help.on_event)(HelpEvent::Toggle);
     let trigger = stdwidget_dialog::focusable_control_with_id(
@@ -22,14 +21,10 @@ pub(crate) fn header<'a, Message: Clone + 'a, Renderer: TextRenderer + 'a>(
         toggle,
         Some(id),
     );
-    row![
-        text(title),
-        Space::new().width(Fill),
-        popover.trigger(trigger),
-    ]
-    .spacing(Style::DIALOG_ACTION_SPACING)
-    .align_y(iced::Alignment::Center)
-    .into()
+    row![text(title), Space::new().width(Fill), trigger,]
+        .spacing(Style::DIALOG_ACTION_SPACING)
+        .align_y(iced::Alignment::Center)
+        .into()
 }
 
 pub(crate) fn popover<'a, Message: 'a, Renderer: TextRenderer + 'a>(

@@ -74,25 +74,22 @@ not cancel the dialog; with help already closed, the dialog retains its
 existing Escape behavior. In a nested flow, the topmost dialog handles F1 and
 Escape first; the underlying editor stays open.
 
-**M03 — Outside click, complete click-through, and modal boundary**
+**M03 — Outside dismissal and modal boundary**
 
-1. Open help and click a field in the active dialog. Observe both the help
-   dismissal and the field's normal response (focus/edit); check the underlying
-   dialog/workspace did not receive the click.
+1. Open help and click a field in the active dialog. Confirm the click only
+   dismisses help; click again and confirm the field responds normally.
 2. Reopen help. Click Save using a complete pointer press **and release**.
-   Confirm the normal Save action occurs exactly once. For settings dialogs,
-   confirm the usual child-to-parent staging behavior; do not mistake staging
-   for committing the parent definition.
+   Confirm help closes without saving. Click Save again and confirm the normal
+   Save action occurs exactly once, including child-to-parent staging.
 3. Reopen help and press/release on `?` itself. Confirm the help closes and
    does not reopen on release or activate twice.
-4. Where the active dialog has an edit control or nested settings button,
-   click it outside the help and confirm the same full press/release opens or
-   focuses that intended control once, without acting on an obscured parent.
+4. Open a choice list, then open help with F1. Confirm the list is hidden while
+   help is open and returns after dismissal without an unintended selection.
+5. Repeat outside dismissal using touch if available, including a tap on Save.
 
-**Expected:** The same outside click dismisses help and reaches its target
-within the active dialog. It is neither swallowed nor delivered to an
-underlying modal/workspace. Save/edit actions happen once; `?` does not
-reopen due to release handling.
+**Expected:** The first outside click or tap dismisses help only. It does not
+reach an underlying control, modal, or workspace. The next click performs the
+normal action; `?` does not reopen due to release handling.
 
 ### P1 — Layout, focus, and draft safety (native and browser)
 
@@ -130,13 +127,13 @@ approved dialog shortcut contract.
 1. Change one or more settings fields without saving. Open and close help by
    `?`, F1, clicking outside onto a non-destructive field, and Escape; inspect
    the draft after each.
-2. Use outside click on Save and verify the dialog's ordinary save/staging
-   result. Separately use Cancel and verify the ordinary cancel result.
+2. Click outside on Save to dismiss help, then click again to verify the
+   dialog's ordinary save/staging result. Repeat with Cancel.
 
 **Expected:** Opening/closing help alone changes neither draft, validation,
-save/cancel, nor navigation state. Outside clicks still perform their normal
-control action. Cancel/save semantics remain those of the dialog, including
-child settings being staged until the parent is saved.
+save/cancel, nor navigation state. The first outside click only dismisses help.
+Cancel/save semantics remain those of the dialog after a second click,
+including child settings being staged until the parent is saved.
 
 ### P2 — Scope and accessibility (native and browser)
 

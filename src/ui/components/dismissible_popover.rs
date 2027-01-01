@@ -1,7 +1,6 @@
 //! Observes pointer input around a dismissible popover.
 //!
-//! The widget preserves the caller's content tree. Its overlay observes events
-//! before forwarding them to any descendant overlays, such as choice lists.
+//! The widget preserves the caller's content tree while help is open.
 
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
@@ -10,15 +9,13 @@ use iced::advanced::{
 };
 use iced::widget::{Id, Space, container, row};
 use iced::{Element, Event, Fill, Length, Rectangle, Size, Theme, Vector, keyboard, touch};
-use std::cell::RefCell;
 use std::sync::Arc;
 
-/// Marks the trigger and popover inside a stable content tree.
+/// Marks a popover inside a stable content tree.
 ///
-/// The caller owns visibility and places both marked regions inside `observe`.
+/// The caller owns visibility and places the marked region inside `observe`.
 /// The popover is clipped for hit testing to the observed bounds and viewport.
 pub(crate) struct DismissiblePopover {
-    trigger_id: Id,
     popover_id: Id,
     open: bool,
     capture_escape: bool,
@@ -27,18 +24,10 @@ pub(crate) struct DismissiblePopover {
 impl DismissiblePopover {
     pub(crate) fn new(open: bool, capture_escape: bool) -> Self {
         Self {
-            trigger_id: Id::unique(),
             popover_id: Id::unique(),
             open,
             capture_escape,
         }
-    }
-
-    pub(crate) fn trigger<'a, Message: 'a, Renderer: TextRenderer + 'a>(
-        &self,
-        content: Element<'a, Message, Theme, Renderer>,
-    ) -> Element<'a, Message, Theme, Renderer> {
-        container(content).id(self.trigger_id.clone()).into()
     }
 
     pub(crate) fn popover<'a, Message: 'a, Renderer: TextRenderer + 'a>(
@@ -66,10 +55,10 @@ impl DismissiblePopover {
         .into()
     }
 
-    /// Observes the marked regions without owning the visibility state.
+    /// Observes the marked region without owning the visibility state.
     ///
-    /// Outside presses publish `on_dismiss` without blocking the underlying
-    /// target. Escape capture requires the owner to handle Escape separately.
+    /// Outside presses dismiss without activating the underlying target.
+    /// Escape capture requires the owner to handle Escape separately.
     pub(crate) fn observe<'a, Message: 'a, Renderer: TextRenderer + 'a>(
         self,
         content: Element<'a, Message, Theme, Renderer>,
@@ -190,11 +179,19 @@ impl<Message, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        // Find marked regions through widget operations, independent of layout nesting.
+        if !self.popover.open {
+            return self.content.as_widget_mut().overlay(
+                tree,
+                layout,
+                renderer,
+                viewport,
+                translation,
+            );
+        }
+
+        // Find the marked region without depending on layout nesting.
         let mut bounds = PopoverBounds {
-            trigger_id: &self.popover.trigger_id,
             popover_id: &self.popover.popover_id,
-            trigger: None,
             popover: None,
         };
         self.content
@@ -209,26 +206,18 @@ impl<Message, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
             y: bounds.y + translation.y,
             ..bounds
         };
-        let trigger = bounds
-            .trigger
-            .map(translate)
-            .and_then(|bounds| bounds.intersection(viewport));
         let popover = popover
             .map(translate)
             .and_then(|bounds| bounds.intersection(viewport));
-        let descendant =
-            self.content
-                .as_widget_mut()
-                .overlay(tree, layout, renderer, viewport, translation);
-        let index = descendant
-            .as_ref()
-            .map_or(1.0, |overlay| overlay.as_overlay().index());
+        // A hidden choice list must not react to its navigation keys.
+        let descendant_active = self
+            .content
+            .as_widget_mut()
+            .overlay(tree, layout, renderer, viewport, translation)
+            .is_some();
         Some(overlay::Element::new(Box::new(OutsideOverlay {
-            nested: RefCell::new(descendant.map(overlay::Nested::new)),
-            index,
-            open: self.popover.open,
             capture_escape: self.popover.capture_escape,
-            trigger,
+            descendant_active,
             popover,
             on_dismiss: Arc::clone(&self.on_dismiss),
         })))
@@ -236,9 +225,7 @@ impl<Message, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
 }
 
 struct PopoverBounds<'a> {
-    trigger_id: &'a Id,
     popover_id: &'a Id,
-    trigger: Option<Rectangle>,
     popover: Option<Rectangle>,
 }
 
@@ -248,53 +235,37 @@ impl Operation for PopoverBounds<'_> {
     }
 
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(self.trigger_id) {
-            self.trigger = Some(bounds);
-        } else if id == Some(self.popover_id) {
+        if id == Some(self.popover_id) {
             self.popover = Some(bounds);
         }
     }
 }
 
-// This observer wraps existing descendant overlays; it is not another popover.
-struct OutsideOverlay<'a, Message, Renderer: iced::advanced::Renderer> {
-    // Overlay::draw and mouse_interaction take &self, but Nested requires &mut self.
-    nested: RefCell<Option<overlay::Nested<'a, Message, Theme, Renderer>>>,
-    index: f32,
-    open: bool,
+// While open, this overlay blocks descendant overlays without destroying their state.
+struct OutsideOverlay<'a, Message> {
     capture_escape: bool,
-    trigger: Option<Rectangle>,
+    descendant_active: bool,
     popover: Option<Rectangle>,
     on_dismiss: Arc<dyn Fn() -> Message + 'a>,
 }
 
 impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Theme, Renderer>
-    for OutsideOverlay<'_, Message, Renderer>
+    for OutsideOverlay<'_, Message>
 {
-    // Deliberately expose no overlay() descendants: Iced must visit this
-    // observer first, then Nested performs its normal single traversal.
-    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
-        let children = self
-            .nested
-            .get_mut()
-            .as_mut()
-            .map(|nested| nested.layout(renderer, bounds))
-            .into_iter()
-            .collect();
-        layout::Node::with_children(bounds, children)
+    fn layout(&mut self, _renderer: &Renderer, bounds: Size) -> layout::Node {
+        layout::Node::new(bounds)
     }
 
     fn update(
         &mut self,
         event: &Event,
-        layout: Layout<'_>,
+        _layout: Layout<'_>,
         cursor: mouse::Cursor,
-        renderer: &Renderer,
-        clipboard: &mut dyn Clipboard,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
-        if self.open
-            && self.capture_escape
+        if self.capture_escape
             && matches!(
                 event,
                 Event::Keyboard(keyboard::Event::KeyPressed {
@@ -306,91 +277,50 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
             shell.capture_event();
             return;
         }
-        let position = match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_)) => {
-                cursor.position()
-            }
-            Event::Touch(
-                touch::Event::FingerPressed { position, .. }
-                | touch::Event::FingerLifted { position, .. }
-                | touch::Event::FingerLost { position, .. },
-            ) => Some(*position),
-            _ => None,
-        };
-        if self.open
-            && let Some(position) = position
-            && !self.trigger.is_some_and(|bounds| bounds.contains(position))
-        {
-            if self.popover.is_some_and(|bounds| bounds.contains(position)) {
-                // Descendant overlays are drawn above the popover. Respect their
-                // current hit test, including touch events without a mouse cursor.
-                let nested_hit = match (self.nested.get_mut().as_mut(), layout.children().next()) {
-                    (Some(nested), Some(layout)) => {
-                        nested.mouse_interaction(
-                            layout,
-                            mouse::Cursor::Available(position),
-                            renderer,
-                        ) != mouse::Interaction::None
-                    }
-                    _ => false,
-                };
-                if !nested_hit {
-                    shell.capture_event();
-                    return;
-                }
-            } else if matches!(
+        if self.descendant_active
+            && matches!(
                 event,
-                Event::Mouse(mouse::Event::ButtonPressed(_))
-                    | Event::Touch(touch::Event::FingerPressed { .. })
-            ) {
-                // Leave the press uncaptured so its target can still act.
-                shell.publish((self.on_dismiss)());
-            }
-        }
-        if let (Some(nested), Some(layout)) =
-            (self.nested.get_mut().as_mut(), layout.children().next())
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(
+                        keyboard::key::Named::Enter
+                            | keyboard::key::Named::ArrowUp
+                            | keyboard::key::Named::ArrowDown
+                    ),
+                    modifiers,
+                    ..
+                }) if !modifiers.control() && !modifiers.alt() && !modifiers.logo()
+            )
         {
-            nested.update(event, layout, cursor, renderer, clipboard, shell);
+            shell.capture_event();
+            return;
         }
+        let (position, pressed) = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => (cursor.position(), true),
+            Event::Mouse(mouse::Event::ButtonReleased(_)) => (cursor.position(), false),
+            Event::Touch(touch::Event::FingerPressed { position, .. }) => (Some(*position), true),
+            Event::Touch(
+                touch::Event::FingerLifted { position, .. }
+                | touch::Event::FingerLost { position, .. },
+            ) => (Some(*position), false),
+            _ => return,
+        };
+        if pressed
+            && let Some(position) = position
+            && !self.popover.is_some_and(|bounds| bounds.contains(position))
+        {
+            shell.publish((self.on_dismiss)());
+        }
+        shell.capture_event();
     }
 
     fn draw(
         &self,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
+        _renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
     ) {
-        if let (Some(nested), Some(layout)) =
-            (self.nested.borrow_mut().as_mut(), layout.children().next())
-        {
-            nested.draw(renderer, theme, style, layout, cursor);
-        }
-    }
-
-    fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        if let (Some(nested), Some(layout)) =
-            (self.nested.get_mut().as_mut(), layout.children().next())
-        {
-            nested.operate(layout, renderer, operation);
-        }
-    }
-
-    fn mouse_interaction(
-        &self,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        match (self.nested.borrow_mut().as_mut(), layout.children().next()) {
-            (Some(nested), Some(layout)) => nested.mouse_interaction(layout, cursor, renderer),
-            _ => mouse::Interaction::None,
-        }
-    }
-
-    fn index(&self) -> f32 {
-        self.index
     }
 }
 
@@ -404,9 +334,9 @@ mod tests {
     use iced::widget::{column, stack, text};
 
     #[test]
-    fn marked_regions_work_in_a_different_layout() {
+    fn marked_popover_works_in_a_different_layout() {
         let popover = DismissiblePopover::new(true, false);
-        let trigger = popover.trigger(container(text("Open")).width(40).height(30).into());
+        let trigger = container(text("Open")).width(40).height(30);
         let content = popover.popover(container(text("Details")).width(100).height(40).into());
         let mut element: Element<'_, &'static str, Theme, ()> = popover.observe(
             stack![
@@ -441,9 +371,9 @@ mod tests {
         let overlay_node = overlay.as_overlay_mut().layout(&(), window);
         let event = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
         for (point, captured, expected) in [
-            (Point::new(5.0, 5.0), false, None),
+            (Point::new(5.0, 5.0), true, Some("dismiss")),
             (Point::new(100.0, 80.0), true, None),
-            (Point::new(250.0, 150.0), false, Some("dismiss")),
+            (Point::new(250.0, 150.0), true, Some("dismiss")),
         ] {
             let mut messages = Vec::new();
             let mut shell = Shell::new(&mut messages);
@@ -598,7 +528,7 @@ mod tests {
         }
 
         // A point in the original popover but clipped from view is outside:
-        // its press dismisses help and is not captured.
+        // its press dismisses help and is captured.
         let mut messages = Vec::new();
         let mut shell = Shell::new(&mut messages);
         overlay.as_overlay_mut().update(
@@ -609,7 +539,7 @@ mod tests {
             &mut clipboard::Null,
             &mut shell,
         );
-        assert!(!shell.is_event_captured());
+        assert!(shell.is_event_captured());
         assert_eq!(messages, ["dismiss"]);
 
         // A point beyond the measured popover is also outside and dismisses.
@@ -623,10 +553,10 @@ mod tests {
             &mut clipboard::Null,
             &mut shell,
         );
-        assert!(!shell.is_event_captured());
+        assert!(shell.is_event_captured());
         assert_eq!(messages, ["dismiss"]);
 
-        // A visible trigger point is never treated as popover shield area.
+        // A trigger press closes help without reaching the trigger.
         messages.clear();
         let mut shell = Shell::new(&mut messages);
         overlay.as_overlay_mut().update(
@@ -637,7 +567,7 @@ mod tests {
             &mut clipboard::Null,
             &mut shell,
         );
-        assert!(!shell.is_event_captured());
-        assert!(messages.is_empty());
+        assert!(shell.is_event_captured());
+        assert_eq!(messages, ["dismiss"]);
     }
 }
