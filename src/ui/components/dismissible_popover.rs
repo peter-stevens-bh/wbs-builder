@@ -1,167 +1,97 @@
-use crate::ui::components::stdwidget_dialog;
-use crate::ui::style::{Style, panel_style};
+//! Observes pointer input around a dismissible popover.
+//!
+//! The widget preserves the caller's content tree. Its overlay observes events
+//! before forwarding them to any descendant overlays, such as choice lists.
+
 use iced::advanced::text::Renderer as TextRenderer;
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer,
     widget::{Operation, Tree, tree},
 };
-use iced::widget::{Space, button, column, container, row, text};
-use iced::{Element, Event, Fill, Length, Point, Rectangle, Size, Theme, Vector, keyboard, touch};
+use iced::widget::{Id, Space, container, row};
+use iced::{Element, Event, Fill, Length, Rectangle, Size, Theme, Vector, keyboard, touch};
 use std::cell::RefCell;
 use std::sync::Arc;
 
-pub(crate) const HELP_WIDTH: f32 = 300.0;
-pub(crate) const HELP_TOP_SPACING: f32 = 6.0;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct HelpContent {
-    pub(crate) accessible_name: String,
-    pub(crate) lines: Vec<String>,
-}
-
-impl HelpContent {
-    pub(crate) fn new(
-        accessible_name: impl Into<String>,
-        lines: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Self {
-        Self {
-            accessible_name: accessible_name.into(),
-            lines: lines.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HelpEvent {
-    Toggle,
-    Open,
-    Dismiss,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct DialogHelpState {
+/// Marks the trigger and popover inside a stable content tree.
+///
+/// The caller owns visibility and places both marked regions inside `observe`.
+/// The popover is clipped for hit testing to the observed bounds and viewport.
+pub(crate) struct DismissiblePopover {
+    trigger_id: Id,
+    popover_id: Id,
     open: bool,
+    capture_escape: bool,
 }
 
-impl DialogHelpState {
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
-    }
-
-    pub(crate) fn update(&mut self, event: HelpEvent) {
-        match event {
-            HelpEvent::Toggle => self.open = !self.open,
-            HelpEvent::Open => self.open = true,
-            HelpEvent::Dismiss => self.open = false,
-        }
-    }
-}
-
-pub(crate) struct DialogHelp<'a, Message> {
-    pub(crate) content: HelpContent,
-    pub(crate) open: bool,
-    pub(crate) on_event: Arc<dyn Fn(HelpEvent) -> Message + 'a>,
-}
-
-impl<'a, Message> Clone for DialogHelp<'a, Message> {
-    fn clone(&self) -> Self {
+impl DismissiblePopover {
+    pub(crate) fn new(open: bool, capture_escape: bool) -> Self {
         Self {
-            content: self.content.clone(),
-            open: self.open,
-            on_event: Arc::clone(&self.on_event),
-        }
-    }
-}
-
-impl<'a, Message> DialogHelp<'a, Message> {
-    pub(crate) fn new(
-        content: HelpContent,
-        open: bool,
-        on_event: impl Fn(HelpEvent) -> Message + 'a,
-    ) -> Self {
-        Self {
-            content,
+            trigger_id: Id::unique(),
+            popover_id: Id::unique(),
             open,
-            on_event: Arc::new(on_event),
+            capture_escape,
         }
     }
-}
 
-pub(crate) fn fixed_help_bounds(trigger: Rectangle, help_height: f32) -> Rectangle {
-    Rectangle::new(
-        Point::new(
-            trigger.x + trigger.width - HELP_WIDTH,
-            trigger.y + trigger.height + HELP_TOP_SPACING,
-        ),
-        Size::new(HELP_WIDTH, help_height),
-    )
-}
-
-pub(crate) fn clipped_help_bounds(viewport: Rectangle, fixed: Rectangle) -> Rectangle {
-    fixed.intersection(&viewport).unwrap_or_else(|| Rectangle {
-        x: fixed.x,
-        y: fixed.y,
-        width: 0.0,
-        height: 0.0,
-    })
-}
-
-pub(crate) fn header<'a, Message: Clone + 'a, Renderer: TextRenderer + 'a>(
-    title: &'static str,
-    help: &DialogHelp<'a, Message>,
-    id: iced::widget::Id,
-) -> Element<'a, Message, Theme, Renderer> {
-    let toggle = (help.on_event)(HelpEvent::Toggle);
-    let trigger = stdwidget_dialog::focusable_control_with_id(
-        button(text("?")).on_press(toggle.clone()).into(),
-        toggle,
-        Some(id),
-    );
-    row![text(title), Space::new().width(Fill), trigger,]
-        .spacing(Style::DIALOG_ACTION_SPACING)
-        .align_y(iced::Alignment::Center)
-        .into()
-}
-
-pub(crate) fn popover<'a, Message: 'a, Renderer: TextRenderer + 'a>(
-    content: &HelpContent,
-) -> Element<'a, Message, Theme, Renderer> {
-    let mut guidance = column![];
-    for line in &content.lines {
-        guidance = guidance.push(text(line.clone()));
+    pub(crate) fn trigger<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+        &self,
+        content: Element<'a, Message, Theme, Renderer>,
+    ) -> Element<'a, Message, Theme, Renderer> {
+        container(content).id(self.trigger_id.clone()).into()
     }
-    let popover = container(guidance)
-        .width(HELP_WIDTH)
-        .padding(12)
+
+    pub(crate) fn popover<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+        &self,
+        content: Element<'a, Message, Theme, Renderer>,
+    ) -> Element<'a, Message, Theme, Renderer> {
+        container(content).id(self.popover_id.clone()).into()
+    }
+
+    /// Places the marked popover at the top right of its available layer.
+    pub(crate) fn top_right<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+        &self,
+        content: Element<'a, Message, Theme, Renderer>,
+        padding: [f32; 2],
+    ) -> Element<'a, Message, Theme, Renderer> {
+        container(
+            row![Space::new().width(Fill), self.popover(content)]
+                .width(Fill)
+                .height(Length::Shrink),
+        )
+        .width(Fill)
+        .height(Fill)
+        .padding(padding)
         .clip(true)
-        .style(panel_style);
-    container(
-        row![Space::new().width(Fill), popover]
-            .width(Fill)
-            .height(iced::Length::Shrink),
-    )
-    .width(Fill)
-    .height(Fill)
-    .padding([38.0, 24.0])
-    .clip(true)
-    .into()
+        .into()
+    }
+
+    /// Observes the marked regions without owning the visibility state.
+    ///
+    /// Outside presses publish `on_dismiss` without blocking the underlying
+    /// target. Escape capture requires the owner to handle Escape separately.
+    pub(crate) fn observe<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+        self,
+        content: Element<'a, Message, Theme, Renderer>,
+        on_dismiss: impl Fn() -> Message + 'a,
+    ) -> Element<'a, Message, Theme, Renderer> {
+        Element::new(PopoverObserver {
+            content,
+            popover: self,
+            on_dismiss: Arc::new(on_dismiss),
+        })
+    }
 }
 
-/// Keep the same content tree open and closed, observing before any descendant overlay.
-pub(crate) fn observe_outside<'a, Message: 'a, Renderer: TextRenderer + 'a>(
+// Forward widget operations directly so opening help does not replace child state.
+struct PopoverObserver<'a, Message, Renderer> {
     content: Element<'a, Message, Theme, Renderer>,
-    help: DialogHelp<'a, Message>,
-) -> Element<'a, Message, Theme, Renderer> {
-    Element::new(HelpObserver { content, help })
-}
-
-struct HelpObserver<'a, Message, Renderer> {
-    content: Element<'a, Message, Theme, Renderer>,
-    help: DialogHelp<'a, Message>,
+    popover: DismissiblePopover,
+    on_dismiss: Arc<dyn Fn() -> Message + 'a>,
 }
 
 impl<Message, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
-    for HelpObserver<'_, Message, Renderer>
+    for PopoverObserver<'_, Message, Renderer>
 {
     fn tag(&self) -> tree::Tag {
         self.content.as_widget().tag()
@@ -260,27 +190,27 @@ impl<Message, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let mut layers = layout.children();
-        let base = layers.next();
-        let trigger = base
-            .and_then(|base| base.children().next())
-            .and_then(|column| column.children().next())
-            .and_then(|header| header.children().nth(2))
-            .map(|trigger| trigger.bounds());
-        // The popover container clips to its own layer as well as the viewport.
-        let popover = layers.next().and_then(|layer| {
-            layer
-                .children()
-                .next()
-                .and_then(|row| row.children().nth(1))
-                .and_then(|popover| popover.bounds().intersection(&layer.bounds()))
-        });
+        // Find marked regions through widget operations, independent of layout nesting.
+        let mut bounds = PopoverBounds {
+            trigger_id: &self.popover.trigger_id,
+            popover_id: &self.popover.popover_id,
+            trigger: None,
+            popover: None,
+        };
+        self.content
+            .as_widget_mut()
+            .operate(tree, layout, renderer, &mut bounds);
+        let popover = bounds
+            .popover
+            .and_then(|bounds| bounds.intersection(&layout.bounds()));
+        // Overlay events use translated coordinates and the visible viewport.
         let translate = |bounds: Rectangle| Rectangle {
             x: bounds.x + translation.x,
             y: bounds.y + translation.y,
             ..bounds
         };
-        let trigger = trigger
+        let trigger = bounds
+            .trigger
             .map(translate)
             .and_then(|bounds| bounds.intersection(viewport));
         let popover = popover
@@ -296,22 +226,46 @@ impl<Message, Renderer: TextRenderer> Widget<Message, Theme, Renderer>
         Some(overlay::Element::new(Box::new(OutsideOverlay {
             nested: RefCell::new(descendant.map(overlay::Nested::new)),
             index,
-            open: self.help.open,
+            open: self.popover.open,
+            capture_escape: self.popover.capture_escape,
             trigger,
             popover,
-            on_event: Arc::clone(&self.help.on_event),
+            on_dismiss: Arc::clone(&self.on_dismiss),
         })))
     }
 }
 
+struct PopoverBounds<'a> {
+    trigger_id: &'a Id,
+    popover_id: &'a Id,
+    trigger: Option<Rectangle>,
+    popover: Option<Rectangle>,
+}
+
+impl Operation for PopoverBounds<'_> {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(self.trigger_id) {
+            self.trigger = Some(bounds);
+        } else if id == Some(self.popover_id) {
+            self.popover = Some(bounds);
+        }
+    }
+}
+
+// This observer wraps existing descendant overlays; it is not another popover.
 struct OutsideOverlay<'a, Message, Renderer: iced::advanced::Renderer> {
     // Overlay::draw and mouse_interaction take &self, but Nested requires &mut self.
     nested: RefCell<Option<overlay::Nested<'a, Message, Theme, Renderer>>>,
     index: f32,
     open: bool,
+    capture_escape: bool,
     trigger: Option<Rectangle>,
     popover: Option<Rectangle>,
-    on_event: Arc<dyn Fn(HelpEvent) -> Message + 'a>,
+    on_dismiss: Arc<dyn Fn() -> Message + 'a>,
 }
 
 impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Theme, Renderer>
@@ -340,6 +294,7 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
         shell: &mut Shell<'_, Message>,
     ) {
         if self.open
+            && self.capture_escape
             && matches!(
                 event,
                 Event::Keyboard(keyboard::Event::KeyPressed {
@@ -348,7 +303,6 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
                 })
             )
         {
-            // Let the captured-Escape subscription dismiss help without blurring descendants.
             shell.capture_event();
             return;
         }
@@ -389,7 +343,8 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
                 Event::Mouse(mouse::Event::ButtonPressed(_))
                     | Event::Touch(touch::Event::FingerPressed { .. })
             ) {
-                shell.publish((self.on_event)(HelpEvent::Dismiss));
+                // Leave the press uncaptured so its target can still act.
+                shell.publish((self.on_dismiss)());
             }
         }
         if let (Some(nested), Some(layout)) =
@@ -442,41 +397,90 @@ impl<Message, Renderer: iced::advanced::Renderer> overlay::Overlay<Message, Them
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+    use crate::ui::components::help_tooltip::{DialogHelp, HelpContent, HelpEvent};
     use crate::ui::components::stdwidget_dialog;
+    use iced::Point;
     use iced::advanced::clipboard;
+    use iced::widget::{column, stack, text};
 
     #[test]
-    fn help_content_accepts_borrowed_and_owned_lines() {
-        let borrowed = HelpContent::new("Help", ["First", ""]);
-        assert_eq!(borrowed.accessible_name, "Help");
-        assert_eq!(borrowed.lines, ["First", ""]);
-
-        let dynamic = format!("Example: {}", 42);
-        let owned = HelpContent::new("Dynamic", vec![dynamic, "Last".to_owned()]);
-        assert_eq!(owned.lines, ["Example: 42", "Last"]);
-        assert!(
-            HelpContent::new("Empty", std::iter::empty::<&str>())
-                .lines
-                .is_empty()
+    fn marked_regions_work_in_a_different_layout() {
+        let popover = DismissiblePopover::new(true, false);
+        let trigger = popover.trigger(container(text("Open")).width(40).height(30).into());
+        let content = popover.popover(container(text("Details")).width(100).height(40).into());
+        let mut element: Element<'_, &'static str, Theme, ()> = popover.observe(
+            stack![
+                column![trigger, Space::new().height(180)]
+                    .width(300)
+                    .height(200),
+                row![
+                    Space::new().width(80),
+                    column![Space::new().height(60), content]
+                ]
+            ]
+            .into(),
+            || "dismiss",
         );
-    }
-
-    #[test]
-    fn help_visibility_transitions_are_idempotent_for_open_and_dismiss() {
-        let mut state = DialogHelpState::default();
-        assert!(!state.is_open());
-        for (event, expected) in [
-            (HelpEvent::Dismiss, false),
-            (HelpEvent::Open, true),
-            (HelpEvent::Open, true),
-            (HelpEvent::Toggle, false),
-            (HelpEvent::Toggle, true),
-            (HelpEvent::Dismiss, false),
-            (HelpEvent::Dismiss, false),
+        let mut tree = Tree::new(&element);
+        let window = Size::new(300.0, 200.0);
+        let node = element.as_widget_mut().layout(
+            &mut tree,
+            &(),
+            &layout::Limits::new(Size::ZERO, window),
+        );
+        let mut overlay = element
+            .as_widget_mut()
+            .overlay(
+                &mut tree,
+                Layout::new(&node),
+                &(),
+                &Rectangle::with_size(window),
+                Vector::ZERO,
+            )
+            .expect("observer overlay");
+        let overlay_node = overlay.as_overlay_mut().layout(&(), window);
+        let event = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        for (point, captured, expected) in [
+            (Point::new(5.0, 5.0), false, None),
+            (Point::new(100.0, 80.0), true, None),
+            (Point::new(250.0, 150.0), false, Some("dismiss")),
         ] {
-            state.update(event);
-            assert_eq!(state.is_open(), expected);
+            let mut messages = Vec::new();
+            let mut shell = Shell::new(&mut messages);
+            overlay.as_overlay_mut().update(
+                &event,
+                Layout::new(&overlay_node),
+                mouse::Cursor::Available(point),
+                &(),
+                &mut clipboard::Null,
+                &mut shell,
+            );
+            assert_eq!(shell.is_event_captured(), captured);
+            assert_eq!(messages, expected.into_iter().collect::<Vec<_>>());
         }
+
+        let key = keyboard::Key::Named(keyboard::key::Named::Escape);
+        let event = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        overlay.as_overlay_mut().update(
+            &event,
+            Layout::new(&overlay_node),
+            mouse::Cursor::Unavailable,
+            &(),
+            &mut clipboard::Null,
+            &mut shell,
+        );
+        assert!(!shell.is_event_captured());
+        assert!(messages.is_empty());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Shared content-sized dialog layout and actions.
 
+use crate::ui::components::dismissible_popover::DismissiblePopover;
 use crate::ui::components::help_tooltip;
 pub(crate) use crate::ui::components::help_tooltip::{DialogHelp, HelpContent, HelpEvent};
 use crate::ui::style::{DialogStyleExt, Style, attribute_input_style, control_style, panel_style};
@@ -739,7 +740,8 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
         return panel(scope, width, max_height, content, actions);
     };
 
-    let header = help_tooltip::header(title, &help, help_trigger_id(scope));
+    let observer = DismissiblePopover::new(help.open, true);
+    let header = help_tooltip::header(title, &help, help_trigger_id(scope), &observer);
     let reading = scrollable(content).width(Fill).height(Length::Shrink);
     let reserved = f32::from(Style::DIALOG_PADDING) * 2.0
         + Style::DIALOG_SECTION_SPACING
@@ -762,11 +764,13 @@ pub(crate) fn panel_with_help<'a, Message: Clone + 'a, Renderer: TextRenderer + 
     .into();
 
     let popover = if help.open {
-        help_tooltip::popover(&help.content)
+        help_tooltip::popover(&help.content, &observer)
     } else {
         Space::new().into()
     };
-    help_tooltip::observe_outside(stack![base, popover].into(), help)
+    observer.observe(stack![base, popover].into(), move || {
+        (help.on_event)(HelpEvent::Dismiss)
+    })
 }
 
 pub(crate) fn reading_panel<'a, Message: 'a, Renderer: TextRenderer + 'a>(
@@ -909,7 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn help_contract_some_exposes_toggle_and_fixed_clipped_geometry() {
+    fn help_contract_some_exposes_toggle_and_open_closed_layers() {
         let config = DialogHelp::new(
             HelpContent::new("Help: Text Settings", ["Enter the text"]),
             false,
@@ -922,26 +926,6 @@ mod tests {
         assert_eq!(config.content.accessible_name, "Help: Text Settings");
         assert!(!config.open);
         assert_eq!((config.on_event)(HelpEvent::Toggle), "toggle");
-
-        let viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(500.0, 300.0));
-        let trigger = Rectangle::new(Point::new(440.0, 0.0), Size::new(32.0, 32.0));
-        let fixed = help_tooltip::fixed_help_bounds(trigger, 180.0);
-        assert_eq!(
-            fixed,
-            Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 180.0))
-        );
-        assert_eq!(
-            help_tooltip::clipped_help_bounds(viewport, fixed),
-            Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 180.0))
-                .intersection(&viewport)
-                .unwrap()
-        );
-        let short_viewport = Rectangle::new(Point::new(0.0, 0.0), Size::new(500.0, 50.0));
-        let clipped = help_tooltip::clipped_help_bounds(short_viewport, fixed);
-        assert_eq!(
-            clipped,
-            Rectangle::new(Point::new(172.0, 38.0), Size::new(300.0, 12.0))
-        );
 
         let mut closed = config.clone();
         closed.open = false;
