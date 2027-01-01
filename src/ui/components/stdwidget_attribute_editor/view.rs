@@ -27,7 +27,6 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
         },
     );
     let mut content = column![
-        text("Attributes").dialog_title(),
         text(
             "Ctrl+Up/Down selects; Ctrl+Shift+Up/Down reorders; F2 inserts; F3 opens type settings; F4 removes; F9 saves."
         )
@@ -72,7 +71,7 @@ pub(super) fn panel(state: &State) -> Element<'static, Event> {
     if let Some(notice) = state.notice {
         content = content.push(text(notice).size(14).color_ink());
     }
-    let parent = definitions_panel(content, state.error.as_deref());
+    let parent = definitions_panel(content, state.error.as_deref(), state.help.is_open());
     let child = state.active_settings.view();
     if let Some(child) = child {
         stack![
@@ -123,12 +122,17 @@ fn remove_attribute_definition(state: &State, index: usize) -> Option<Element<'s
 fn definitions_panel<Renderer: iced::advanced::text::Renderer + 'static>(
     content: iced::widget::Column<'static, Event, iced::Theme, Renderer>,
     error: Option<&str>,
+    help_open: bool,
 ) -> Element<'static, Event, iced::Theme, Renderer> {
-    content.dialog_error_message(error).into_save_cancel_panel(
+    stdwidget_dialog::panel_with_help(
         State::SCOPE,
         Style::DIALOG_DEFINITIONS_WIDTH,
         Style::DIALOG_DEFINITIONS_HEIGHT,
-        (Event::Save, Event::Cancel),
+        "Attributes",
+        content.dialog_error_message(error),
+        stdwidget_dialog::save_cancel(Event::Save, Event::Cancel),
+        State::help_content()
+            .map(|content| stdwidget_dialog::DialogHelp::new(content, help_open, Event::Help)),
     )
 }
 
@@ -244,7 +248,7 @@ mod tests {
         assert_eq!(State::SCOPE, "definitions-dialog");
         assert_eq!(State::CONFIRM_SCOPE, "confirm-removal-dialog");
         assert!(mounts_scope(
-            definitions_panel::<()>(iced::widget::column::<Event, Theme, ()>([]), None,),
+            definitions_panel::<()>(iced::widget::column::<Event, Theme, ()>([]), None, false),
             State::SCOPE,
         ));
         let actions: Element<'static, Event, Theme, ()> = iced::widget::row![

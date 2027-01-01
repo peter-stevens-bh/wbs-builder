@@ -44,9 +44,16 @@ impl WorkspaceState {
             Some(index) => {
                 iced::widget::operation::focus(definitions_editor::definition_input_id(index))
             }
-            None => crate::ui::components::stdwidget_dialog::focus_first(
+            None => iced::widget::operation::focus(
+                crate::ui::components::stdwidget_dialog::help_trigger_id(
+                    definitions_editor::State::SCOPE,
+                ),
+            )
+            .chain(crate::ui::components::stdwidget_dialog::move_focus(
                 definitions_editor::State::SCOPE,
-            ),
+                false,
+            ))
+            .map(Message::Definition),
         }
     }
 

@@ -16,6 +16,7 @@ use crate::ui::{Action, CommandId, FocusTarget, MenuId, ViewMode};
 use crate::view::{Event as ViewEvent, org_chart};
 use iced::{Point, keyboard, mouse};
 
+mod attributes_help_focus;
 mod date;
 
 fn native_open_bytes() -> Vec<u8> {
@@ -8835,6 +8836,47 @@ fn captured_definition_shortcut_reaches_component_update() {
             .attribute_names(),
         ["Abstract", "Description", "Owner"]
     );
+}
+
+#[test]
+fn attributes_help_f1_captured_forwarding_is_definitions_modal_only() {
+    // Arrange a captured F1 and confirm the subscription is modal-only.
+    let mut app = attribute_app();
+    let key = keyboard::Key::Named(keyboard::key::Named::F1);
+    let event = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: keyboard::key::Physical::Code(keyboard::key::Code::F1),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    });
+    let window = window::Id::unique();
+    assert!(!app.workspace.listens_for_definition_keys());
+    let _ = app.update(Message::View(ViewEvent::OpenAddAttribute));
+    assert!(app.workspace.listens_for_definition_keys());
+
+    // Act: captured and ignored events take mutually exclusive forwarding paths.
+    assert!(forward_event(event.clone(), iced::event::Status::Captured, window).is_none());
+    assert!(forward_definitions_key(event.clone(), iced::event::Status::Ignored, window).is_none());
+    assert!(forward_event(event.clone(), iced::event::Status::Ignored, window).is_some());
+    let message = forward_definitions_key(event, iced::event::Status::Captured, window)
+        .expect("captured F1 is forwarded while Definitions is active");
+    let _ = app.update(message);
+
+    // Assert the forwarded key opens help: Escape dismisses it before cancelling.
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(app.workspace.shell.attributes_open);
+    let _ = app.handle_key(
+        keyboard::Key::Named(keyboard::key::Named::Escape),
+        keyboard::Modifiers::empty(),
+    );
+    assert!(!app.workspace.shell.attributes_open);
+    assert!(!app.workspace.listens_for_definition_keys());
 }
 
 #[test]

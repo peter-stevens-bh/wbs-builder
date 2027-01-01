@@ -1,5 +1,7 @@
 //! Groups the application's reusable and WBS-specific UI components.
 
+pub(crate) mod dismissible_popover;
+pub(crate) mod help_tooltip;
 pub(crate) mod stdwidget_attribute_editor;
 pub(crate) mod stdwidget_boolean_settings;
 pub(crate) mod stdwidget_choice;

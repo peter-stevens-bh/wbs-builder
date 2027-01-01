@@ -15,6 +15,45 @@ pub(crate) const CHECKMARK: &str = "\u{f00c}";
 pub(crate) const EDIT_MENU_ID: &str = "edit-menu";
 pub(crate) const FILE_MENU_ID: &str = "file-menu";
 
+pub(crate) struct MenuBarView {
+    pub(crate) state: ViewState,
+    pub(crate) menu_width: f32,
+    pub(crate) bar_height: f32,
+    pub(crate) overlay_offset: f32,
+    pub(crate) width: f32,
+    pub(crate) can_undo: bool,
+    #[cfg(target_os = "windows")]
+    pub(crate) maximized: bool,
+}
+
+impl MenuBarView {
+    /// Builds the menu bar with the current shell and layout state.
+    pub(crate) fn view(&self) -> Element<'static, Event> {
+        menu_bar(
+            self.state,
+            self.state.expanded,
+            self.menu_width,
+            self.bar_height,
+            self.width,
+            #[cfg(target_os = "windows")]
+            self.maximized,
+        )
+    }
+
+    /// Builds the overlay for the requested open menu.
+    pub(crate) fn overlay(&self, menu: MenuId) -> Element<'static, Event> {
+        menu_overlay(
+            self.state,
+            menu,
+            self.state.expanded,
+            self.menu_width,
+            overlay_top(self.bar_height, self.overlay_offset),
+            self.width,
+            self.can_undo,
+        )
+    }
+}
+
 /// Builds the menu bar from its state and layout dimensions.
 pub(crate) fn menu_bar(
     state: ViewState,
