@@ -1,64 +1,10 @@
-//! Adapts the number settings draft to a localized child settings dialog.
+//! Handles Number settings events and validation.
 
+use super::{Event, Field, Outcome, State};
 use crate::model::{AttributeDefinition, AttributeType, NumberSettingsDraft};
-use crate::ui::components::help_tooltip::DialogHelpState;
-use crate::ui::components::stdwidget_dialog;
-use crate::ui::components::stdwidget_dialog::{
-    DialogAction, DialogHandler, DialogHelp, DialogOutcome, HelpContent, HelpEvent,
-};
+use crate::ui::components::stdwidget_dialog::{self, DialogHandler};
 use crate::ui::number_locale::NumberLocale;
-use crate::ui::style::{DialogStyleExt, Style};
 use iced::keyboard::{self, Key};
-use iced::widget::column;
-use iced::{Element, Task};
-
-pub(crate) const PRECISION_INPUT_ID: &str = "number-settings-precision";
-const MINIMUM_INPUT_ID: &str = "number-settings-min";
-const MAXIMUM_INPUT_ID: &str = "number-settings-max";
-const DEFAULT_INPUT_ID: &str = "number-settings-default";
-
-#[derive(Debug, Clone)]
-pub(crate) enum Event {
-    Precision(String),
-    Minimum(String),
-    Maximum(String),
-    Default(String),
-    Blur(Field),
-    Help(HelpEvent),
-    Dialog(DialogAction),
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Field {
-    Precision,
-    Minimum,
-    Maximum,
-    Default,
-}
-
-impl Field {
-    fn index(self) -> usize {
-        match self {
-            Self::Precision => 0,
-            Self::Minimum => 1,
-            Self::Maximum => 2,
-            Self::Default => 3,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct State {
-    definition: AttributeDefinition,
-    draft: NumberSettingsDraft,
-    locale: Result<NumberLocale, String>,
-    error: Option<String>,
-    touched: [bool; 4],
-    field_errors: [Option<String>; 4],
-    help: DialogHelpState,
-}
-
-pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
 
 impl DialogHandler for State {
     type Saved = AttributeDefinition;
@@ -104,68 +50,42 @@ impl DialogHandler for State {
 }
 
 impl State {
-    const SCOPE: &str = "number-settings-dialog";
-
-    /// Creates a dialog around localized, independently editable settings.
-    pub(crate) fn new(
-        definition: AttributeDefinition,
-        locale: Result<NumberLocale, String>,
-    ) -> Self {
-        let AttributeType::Number {
-            precision,
-            min,
-            max,
-        } = &definition.kind
-        else {
-            panic!("Number editor requires a Number definition");
-        };
-        let format = |value: &rust_decimal::Decimal| {
-            locale
-                .as_ref()
-                .ok()
-                .and_then(|locale| locale.format(&value.to_string()).ok())
-                .unwrap_or_else(|| value.to_string())
-        };
-        let draft = NumberSettingsDraft {
-            precision: precision.to_string(),
-            min: min.as_ref().map(format).unwrap_or_default(),
-            max: max.as_ref().map(format).unwrap_or_default(),
-            default_value: locale
-                .as_ref()
-                .ok()
-                .and_then(|locale| locale.format(&definition.default_value).ok())
-                .unwrap_or_else(|| definition.default_value.clone()),
-        };
-        Self::from_definition(definition, draft, locale)
-    }
-
-    fn from_definition(
-        definition: AttributeDefinition,
-        draft: NumberSettingsDraft,
-        locale: Result<NumberLocale, String>,
-    ) -> Self {
-        Self {
-            definition,
-            draft,
-            locale,
-            error: None,
-            touched: [false; 4],
-            field_errors: Default::default(),
-            help: DialogHelpState::default(),
+    /// Updates the draft and returns a validated save or cancellation outcome.
+    pub(crate) fn update(&mut self, event: Event) -> Outcome {
+        match event {
+            Event::Precision(value) => self.draft.precision = value,
+            Event::Minimum(value) => self.draft.min = value,
+            Event::Maximum(value) => self.draft.max = value,
+            Event::Default(value) => self.draft.default_value = value,
+            Event::Blur(field) => {
+                self.touched[field.index()] = true;
+                self.refresh_field_errors();
+                if let Err(error) = &self.locale {
+                    self.error = Some(error.clone());
+                }
+                return Outcome::None;
+            }
+            Event::Help(event) => {
+                self.help.update(event);
+                return Outcome::None;
+            }
+            Event::Dialog(action) => return self.handle_action(action),
         }
+        self.error = None;
+        self.refresh_field_errors();
+        Outcome::None
     }
 
-    #[cfg(test)]
-    pub(crate) fn new_draft(
-        draft: NumberSettingsDraft,
-        locale: Result<NumberLocale, String>,
-    ) -> Self {
-        Self::from_definition(AttributeDefinition::text(String::new()), draft, locale)
-    }
-
-    #[cfg(test)]
-    pub(super) fn field_error(&self, field: Field) -> Option<&str> {
-        self.field_errors[field.index()].as_deref()
+    /// Routes keyboard actions for the active number settings dialog.
+    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        stdwidget_dialog::settings_key_event(
+            key,
+            modifiers,
+            self.help.is_open(),
+            || Self::help_content().is_some(),
+            Event::Help,
+            Event::Dialog,
+        )
     }
 
     fn refresh_field_errors(&mut self) {
@@ -173,6 +93,12 @@ impl State {
             self.field_errors = Default::default();
             return;
         };
+        for (index, error) in self.validate_fields(locale).into_iter().enumerate() {
+            self.field_errors[index] = if self.touched[index] { error } else { None };
+        }
+    }
+
+    fn validate_fields(&self, locale: &NumberLocale) -> [Option<String>; 4] {
         let mut errors: [Option<String>; 4] = Default::default();
         let candidate =
             |precision: &str, min: &str, max: &str, default_value: &str| NumberSettingsDraft {
@@ -228,9 +154,7 @@ impl State {
                 errors[Field::Default.index()] = Some(error);
             }
         }
-        for (index, error) in errors.into_iter().enumerate() {
-            self.field_errors[index] = if self.touched[index] { error } else { None };
-        }
+        errors
     }
 
     fn validated(&self) -> Result<NumberSettingsDraft, String> {
@@ -264,125 +188,12 @@ impl State {
             default_value: locale.format(&settings.default_value)?,
         })
     }
-
-    fn help_content() -> Option<HelpContent> {
-        Some(HelpContent::new(
-            "Help: Number Settings",
-            [
-                "Precision is 0–9 decimal places. Bounds are inclusive and optional.",
-                "Use regional number separators. Leave the default empty for no default.",
-                "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
-                "Save stages these settings; save Attributes to apply them.",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
-        ))
-    }
-
-    /// Routes keyboard actions for the active number settings dialog.
-    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
-        stdwidget_dialog::settings_key_event(
-            key,
-            modifiers,
-            self.help.is_open(),
-            || Self::help_content().is_some(),
-            Event::Help,
-            Event::Dialog,
-        )
-    }
-
-    /// Updates the draft and returns a validated save or cancellation outcome.
-    pub(crate) fn update(&mut self, event: Event) -> Outcome {
-        match event {
-            Event::Precision(value) => self.draft.precision = value,
-            Event::Minimum(value) => self.draft.min = value,
-            Event::Maximum(value) => self.draft.max = value,
-            Event::Default(value) => self.draft.default_value = value,
-            Event::Blur(field) => {
-                self.touched[field.index()] = true;
-                self.refresh_field_errors();
-                if let Err(error) = &self.locale {
-                    self.error = Some(error.clone());
-                }
-                return Outcome::None;
-            }
-            Event::Help(event) => {
-                self.help.update(event);
-                return Outcome::None;
-            }
-            Event::Dialog(action) => return self.handle_action(action),
-        }
-        self.error = None;
-        self.refresh_field_errors();
-        Outcome::None
-    }
-
-    /// Builds the number settings dialog and emits its local events.
-    pub(crate) fn view(&self) -> Element<'static, Event> {
-        let content = column![]
-            .push(stdwidget_dialog::text_field(
-                "Precision",
-                "",
-                &self.draft.precision,
-                PRECISION_INPUT_ID,
-                Event::Precision,
-                Event::Blur(Field::Precision),
-                self.field_errors[Field::Precision.index()].as_deref(),
-            ))
-            .push(stdwidget_dialog::text_field(
-                "Minimum",
-                "",
-                &self.draft.min,
-                MINIMUM_INPUT_ID,
-                Event::Minimum,
-                Event::Blur(Field::Minimum),
-                self.field_errors[Field::Minimum.index()].as_deref(),
-            ))
-            .push(stdwidget_dialog::text_field(
-                "Maximum",
-                "",
-                &self.draft.max,
-                MAXIMUM_INPUT_ID,
-                Event::Maximum,
-                Event::Blur(Field::Maximum),
-                self.field_errors[Field::Maximum.index()].as_deref(),
-            ))
-            .push(stdwidget_dialog::text_field(
-                "Default",
-                "",
-                &self.draft.default_value,
-                DEFAULT_INPUT_ID,
-                Event::Default,
-                Event::Blur(Field::Default),
-                self.field_errors[Field::Default.index()].as_deref(),
-            ))
-            .spacing_field()
-            .dialog_error_message(self.error.as_deref());
-        stdwidget_dialog::panel_with_help(
-            Self::SCOPE,
-            Style::DIALOG_SETTINGS_WIDTH,
-            Style::DIALOG_SETTINGS_HEIGHT,
-            "Number settings",
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
-            Self::help_content()
-                .map(|content| DialogHelp::new(content, self.help.is_open(), Event::Help)),
-        )
-    }
-}
-
-/// Moves focus among dialog fields without entering the parent dialog.
-pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(State::SCOPE, reverse)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::components::stdwidget_dialog::{DialogAction, HelpEvent};
 
     fn draft() -> NumberSettingsDraft {
         NumberSettingsDraft {

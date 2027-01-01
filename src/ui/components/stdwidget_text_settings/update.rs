@@ -1,61 +1,9 @@
-//! Edits Text-specific settings for one complete attribute definition.
-//!
-//! The component clones the supplied definition and keeps all edits in a local
-//! draft. Save returns a complete updated definition; Cancel returns no value.
+//! Handles Text settings events and validation.
 
+use super::{Event, Field, Outcome, State};
 use crate::model::{AttributeDefinition, AttributeType, TextSettingsDraft};
-use crate::ui::components::help_tooltip::{DialogHelp, DialogHelpState, HelpContent, HelpEvent};
-use crate::ui::components::stdwidget_dialog;
-use crate::ui::components::stdwidget_dialog::{DialogAction, DialogHandler, DialogOutcome};
-use crate::ui::style::{DialogStyleExt, Style};
+use crate::ui::components::stdwidget_dialog::{self, DialogHandler};
 use iced::keyboard::{self, Key};
-use iced::widget::column;
-use iced::{Element, Task};
-
-pub(crate) const MINIMUM_INPUT_ID: &str = "text-settings-min";
-const MAXIMUM_INPUT_ID: &str = "text-settings-max";
-
-/// Local messages emitted by the Text settings view.
-#[derive(Debug, Clone)]
-pub(crate) enum Event {
-    Minimum(String),
-    Maximum(String),
-    Blur(Field),
-    Help(HelpEvent),
-    Dialog(DialogAction),
-}
-
-/// Editable Text fields used for error-indexing and focus recovery.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Field {
-    Minimum,
-    Maximum,
-}
-
-impl Field {
-    fn index(self) -> usize {
-        match self {
-            Self::Minimum => 0,
-            Self::Maximum => 1,
-        }
-    }
-}
-
-/// Owned child-dialog state for one Text definition.
-#[derive(Debug, Clone)]
-pub(crate) struct State {
-    definition: AttributeDefinition,
-    draft: TextSettingsDraft,
-    error: Option<String>,
-    touched: [bool; 2],
-    field_errors: [Option<String>; 2],
-    help: DialogHelpState,
-}
-
-/// Terminal or continuing result of handling a Text settings event.
-///
-/// Save contains the complete updated definition. Cancel contains no value.
-pub(crate) type Outcome = DialogOutcome<AttributeDefinition>;
 
 impl DialogHandler for State {
     type Saved = AttributeDefinition;
@@ -79,93 +27,6 @@ impl DialogHandler for State {
 }
 
 impl State {
-    const SCOPE: &str = "text-settings-dialog";
-
-    /// Creates an isolated draft from a complete Text definition.
-    ///
-    /// The definition is cloned and is not mutated before a successful Save.
-    pub(crate) fn new(definition: AttributeDefinition) -> Self {
-        let AttributeType::Text {
-            min_length,
-            max_length,
-        } = definition.kind
-        else {
-            panic!("Text editor requires a Text definition");
-        };
-        let draft = TextSettingsDraft {
-            min: min_length
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
-            max: max_length
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
-        };
-        Self::from_definition(definition, draft)
-    }
-
-    fn from_definition(definition: AttributeDefinition, draft: TextSettingsDraft) -> Self {
-        Self {
-            definition,
-            draft,
-            error: None,
-            touched: [false; 2],
-            field_errors: Default::default(),
-            help: DialogHelpState::default(),
-        }
-    }
-
-    #[cfg(test)]
-    fn new_draft(draft: TextSettingsDraft) -> Self {
-        Self::from_definition(AttributeDefinition::text(String::new()), draft)
-    }
-
-    fn refresh_field_errors(&mut self) {
-        let candidate = |min: &str, max: &str| TextSettingsDraft {
-            min: min.into(),
-            max: max.into(),
-        };
-        let mut errors = [
-            candidate(&self.draft.min, "").validated().err(),
-            candidate("", &self.draft.max).validated().err(),
-        ];
-        if errors[0].is_none() && errors[1].is_none() {
-            if let Err(error) = candidate(&self.draft.min, &self.draft.max).validated() {
-                errors[Field::Minimum.index()] = Some(error.clone());
-                errors[Field::Maximum.index()] = Some(error);
-            }
-        }
-        for (index, error) in errors.into_iter().enumerate() {
-            self.field_errors[index] = if self.touched[index] { error } else { None };
-        }
-    }
-
-    fn help_content() -> Option<HelpContent> {
-        Some(HelpContent::new(
-            "Help: Text Settings",
-            [
-                "Minimum and Maximum are optional non-negative whole numbers.",
-                "Lengths count Unicode scalar values.",
-                "Enter/Tab moves through fields; Ctrl+Enter saves; Escape cancels.",
-                "Save stages these settings; save Attributes to apply them.",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
-        ))
-    }
-
-    /// Routes keyboard actions for the active Text settings dialog.
-    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
-        stdwidget_dialog::settings_key_event(
-            key,
-            modifiers,
-            self.help.is_open(),
-            || Self::help_content().is_some(),
-            Event::Help,
-            Event::Dialog,
-        )
-    }
-
     /// Applies a local field or dialog action.
     pub(crate) fn update(&mut self, event: Event) -> Outcome {
         match event {
@@ -187,71 +48,49 @@ impl State {
         Outcome::None
     }
 
-    /// Builds the Text settings view.
-    pub(crate) fn view(&self) -> Element<'static, Event> {
-        let content = column![]
-            .push(stdwidget_dialog::text_field(
-                "Minimum",
-                "",
-                &self.draft.min,
-                MINIMUM_INPUT_ID,
-                Event::Minimum,
-                Event::Blur(Field::Minimum),
-                self.field_errors[Field::Minimum.index()].as_deref(),
-            ))
-            .push(stdwidget_dialog::text_field(
-                "Maximum",
-                "",
-                &self.draft.max,
-                MAXIMUM_INPUT_ID,
-                Event::Maximum,
-                Event::Blur(Field::Maximum),
-                self.field_errors[Field::Maximum.index()].as_deref(),
-            ))
-            .spacing_field()
-            .dialog_error_message(self.error.as_deref());
-        stdwidget_dialog::panel_with_help(
-            Self::SCOPE,
-            Style::DIALOG_SETTINGS_WIDTH,
-            Style::DIALOG_SETTINGS_HEIGHT,
-            "Text settings",
-            content,
-            stdwidget_dialog::save_cancel(
-                Event::Dialog(DialogAction::Save),
-                Event::Dialog(DialogAction::Cancel),
-            ),
-            Self::help_content()
-                .map(|content| DialogHelp::new(content, self.help.is_open(), Event::Help)),
+    /// Routes keyboard actions for the active Text settings dialog.
+    pub(crate) fn key_event(&self, key: &Key, modifiers: keyboard::Modifiers) -> Option<Event> {
+        stdwidget_dialog::settings_key_event(
+            key,
+            modifiers,
+            self.help.is_open(),
+            || Self::help_content().is_some(),
+            Event::Help,
+            Event::Dialog,
         )
     }
-}
 
-/// Moves focus among Text settings fields.
-pub(crate) fn move_focus(reverse: bool) -> Task<Event> {
-    stdwidget_dialog::move_focus(State::SCOPE, reverse)
+    fn refresh_field_errors(&mut self) {
+        for (index, error) in self.validate_bounds().into_iter().enumerate() {
+            self.field_errors[index] = if self.touched[index] { error } else { None };
+        }
+    }
+
+    fn validate_bounds(&self) -> [Option<String>; 2] {
+        let candidate = |min: &str, max: &str| TextSettingsDraft {
+            min: min.into(),
+            max: max.into(),
+        };
+        let mut errors = [
+            candidate(&self.draft.min, "").validated().err(),
+            candidate("", &self.draft.max).validated().err(),
+        ];
+        if errors[0].is_none() && errors[1].is_none() {
+            if let Err(error) = candidate(&self.draft.min, &self.draft.max).validated() {
+                errors[Field::Minimum.index()] = Some(error.clone());
+                errors[Field::Maximum.index()] = Some(error);
+            }
+        }
+        errors
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::components::help_tooltip::HelpEvent;
+    use crate::ui::components::stdwidget_dialog::DialogAction;
     use iced::keyboard::key::Named;
-
-    #[test]
-    fn help_content_is_supplied_and_initially_closed() {
-        let state = State::new_draft(TextSettingsDraft::default());
-        let content = State::help_content().expect("Text settings provide help");
-        assert_eq!(content.accessible_name, "Help: Text Settings");
-        assert_eq!(
-            content.lines,
-            [
-                "Minimum and Maximum are optional non-negative whole numbers.",
-                "Lengths count Unicode scalar values.",
-                "Enter/Tab moves through fields; Ctrl+Enter saves; Escape cancels.",
-                "Save stages these settings; save Attributes to apply them.",
-            ]
-        );
-        assert!(!state.help.is_open());
-    }
 
     #[test]
     fn help_events_preserve_invalid_draft_and_validation() {
