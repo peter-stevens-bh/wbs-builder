@@ -6,12 +6,14 @@ use crate::model::{
 use crate::ui::components::stdwidget_hyperlink;
 use iced::keyboard;
 
+mod drag_grip;
 mod model;
 mod update;
 mod view;
 
+pub(crate) use drag_grip::drag_grip_id;
 pub(crate) use view::{
-    WbsContextMenu, WbsTableView, attribute_cell_scope_id, drag_grip_id, hyperlink_control_id,
+    WbsContextMenu, WbsTableView, attribute_cell_scope_id, hyperlink_control_id,
     row_menu_scroll_id, row_menu_scroll_offset,
 };
 
