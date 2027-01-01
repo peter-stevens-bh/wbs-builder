@@ -1,9 +1,9 @@
 //! Renders WBS table cells, drag controls, and the row context menu.
 
 use super::model::{DragRowState, TableEditor, TableRow, drag_grip_label, hierarchy_indentation};
+use super::update::row_menu_key_event;
 use super::{
     ContextMenuEvent, DragMode, DragPresentation, Event, RowMenuAction, State, TableModel,
-    row_menu_key_event,
 };
 use crate::model::{AttributeId, AttributeType, HierarchyCode, WorkPackageData, WorkPackageId};
 use crate::ui::ATTRIBUTE_EDITOR_INPUT_ID;
