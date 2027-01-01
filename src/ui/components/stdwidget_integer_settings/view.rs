@@ -65,10 +65,7 @@ impl State {
                 "Bounds are inclusive; leave them empty for no limit.",
                 "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
                 "Save stages these settings; save Attributes to apply them.",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            ],
         ))
     }
 }

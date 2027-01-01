@@ -220,10 +220,10 @@ impl State {
     fn help_content() -> Option<HelpContent> {
         Some(HelpContent::new(
             "Help: Attributes",
-            vec![
-                "Enter a Name for each attribute.".into(),
-                "Choose Show and Type for each attribute.".into(),
-                "Use Type settings for type-specific options.".into(),
+            [
+                "Enter a Name for each attribute.",
+                "Choose Show and Type for each attribute.",
+                "Use Type settings for type-specific options.",
             ],
         ))
     }

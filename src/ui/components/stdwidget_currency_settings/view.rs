@@ -73,10 +73,7 @@ impl State {
             [
                 "Precision is 0 or 2 decimal places. Use regional number separators.",
                 "Ctrl+Enter stages settings; Escape cancels. Save Attributes to apply them.",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            ],
         ))
     }
 }

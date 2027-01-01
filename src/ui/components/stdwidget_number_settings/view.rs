@@ -76,10 +76,7 @@ impl State {
                 "Use regional number separators. Leave the default empty for no default.",
                 "Enter, Up/Down or Tab moves between fields; Ctrl+Enter saves; Escape cancels.",
                 "Save stages these settings; save Attributes to apply them.",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            ],
         ))
     }
 }

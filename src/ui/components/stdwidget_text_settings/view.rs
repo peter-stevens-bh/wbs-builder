@@ -57,10 +57,7 @@ impl State {
                 "Lengths count Unicode scalar values.",
                 "Enter/Tab moves through fields; Ctrl+Enter saves; Escape cancels.",
                 "Save stages these settings; save Attributes to apply them.",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            ],
         ))
     }
 }

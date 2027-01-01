@@ -20,10 +20,13 @@ pub(crate) struct HelpContent {
 }
 
 impl HelpContent {
-    pub(crate) fn new(accessible_name: impl Into<String>, lines: Vec<String>) -> Self {
+    pub(crate) fn new(
+        accessible_name: impl Into<String>,
+        lines: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
         Self {
             accessible_name: accessible_name.into(),
-            lines,
+            lines: lines.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -443,6 +446,22 @@ mod tests {
     use iced::advanced::clipboard;
 
     #[test]
+    fn help_content_accepts_borrowed_and_owned_lines() {
+        let borrowed = HelpContent::new("Help", ["First", ""]);
+        assert_eq!(borrowed.accessible_name, "Help");
+        assert_eq!(borrowed.lines, ["First", ""]);
+
+        let dynamic = format!("Example: {}", 42);
+        let owned = HelpContent::new("Dynamic", vec![dynamic, "Last".to_owned()]);
+        assert_eq!(owned.lines, ["Example: 42", "Last"]);
+        assert!(
+            HelpContent::new("Empty", std::iter::empty::<&str>())
+                .lines
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn help_visibility_transitions_are_idempotent_for_open_and_dismiss() {
         let mut state = DialogHelpState::default();
         assert!(!state.is_open());
@@ -464,15 +483,16 @@ mod tests {
     fn overlay_shields_only_the_translated_visible_popover() {
         // Arrange a real measured help panel, then translate it and clip the
         // popover's lower edge while leaving the trigger visible.
-        let help = DialogHelp::new(
-            HelpContent::new("Help", vec!["Guidance".into(); 4]),
-            true,
-            |event| match event {
-                HelpEvent::Toggle => "toggle",
-                HelpEvent::Open => "open",
-                HelpEvent::Dismiss => "dismiss",
-            },
-        );
+        let help =
+            DialogHelp::new(
+                HelpContent::new("Help", ["Guidance"; 4]),
+                true,
+                |event| match event {
+                    HelpEvent::Toggle => "toggle",
+                    HelpEvent::Open => "open",
+                    HelpEvent::Dismiss => "dismiss",
+                },
+            );
         let mut panel: Element<'_, &'static str, Theme, ()> = stdwidget_dialog::panel_with_help(
             "help-hit-shield-test",
             480.0,

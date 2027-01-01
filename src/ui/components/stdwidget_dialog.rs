@@ -911,7 +911,7 @@ mod tests {
     #[test]
     fn help_contract_some_exposes_toggle_and_fixed_clipped_geometry() {
         let config = DialogHelp::new(
-            HelpContent::new("Help: Text Settings", vec!["Enter the text".into()]),
+            HelpContent::new("Help: Text Settings", ["Enter the text"]),
             false,
             |event| match event {
                 HelpEvent::Toggle => "toggle",
@@ -991,7 +991,7 @@ mod tests {
             Space::new().height(200),
             save_cancel("save", "cancel"),
             Some(DialogHelp::new(
-                HelpContent::new("Help", vec!["Guidance".into()]),
+                HelpContent::new("Help", ["Guidance"]),
                 open,
                 |event| match event {
                     HelpEvent::Toggle => "toggle",
@@ -1021,7 +1021,7 @@ mod tests {
                 nested,
                 save_cancel("save", "cancel"),
                 Some(DialogHelp::new(
-                    HelpContent::new("Help", vec!["Guidance".into()]),
+                    HelpContent::new("Help", ["Guidance"]),
                     open,
                     |event| match event {
                         HelpEvent::Toggle => "toggle",
@@ -1253,7 +1253,7 @@ mod tests {
                 target,
                 save_cancel("save", "cancel"),
                 Some(DialogHelp::new(
-                    HelpContent::new("Help", vec!["Guidance".into(); 8]),
+                    HelpContent::new("Help", ["Guidance"; 8]),
                     true,
                     |event| match event {
                         HelpEvent::Toggle => "toggle",

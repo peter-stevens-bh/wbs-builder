@@ -48,7 +48,7 @@ fn panel(
         column![input],
         dialog::save_cancel(Definition::Save, Definition::Cancel),
         Some(DialogHelp::new(
-            HelpContent::new("Help: Attributes", vec!["Enter a Name.".into()]),
+            HelpContent::new("Help: Attributes", ["Enter a Name."]),
             open,
             Definition::Help,
         )),
@@ -334,7 +334,7 @@ fn text_panel(open: bool) -> Element<'static, Definition, Theme, ()> {
         column![field],
         dialog::save_cancel(Definition::Save, Definition::Cancel),
         Some(DialogHelp::new(
-            HelpContent::new("Help: Text Settings", vec!["Guidance".into()]),
+            HelpContent::new("Help: Text Settings", ["Guidance"]),
             open,
             |event| Definition::TextSettings(text_settings::Event::Help(event)),
         )),
@@ -537,7 +537,7 @@ fn integer_help_escape_preserves_focus_and_reaches_child_once() {
         column![field],
         dialog::save_cancel(Definition::Save, Definition::Cancel),
         Some(DialogHelp::new(
-            HelpContent::new("Help: Integer Settings", vec!["Guidance".into()]),
+            HelpContent::new("Help: Integer Settings", ["Guidance"]),
             true,
             |event| Definition::IntegerSettings(integer_settings::Event::Help(event)),
         )),
@@ -625,7 +625,7 @@ fn currency_help_escape_preserves_focus_and_routes_to_active_child() {
             column![currency, precision],
             dialog::save_cancel(Definition::Save, Definition::Cancel),
             Some(DialogHelp::new(
-                HelpContent::new("Help: Currency Settings", vec!["Guidance".into()]),
+                HelpContent::new("Help: Currency Settings", ["Guidance"]),
                 help_open,
                 |event| Definition::CurrencySettings(currency_settings::Event::Help(event)),
             )),

@@ -89,10 +89,7 @@ impl State {
                 "The default must match a choice, or be empty.",
                 "Choose a default from the list; Ctrl+Enter saves; Escape cancels.",
                 "Save stages these settings; save Attributes to apply them.",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            ],
         ))
     }
 }
